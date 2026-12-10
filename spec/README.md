@@ -21,5 +21,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
-- [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. Replace it with your own protocol's spec.
+- [`campaign.md`](campaign.md): the campaign, which pays for shared work by
+  milestones and refunds what was not spent.
+- [`giftcard.md`](giftcard.md): the example that the generator shipped. It goes
+  away when the campaign validator lands.
