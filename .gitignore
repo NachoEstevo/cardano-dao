@@ -23,3 +23,9 @@ off-chain/.env
 # OS
 .DS_Store
 Thumbs.db
+
+# Local deployment state and generated test output
+/off-chain/settings.json
+/devnet/.yaci-devnet.log
+/on-chain/plutus.json
+/blueprint/plutus.json
