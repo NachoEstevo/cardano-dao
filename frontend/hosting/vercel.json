@@ -1,0 +1,4 @@
+{
+  "framework": null,
+  "rewrites": [{ "source": "/chain/:resource", "destination": "/api/chain?resource=:resource" }]
+}

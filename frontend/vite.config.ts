@@ -22,6 +22,7 @@ const EVALUATE_MAX_BODY_BYTES = 256 * 1024;
 
 const KOIOS_GET_PATHS = [
   /^\/tip$/,
+  /^\/asset_history\?_asset_policy=[0-9a-f]{56}&_asset_name=[0-9a-f]{64}$/,
   /^\/genesis$/,
   /^\/epoch_params(?:\?_epoch_no=\d+)?$/,
   /^\/ogmios$/,
@@ -115,6 +116,7 @@ function blockfrostEndpoint(network: CardanoNetwork, projectId: string): string 
 }
 
 const PROVIDER_CONNECT_HOSTS = [
+  "https://rally-cardano-preprod.vercel.app",
   "https://*.cardano-preprod.blockfrost-m1.demeter.run",
   "https://*.cardano-preview.blockfrost-m1.demeter.run",
   "https://*.cardano-mainnet.blockfrost-m1.demeter.run",

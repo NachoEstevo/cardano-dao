@@ -1,6 +1,6 @@
 # Using Cardao Build
 
-Open the app at the address shown by the local server. [README setup](../README.md)
+Open the [public Preprod app](https://rally-cardano-preprod.vercel.app/) or start a local instance. [README setup](../README.md)
 
 ## Explore without a wallet
 
@@ -14,10 +14,10 @@ Open the app at the address shown by the local server. [README setup](../README.
    what you could get back at each deadline.
 
 The worked example uses fixed numbers. The footer reports the network and
-latest block the provider returned. **Preprod deployment pending** means this
-release has yet to register a public Preprod campaign deployment. You can still
-finish the worked example. For on-chain practice, use an app configured for a
-test deployment and use that deployment's network. If you have its deployment
+latest block the provider returned. The release includes the public Preprod
+deployment. Completed Preprod campaigns keep the same share link, which shows
+their contributors, closing payouts and explorer receipts. For a separate test
+instance, use that deployment's network. If you have its deployment
 record, open **Network settings** on **Explore**. Under **Contracts**, paste the
 record and select **Use these contracts**. [Preprod setup](preprod.md)
 
@@ -136,4 +136,10 @@ state.
 | **Chain provider unreachable** or a campaign count marked unavailable | Check the configured provider, then select **Retry** on the list or detail page. The count becomes available when the read succeeds. |
 | **Chain provider key rejected** | Check that your provider key matches the network. Restart the app after updating `.env.local`. |
 | **Sign and create campaign** is unavailable | Check that the wallet is on the app's network and that your deployment has live Settings. **New campaigns are currently closed** means campaign creation is disabled by those Settings. |
-| **Campaign not found on chain** | Check the campaign ID and active deployment. Completed and refunded campaigns leave the live list. Use the closing transaction ID to look up their payouts. |
+| **Campaign not found on chain** | Check the campaign ID and active deployment. On public Preprod the detail page also checks for a confirmed closing spend. |
+
+### Publish a verified demo receipt
+
+From `off-chain`, run `npx tsx scripts/archive-receipt.mts CAMPAIGN_ID` after the closing transaction confirms. The generated record contains public Preprod indexer responses and transaction bytes. The receipt reader checks the transaction body hashes, campaign input, token burn and payouts before displaying it. The same check runs in the frontend tests. New closures can also be read live.
+
+The public build uses the default Preprod settings. Build the frontend, copy the **contents** of `frontend/dist` and `frontend/hosting` into an empty staging directory and deploy it to the Vercel project `rally-cardano-preprod`. The hosting directory supplies a same-origin route to the public Preprod indexer. Only compiled assets and hosting files belong in the deployment.

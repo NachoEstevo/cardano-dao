@@ -137,6 +137,7 @@ export function App() {
     setProtocolState({ status: "loading", network: providerPlan.network });
     void resolveProtocolState({
       network: providerPlan.network,
+      devnet: providerPlan.kind === "devnet",
       override: protocolOverride,
     }).then((resolved) => {
       if (!cancelled) {
@@ -146,7 +147,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [needsProtocol, providerPlan.network, protocolOverride]);
+  }, [needsProtocol, providerPlan.kind, providerPlan.network, protocolOverride]);
 
   const mainRef = useRef<HTMLElement | null>(null);
   const previousRouteKeyRef = useRef<string | null>(null);

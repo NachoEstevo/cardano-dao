@@ -8,9 +8,9 @@ developer as work is delivered. If the funding deadline passes before all
 units sell, or a funded milestone expires unpaid, anyone can return every
 contributor's unspent share in one transaction.
 
-**Public Preprod deployment is pending.** You can run the app and explore its
-worked example without a wallet or test funds. Public contributions and
-refunds need a confirmed deployment. [Deployment registry](off-chain/src/deployments.ts)
+**Try the confirmed Preprod campaign.** Open the receipt to see who contributed,
+what the contract returned and which transaction closed it. Anyone can read it
+without a wallet. [Campaign receipt](https://rally-cardano-preprod.vercel.app/#/campaign/36bfedc5a28b2f0a511427f7dffc1382b259f5e630124607535ffd81239bd70a) · [Deployment registry](off-chain/src/deployments.ts)
 
 [Use the app](docs/using-the-app.md) · [Operate Preprod](docs/preprod.md) · [Campaign specification](spec/campaign.md) · [Project pitch (PDF)](pitch.pdf)
 

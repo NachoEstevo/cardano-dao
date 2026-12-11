@@ -681,3 +681,4 @@
     scroll-margin-bottom: 96px;
   }
 }
+.receipt-address { overflow-wrap: anywhere; }

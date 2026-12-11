@@ -23,6 +23,7 @@ import { Avatar } from "../components/Avatar";
 import { CampaignPicture, type FloorLabel } from "../components/campaign/CampaignPicture";
 import { AddressText, Receipt, ReceiptRow } from "../components/campaign/Receipt";
 import { ContractsNotice } from "../components/ChainState";
+import { campaignLink } from "../chain/campaignLink";
 import {
   computeSyncDraftMetrics,
   createDefaultDraft,
@@ -355,7 +356,7 @@ export function CreateCampaignView({
   const wrong = (subject: string) => problems.some((problem) => problem.startsWith(subject)) || undefined;
 
   if (created) {
-    const url = `${window.location.origin}${window.location.pathname}#/campaign/${createdCampaignId}`;
+    const url = campaignLink(createdCampaignId!, protocolState);
     return (
       <article className="container campaign" aria-labelledby="create-campaign-title">
         <CampaignPicture spec={spec} milestones={floors} unit={unit} nowMs={clockMs} />

@@ -87,11 +87,10 @@ function mockFetcher(
 }
 
 describe("deployments", () => {
-  it("records public networks as undeployed until published", () => {
-    expect(DEPLOYMENTS.preprod).toBeNull();
+  it("records the published Preprod instance only", () => {
+    expect(getDeployment("preprod")?.settings.network).toBe("preprod");
     expect(DEPLOYMENTS.preview).toBeNull();
     expect(DEPLOYMENTS.mainnet).toBeNull();
-    expect(getDeployment("preprod")).toBeNull();
   });
 
   it("verifies matching and mismatched compiled script hashes", () => {

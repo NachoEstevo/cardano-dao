@@ -89,9 +89,10 @@ describe("protocol configuration parsing and blueprint verification", () => {
     ).toBe(false);
   });
 
-  it("honestly reports undeployed on Preprod when no registry or session override exists", async () => {
+  it("never loads the public Preprod registry for a local devnet", async () => {
     const state = await resolveProtocolState({
       network: "preprod",
+      devnet: true,
       override: null,
       blueprint: null,
     });

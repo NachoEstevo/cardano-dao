@@ -289,6 +289,7 @@ export function saveSessionProtocolOverride(
  */
 export async function resolveProtocolState(params: {
   readonly network: CardanoNetwork;
+  readonly devnet?: boolean;
   readonly override: SessionProtocolOverride | null;
   readonly blueprint?: Blueprint | null;
 }): Promise<ResolvedProtocolState> {
@@ -300,7 +301,7 @@ export async function resolveProtocolState(params: {
     const bp = params.blueprint === undefined ? offchain.bundledBlueprint : params.blueprint;
     const hasBlueprint = offchain.hasCampaignValidator(bp);
 
-    const registryDeployment = override === null ? offchain.getDeployment(network) : null;
+    const registryDeployment = override === null && !params.devnet ? offchain.getDeployment(network) : null;
     const source: "registry" | "session" | null =
       override !== null ? "session" : registryDeployment !== null ? "registry" : null;
 
