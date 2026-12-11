@@ -2,61 +2,110 @@
 
 [![CI](https://github.com/NachoEstevo/cardao-build/actions/workflows/ci.yml/badge.svg)](https://github.com/NachoEstevo/cardao-build/actions/workflows/ci.yml)
 
-Cardao Build is a crowdfunding launchpad for Cardano communities that want to hire a developer together. Contributors see what each delivery costs and how much they could recover if the work stops. Community reviewers decide whether the work meets the brief.
+Cardao Build is milestone crowdfunding on Cardano where communities co-fund a developer and recover unspent ADA automatically if a deadline passes.
 
-**Team**
+Use Cardano Preprod test funds only. The contracts are unaudited, and Preprod deployment is pending the final run.
 
-[Ignacio Estevo](https://github.com/NachoEstevo) · Repository maintainer
+## Try it
 
-The final participant list is pending confirmation.
-
-**Development status**
-
-The repository contains the generated GiftCard and Settings example. The campaign described below is the proposed pilot. There is no live campaign, wallet interface or Preprod deployment yet. Use test funds only.
-
-## A first campaign
-
-Two stake pool communities need the same reporting tool. They pool 1,000 test ada to commission **Epoch Reports**. Ana contributes 250 and Bruno contributes 750.
-
-1. Before signing, Ana sees the two payments, the developer’s address, the deadlines and her possible refunds.
-2. Two of three reviewers test the CSV export and sign the same payment. The proposed validator must reject a request for the entire budget even with both signatures. The first delivery can release only 300 tADA to the developer.
-3. If the deadline for the final report passes unpaid, 700 tADA remains. Ana can recover 175 and Bruno can recover 525. Network fees and the technical reserve are separate.
-4. A third party should be able to submit a refund using an independent client and pay the fee. The refund must go to the original contributor’s address. Recovery still needs a working Cardano connection.
-
-Reviewers can approve poor work. The contract can enforce the payment terms, while the community remains responsible for judging quality.
-
-## Run the starter
-
-Use Linux x86-64 or macOS arm64 for Yaci DevKit. On Windows, use a Linux environment such as WSL2 with the tools available inside Linux. You need Git, Node.js 22 or newer, npm, [just](https://just.systems), [Aiken v1.1.24](https://aiken-lang.org/installation-instructions) and [Yaci DevKit 0.12](devnet/README.md). Run `cardano-init doctor` to check your setup if you have the generator.
+You need a Preprod wallet such as Lace or Eternl with tADA from the [Cardano Preprod faucet](https://docs.cardano.org/cardano-testnets/tools/faucet).
 
 ```sh
 git clone https://github.com/NachoEstevo/cardao-build.git
 cd cardao-build
 just build
-just test
+just -f frontend/Justfile dev
 ```
 
-The build writes the validator blueprint to `blueprint/plutus.json` and compiles the MeshJS library. The last test stage starts a temporary Yaci chain, runs the smoke test and reruns the off-chain suite against that chain. Check the final run for the Settings pause and redemption test. Missing Yaci must fail this stage. Passing the starter tests alone does not verify the campaign rules.
+Open `http://localhost:5173`. With no API key configured, the app falls back to public Koios on Preprod. To use Demeter instead, copy `frontend/.env.example` to git-ignored `frontend/.env.local` (or `off-chain/.env.local` for CLI commands) and set `DEMETER_API_KEY`. Never put keys or seed phrases in tracked `.env`.
 
-**Configuration.** The tracked [root configuration](.env) selects Preprod for public network use. A local indexer takes priority. Keep secrets out of the tracked file. The starter CLI reads local credentials from `off-chain/.env.local` using [this example](off-chain/.env.example). No public network key is needed for the local devnet tests.
+In the app, connect your Preprod wallet, inspect the worked example and live campaigns, contribute units to an open campaign, or submit a permissionless refund on an expired campaign.
 
-## Origin and scope
+## Team
 
-The [first commit](https://github.com/NachoEstevo/cardao-build/commit/7591688a7c2d3015789864d103da8a0ce448c7f2) is the unmodified output of [cardano-init v0.6.1](https://github.com/input-output-hk/cardano-init/releases/tag/v0.6.1).
+- [Ignacio Estevo](https://github.com/NachoEstevo), repository maintainer
+
+Remaining participant names and roles will be added by the team before the final freeze.
+
+## How it works
+
+A sponsor opens a campaign with immutable terms, a technical reserve, 1 to 4 milestones, strict deadlines, and 1 to 5 named approvers. Contributors buy units before the funding deadline, locking all pooled ADA in one campaign output on chain. Once funded, a quorum of approvers signs each milestone payout, sending 98% to the developer and 2% to the protocol fee address. If funding falls short or a milestone deadline passes unpaid, anyone can submit one transaction that returns every contributor's unspent share and sends the reserve back to the sponsor.
+
+```mermaid
+flowchart LR
+  Create[Create campaign] --> Fund[Contribute units]
+  Fund -->|Goal met| Pay[Pay milestone]
+  Pay -->|More left| Pay
+  Pay -->|Last paid| Close[Return reserve]
+  Fund -->|Deadline passed| Refund[Refund all]
+  Pay -->|Deadline passed| Refund
+  Refund --> Close
+```
+
+Suppose a campaign sells 100 units at 10 tADA across two milestones (3 tADA and 7 tADA per unit) with a 2% protocol fee. Ana buys 25 units (250 tADA) and Bruno buys 75 units (750 tADA).
+
+| Outcome | Developer | Protocol | Ana back | Bruno back |
+|---|---:|---:|---:|---:|
+| Funding closed at 99 units (Bruno holds 74) | 0 | 0 | 250 | 740 |
+| All 100 units sold, first milestone unpaid | 0 | 0 | 250 | 750 |
+| First milestone paid, second unpaid | 294 | 6 | 175 | 525 |
+| Both milestones paid | 980 | 20 | 0 | 0 |
+
+Amounts are in tADA. The technical reserve and network fees are separate, and the reserve returns to the sponsor when the campaign closes. See the full protocol specification in [`spec/campaign.md`](spec/campaign.md).
+
+## Deployed on Preprod
+
+| Component | Origin | Script hash | Address | Policy ID | Deploy tx |
+|---|---|---|---|---|---|
+| `campaign` (`on-chain/validators/campaign.ak`) | Original | Pending Preprod deployment | Pending Preprod deployment | Pending Preprod deployment | Pending Preprod deployment |
+| `Settings` (`@contracts-library/meshjs v0.2.0`) | ContractsLibrary | Pending Preprod deployment | Pending Preprod deployment | Pending Preprod deployment | Pending Preprod deployment |
+
+Run `just build` to generate `blueprint/plutus.json`, then run the off-chain CLI `deploy` or `status` command (`just -f off-chain/Justfile dev`) to publish on Preprod and verify script hashes against the blueprint.
+
+## Build and test
+
+Required tools are Node.js 22 or newer, npm, [just](https://just.systems) 1.37+, [Aiken v1.1.24](https://aiken-lang.org/installation-instructions), and [Yaci DevKit 0.12.0](devnet/README.md). Yaci DevKit runs on Linux x86-64 and macOS arm64; on Windows, run inside WSL2.
 
 ```sh
-cardano-init --name cardao-build --contracts-library --devnet yaci
+just build
+CARDANO_INIT_REQUIRE_DEVNET=1 just test
 ```
 
-The generator supplied the [GiftCard example](spec/giftcard.md), its tests and the [ContractsLibrary](https://github.com/input-output-hk/contracts-library) Settings integration. The [Aiken code](on-chain/lib/protocol_settings.ak) reads the pause setting. The [MeshJS code](off-chain/src/settings.ts) manages Settings transactions. The library is in beta and unaudited. Earlier product research and planning informed the use case. The team will document its own validator logic and tests separately.
+- `just build` compiles the Aiken validator into `blueprint/plutus.json`, builds the `off-chain` TypeScript library, and builds the `frontend` Vite bundle.
+- `just test` runs four stages in order:
+  1. On-chain Aiken unit and budget checks (331 tests, 97 mutations caught, largest 50-position transaction at 8,008 of 16,384 bytes).
+  2. Off-chain unit tests covering the campaign model, transaction builders, and cosign verification.
+  3. Frontend unit tests with Vitest.
+  4. Ephemeral Yaci DevKit integration suite. Setting `CARDANO_INIT_REQUIRE_DEVNET=1` fails the run if Yaci DevKit is unavailable instead of skipping.
 
-## Before submission
+## Security
 
-- [ ] Confirm the public team roster and complete individual registration and the team kickoff form.
-- [ ] Implement campaign rules and document how they use ContractsLibrary. Test overpayment, duplicate signatures, deadline boundaries, refund redirection and double claims.
-- [ ] Run `just build` and `just test` from a clean checkout, including the live devnet stage.
-- [ ] Deploy to **Cardano Preprod** and publish script addresses, policy IDs and transaction evidence here.
-- [ ] Provide a single frontend command, a frontend `.env.example` for an external provider key and a walkthrough using the reviewer’s own wallet.
-- [ ] Submit the repository URL and exact commit SHA. Prepare the profitability pitch and supply the PDF or attend the requested interview under the [official rules](https://alwaystrue.io/terms-hackathon).
+What the validator guarantees on chain:
 
-The proposed business test is a separate USD 100 fee per funded project, paid by organizers who already have reviewers. We need to measure delivery costs and whether an organizer would pay for a second campaign.
+- Each campaign mints one seed-bound unique token once and burns it on close.
+- Terms, approver keys, deadlines, and the protocol fee are fixed at creation, so later Settings changes never affect live campaigns.
+- Payouts and refunds go to exact addresses in fixed output positions, and each transaction spends at most one campaign so two campaigns cannot share a payout.
+- Once a funding or milestone deadline passes unpaid, anyone can trigger one permissionless refund transaction for up to 50 contributors without approver signatures.
+
+What the contract cannot enforce:
+
+- Deliverable quality. A quorum of approvers can pay for poor work or release every milestone on the same day.
+- Off-chain identity. One person can control several approver keys, and a key can be listed without its owner's consent.
+- Autonomous execution. Someone must build and submit the refund transaction and pay its network fee.
+- Concurrent throughput. Because a campaign lives in one eUTxO, simultaneous spends contend for the same output and the second transaction must be rebuilt.
+
+## What we built and what we reused
+
+The [root commit](https://github.com/NachoEstevo/cardao-build/commit/7591688a7c2d3015789864d103da8a0ce448c7f2) is the unmodified scaffold generated by `cardano-init v0.6.1`.
+
+| Piece | Source | License | Role |
+|---|---|---|---|
+| Project scaffold | `cardano-init v0.6.1` | Apache-2.0 | Untouched root commit, `Justfile` layout, blueprint seam |
+| On-chain Settings | `contracts-library-aiken v0.1.0`, `@contracts-library/meshjs v0.2.0` | Apache-2.0 | Protocol `Settings` UTxO read at campaign creation |
+| Transaction builder | `@meshsdk/core v2.0.1` | Apache-2.0 | Cardano transaction construction and CIP-30 wallet integration |
+| Local devnet | Yaci DevKit `0.12.0` | MIT | Ephemeral local chain for integration tests |
+| Cardao Build | Original | Project code | `spec/campaign.md`, `on-chain/` validator and tests, `off-chain/` campaign model, builders, cosign verifier and CLI, `frontend/` web app |
+
+## Business
+
+Cardao Build charges a 2% protocol fee on each approved milestone payout, capped at 5% in on-chain Settings, with 0% fees on campaign creation and refunds. See [`pitch.pdf`](pitch.pdf) for the revenue model, unit economics, and Cardano market analysis.
