@@ -17,6 +17,7 @@ import { useHashRoute } from "./router";
 import { Button, Card, Notice } from "./ui";
 import { CampaignDetailView } from "./views/CampaignDetailView";
 import { CampaignsListView } from "./views/CampaignsListView";
+import { CosignView } from "./views/CosignView";
 import { CreateCampaignView } from "./views/CreateCampaignView";
 import { mapChainError, type MappedError } from "./wallet/errors";
 import { useWallet } from "./wallet/useWallet";
@@ -412,6 +413,16 @@ export function App() {
           />
         ) : route.kind === "create" ? (
           <CreateCampaignView
+            providerPlan={providerPlan}
+            protocolState={protocolState}
+            protocolOverride={protocolOverride}
+            onApplyProtocolOverride={handleApplyProtocolOverride}
+            wallet={wallet}
+            onOpenWalletDialog={() => setWalletDialogOpen(true)}
+          />
+        ) : route.kind === "cosign" ? (
+          <CosignView
+            initialFragment={route.fragment}
             providerPlan={providerPlan}
             protocolState={protocolState}
             protocolOverride={protocolOverride}

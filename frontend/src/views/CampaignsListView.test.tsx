@@ -109,7 +109,7 @@ describe("CampaignsListView", () => {
     );
 
     expect(html).toContain("Preprod deployment pending");
-    expect(html).toContain("Deployment JSON");
+    expect(html).toContain("Configure");
     expect(html).not.toContain("Open campaign");
   });
 

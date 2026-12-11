@@ -24,9 +24,7 @@ export function ProtocolConfigPanel({
   onApplyOverride,
   defaultExpanded = false,
 }: ProtocolConfigPanelProps) {
-  const [expanded, setExpanded] = useState(
-    defaultExpanded || protocolState.status === "undeployed",
-  );
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [tab, setTab] = useState<ConfigTab>("json");
   const [jsonInput, setJsonInput] = useState("");
   const [policyId, setPolicyId] = useState("");
@@ -103,10 +101,8 @@ export function ProtocolConfigPanel({
       }
     >
       <div className="stack-md">
-        {protocolState.status === "undeployed" ? (
-          <Notice tone="info" title={`No public deployment recorded on ${protocolState.network}`}>
-            <p>{protocolState.message}</p>
-          </Notice>
+        {protocolState.status === "undeployed" && !expanded ? (
+          <p className="outcome-summary">{protocolState.message}</p>
         ) : null}
 
         {protocolState.status === "missing-blueprint" ? (

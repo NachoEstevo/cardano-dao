@@ -1488,6 +1488,10 @@ textarea {
     display: block;
   }
 
+  .card__header {
+    flex-wrap: wrap;
+  }
+
   .form-grid-2,
   .form-grid-3,
   .campaign-card__metrics {
