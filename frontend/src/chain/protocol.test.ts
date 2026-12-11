@@ -107,6 +107,19 @@ describe("protocol configuration parsing and blueprint verification", () => {
     expect(state.status).toBe("missing-blueprint");
   }, 20_000);
 
+  it("rejects malformed script hashes in every JSON deployment form", () => {
+    const settings = {
+      seedUtxo: { txHash: SAMPLE_TX_HASH, outputIndex: 0 },
+      authKeyHash: SAMPLE_AUTH_HASH,
+      applyDelay: 0,
+    };
+    const reference = { policyId: SAMPLE_POLICY_ID, tokenName: "73657474696e6773" };
+    for (const entry of [settings, { settings }, reference]) {
+      expect(parseSessionProtocolJson(JSON.stringify({ ...entry, scriptHash: 1 })).ok).toBe(false);
+      expect(parseSessionProtocolJson(JSON.stringify(entry)).ok).toBe(true);
+    }
+  });
+
   it("blocks a deployment whose recorded hash disagrees with the compiled script", async () => {
     const parsed = parseSessionProtocolJson(
       JSON.stringify({

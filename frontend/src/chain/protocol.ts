@@ -146,19 +146,18 @@ export function parseSessionProtocolJson(
   if (!isRecord(parsed)) {
     return { ok: false, error: "Protocol configuration must be a JSON object." };
   }
+  let expectedScriptHash: string | undefined;
+  if (parsed.scriptHash !== undefined && parsed.scriptHash !== null && parsed.scriptHash !== "") {
+    if (typeof parsed.scriptHash !== "string" || !HASH28_RE.test(parsed.scriptHash.trim())) {
+      return { ok: false, error: "scriptHash must be a 56-character (28-byte) hex hash." };
+    }
+    expectedScriptHash = parsed.scriptHash.trim().toLowerCase();
+  }
 
   // Case 1: NetworkDeployment ({ settings: SettingsDeployment, scriptHash?, referenceScript? })
   if (isRecord(parsed.settings)) {
     const dep = parseSettingsDeploymentRecord(parsed.settings);
     if (!dep.ok) return dep;
-
-    let expectedScriptHash: string | undefined;
-    if (parsed.scriptHash !== undefined && parsed.scriptHash !== null && parsed.scriptHash !== "") {
-      if (typeof parsed.scriptHash !== "string" || !HASH28_RE.test(parsed.scriptHash.trim())) {
-        return { ok: false, error: "scriptHash must be a 56-character (28-byte) hex hash." };
-      }
-      expectedScriptHash = parsed.scriptHash.trim().toLowerCase();
-    }
 
     const refScript = parseReferenceScriptRecord(parsed.referenceScript);
     if (!refScript.ok) return refScript;
@@ -178,13 +177,6 @@ export function parseSessionProtocolJson(
   if ("seedUtxo" in parsed || "authKeyHash" in parsed) {
     const dep = parseSettingsDeploymentRecord(parsed);
     if (!dep.ok) return dep;
-    let expectedScriptHash: string | undefined;
-    if (typeof parsed.scriptHash === "string" && parsed.scriptHash.trim()) {
-      if (!HASH28_RE.test(parsed.scriptHash.trim())) {
-        return { ok: false, error: "scriptHash must be a 56-character (28-byte) hex hash." };
-      }
-      expectedScriptHash = parsed.scriptHash.trim().toLowerCase();
-    }
     return {
       ok: true,
       override: {
@@ -201,7 +193,7 @@ export function parseSessionProtocolJson(
       policyId: typeof parsed.policyId === "string" ? parsed.policyId : "",
       tokenName: typeof parsed.tokenName === "string" ? parsed.tokenName : "",
       address: typeof parsed.address === "string" ? parsed.address : "",
-      expectedScriptHash: typeof parsed.scriptHash === "string" ? parsed.scriptHash : undefined,
+      expectedScriptHash,
     });
   }
 

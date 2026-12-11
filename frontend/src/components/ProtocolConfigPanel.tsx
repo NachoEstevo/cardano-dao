@@ -243,6 +243,7 @@ export function ProtocolConfigPanel({
               <div className="stack-sm">
                 <Field
                   label="Settings deployment or NetworkDeployment JSON (session only)"
+                  id="protocol-json-input"
                   hint='Accepts { "seedUtxo": { "txHash", "outputIndex" }, "authKeyHash", "applyDelay" } or { "settings": ..., "scriptHash": ... }.'
                   error={formError ?? undefined}
                 >
