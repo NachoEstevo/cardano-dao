@@ -10,10 +10,11 @@ describe("hash router", () => {
     expect(parseRoute("#worked-example")).toEqual({ kind: "home", section: "worked-example" });
   });
 
-  it("parses campaigns, campaign detail, create, and cosign routes", () => {
+  it("parses campaigns, campaign detail, create, dashboard, and cosign routes", () => {
     expect(parseRoute("#/campaigns")).toEqual({ kind: "campaigns" });
     expect(parseRoute("#/campaigns/")).toEqual({ kind: "campaigns" });
     expect(parseRoute("#/create")).toEqual({ kind: "create" });
+    expect(parseRoute("#/dashboard")).toEqual({ kind: "dashboard" });
     expect(parseRoute("#/cosign")).toEqual({ kind: "cosign", fragment: null });
 
     const id = "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789";
@@ -42,6 +43,7 @@ describe("hash router", () => {
     expect(routeToHash({ kind: "campaigns" })).toBe("#/campaigns");
     expect(routeToHash({ kind: "campaign", id: "abcd" })).toBe("#/campaign/abcd");
     expect(routeToHash({ kind: "create" })).toBe("#/create");
+    expect(routeToHash({ kind: "dashboard" })).toBe("#/dashboard");
     expect(routeToHash({ kind: "cosign", fragment: null })).toBe("#/cosign");
     expect(routeToHash({ kind: "cosign", fragment: "#cosign=AbCd" })).toBe("#cosign=AbCd");
   });

@@ -19,6 +19,7 @@ import { CampaignDetailView } from "./views/CampaignDetailView";
 import { CampaignsListView } from "./views/CampaignsListView";
 import { CosignView } from "./views/CosignView";
 import { CreateCampaignView } from "./views/CreateCampaignView";
+import { DashboardView } from "./views/DashboardView";
 import { HomeView } from "./views/HomeView";
 import { useWallet } from "./wallet/useWallet";
 
@@ -56,6 +57,8 @@ export function getRouteDocumentTitle(route: AppRoute): string {
       return "Campaign detail | Cardao Build";
     case "create":
       return "Create a campaign | Cardao Build";
+    case "dashboard":
+      return "Dashboard | Cardao Build";
     case "cosign":
       return "Inspect a campaign transaction | Cardao Build";
     case "not-found":
@@ -310,6 +313,13 @@ export function App() {
             onApplyProtocolOverride={handleApplyProtocolOverride}
             runtimeProviderKey={runtimeDemeterKey}
             onApplyProviderKey={setRuntimeDemeterKey}
+            wallet={wallet}
+            onOpenWalletDialog={openWalletDialog}
+          />
+        ) : route.kind === "dashboard" ? (
+          <DashboardView
+            providerPlan={providerPlan}
+            protocolState={protocolState}
             wallet={wallet}
             onOpenWalletDialog={openWalletDialog}
           />

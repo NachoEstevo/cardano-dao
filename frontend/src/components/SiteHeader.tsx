@@ -12,6 +12,7 @@ const SECTIONS: readonly {
 }[] = [
   { id: "campaigns", label: "Explore", href: "#/campaigns", icon: "compass" },
   { id: "create", label: "Create", href: "#/create", icon: "plus" },
+  { id: "dashboard", label: "Dashboard", href: "#/dashboard", icon: "desk" },
 ];
 
 export interface SiteHeaderProps {

@@ -65,6 +65,14 @@ const PATHS = {
       <path d="M2.5 20h19" />
     </>
   ),
+  desk: (
+    <>
+      <rect x="4" y="4" width="7" height="9" rx="1.5" />
+      <rect x="13" y="4" width="7" height="5" rx="1.5" />
+      <rect x="13" y="11" width="7" height="9" rx="1.5" />
+      <rect x="4" y="15" width="7" height="5" rx="1.5" />
+    </>
+  ),
   moon: <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z" />,
 } satisfies Record<string, ReactNode>;
 

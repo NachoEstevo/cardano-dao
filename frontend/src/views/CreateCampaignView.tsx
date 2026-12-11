@@ -604,7 +604,8 @@ export function CreateCampaignView({
 
             <div className="stack-sm">
               <p id="approvers-hint">
-                <span className="field__label">Approvers, sign each payment.</span>
+                <span className="field__label">Approvers, sign each payment.</span> Their key is on their
+                dashboard.
               </p>
               {draft.approvers.map((hash, index) => (
                 <div key={index} className="key-row">

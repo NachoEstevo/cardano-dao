@@ -5,6 +5,7 @@ export type AppRoute =
   | { readonly kind: "campaigns" }
   | { readonly kind: "campaign"; readonly id: string }
   | { readonly kind: "create" }
+  | { readonly kind: "dashboard" }
   | { readonly kind: "cosign"; readonly fragment: string | null }
   | { readonly kind: "not-found"; readonly path: string };
 
@@ -12,8 +13,8 @@ const COSIGN_FRAGMENT_PREFIX = "cosign=";
 
 /**
  * Parse a browser URL hash into a typed application route.
- * Recognizes `#/`, `#/campaigns`, `#/campaign/<id>`, `#/create`, `#/cosign`,
- * and `#cosign=<base64url>` deep-links (preserving base64url case).
+ * Recognizes `#/`, `#/campaigns`, `#/campaign/<id>`, `#/create`, `#/dashboard`,
+ * `#/cosign`, and `#cosign=<base64url>` deep-links (preserving base64url case).
  */
 export function parseRoute(rawHash: string): AppRoute {
   const trimmed = rawHash.trim();
@@ -47,6 +48,9 @@ export function parseRoute(rawHash: string): AppRoute {
   if (normalized === "/create") {
     return { kind: "create" };
   }
+  if (normalized === "/dashboard") {
+    return { kind: "dashboard" };
+  }
   if (normalized === "/cosign") {
     return { kind: "cosign", fragment: null };
   }
@@ -77,6 +81,8 @@ export function routeToHash(route: AppRoute): string {
       return `#/campaign/${encodeURIComponent(route.id)}`;
     case "create":
       return "#/create";
+    case "dashboard":
+      return "#/dashboard";
     case "cosign":
       return route.fragment ?? "#/cosign";
     case "not-found":
