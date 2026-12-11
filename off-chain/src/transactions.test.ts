@@ -554,6 +554,39 @@ describe("campaign transaction builders", () => {
     ).rejects.toThrow(/funding deadline has passed/i);
   });
 
+  it.each([150, 10_000])("funds a multi-address CIP-30 payment at %i percent collateral", async collateralPercent => {
+    const terms = workedExampleTerms();
+    const live = makeLiveCampaign({ terms, positions: [{ refundTo: keyAddr("06"), units: 100 }], evidence: [] },
+      terms.reserve + 1_000_000_000n);
+    const first = keyAddr("03"), second = keyAddr("04");
+    const at = (address: string, tag: string, ada: number) => ({
+      input: { txHash: tag.repeat(32), outputIndex: 0 },
+      output: { address, amount: [{ unit: "lovelace", quantity: String(ada * 1_000_000) }] },
+    });
+    const offered = [at(first, "a1", 8), at(second, "a2", 5)];
+    const reserved = at(second, "a3", 500);
+    const encode = (u: UTxO) => core.toTxUnspentOutput(u).toCbor();
+    const getCollateral = vi.fn(async () => [encode(reserved)]);
+    const builder = new TxBuilder({
+      network: "preprod", params: { ...DEFAULT_PROTOCOL_PARAMETERS, collateralPercent },
+      costModels: [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST],
+    });
+    const pay = await buildPayTx({
+      builder, provider: makeMockProvider(), network: "preprod", protocol: PROTOCOL,
+      payer: { getChangeAddress: async () => core.toAddress(keyAddr("56")).toBytes(), getNetworkId: async () => 0,
+        getUtxos: async () => offered.map(encode), getCollateral, signTx: async () => { throw new Error("Not requested during a build"); } },
+      live, evidence: "Delivery", approvers: terms.approvers.slice(0, 2), referenceScriptUtxo: null, now: NOW_MS,
+    });
+    const body = core.Transaction.fromCbor(core.TxCBOR(pay.cbor)).body();
+    // The ordinary rate allows one funded input to cover both roles. A higher
+    // test-network rate forces the SDK to ask for the separate CIP-30 collateral.
+    const separate = collateralPercent !== 150;
+    expect(getCollateral.mock.calls.length > 0).toBe(separate);
+    expect(body.collateral()!.values().map(i => i.transactionId())).toEqual([separate ? reserved.input.txHash : offered[0]!.input.txHash]);
+    expect(body.collateralReturn()!.address().toBech32()).toBe(separate ? second : first);
+    expect(pay.built.outputs.at(-1)?.address).toBe(separate ? second : first);
+  });
+
   it("builds Pay with exact output positions and exact M-of-N required signers", async () => {
     const terms = workedExampleTerms();
     const ana = keyAddr("06");
@@ -572,17 +605,23 @@ describe("campaign transaction builders", () => {
     const selected = [terms.approvers[0]!, terms.approvers[1]!];
 
     // Milestone 1 (intermediate): Output 0 = continuing campaign, Output 1 = 294 ada dev, Output 2 = 6 ada fee.
+    // HD wallets commonly name a fresh change address with no prior outputs.
+    const funds = makePayerSnapshot(app1Addr);
+    const other = { input: { txHash: "af".repeat(32), outputIndex: 0 },
+      output: { address: keyAddr("55"), amount: [{ unit: "lovelace", quantity: "2000000" }] } };
     const pay1 = await buildPayTx({
       provider,
       network: "preprod",
       protocol: PROTOCOL,
-      payer: makePayerSnapshot(app1Addr),
+      payer: { changeAddress: keyAddr("56"), utxos: [...funds.utxos, other] },
       builder: makeOfflineBuilder(),
       live,
       evidence: "milestone-1-report",
       approvers: selected,
       now: FUNDING_DEADLINE + 1_000,
     });
+    expect(pay1.built.outputs.at(-1)?.address).toBe(app1Addr);
+    expect(core.Transaction.fromCbor(core.TxCBOR(pay1.cbor)).body().collateralReturn()!.address().toBech32()).toBe(app1Addr);
     expect(pay1.summary.closed).toBe(false);
     expect(pay1.built.outputs[0]!.address).toBe(PROTOCOL.address);
     expect(pay1.built.outputs[0]!.value.lovelace).toBe(terms.reserve + 700_000_000n);

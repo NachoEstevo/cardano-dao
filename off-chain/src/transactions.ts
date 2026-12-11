@@ -29,6 +29,7 @@ import {
   spend,
   timeAt,
   TxBuilder,
+  TxBuildError,
   type TxPart,
   type UTxO,
   validity,
@@ -1061,6 +1062,49 @@ export async function buildContributeTx(
   };
 }
 
+/** Fund an approval from an address whose ownership a subsequent signer can verify on chain. */
+async function buildCosignedAction(builder: TxBuilder, parts: TxPart[], payer: Payer): Promise<BuiltTx> {
+  const { changeAddress, utxos } = await builder.readPayer(payer);
+  const balances = new Map<string, bigint>();
+  for (const u of utxos) {
+    if (!u.script && parseAddress(u.address)?.payment.kind === "key") {
+      balances.set(u.address, (balances.get(u.address) ?? 0n) + u.value.lovelace);
+    }
+  }
+  // Try the wallet's usual funded change address first, then its other funded
+  // addresses. A fresh, unused change key cannot be authenticated from a parent.
+  const addresses = [...balances.keys()].sort((a, b) => {
+    if (a === b) return 0;
+    if (a === changeAddress) return -1;
+    if (b === changeAddress) return 1;
+    const difference = balances.get(b)! - balances.get(a)!;
+    return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+  });
+  const wallet = typeof payer === "object" && "getChangeAddress" in payer ? payer : null;
+  let shortfall: unknown;
+  for (const address of addresses) {
+    const source = wallet ? {
+      // Mesh identifies CIP-30 collateral fallback by the hex address form.
+      getChangeAddress: async () => core.toAddress(address).toBytes(),
+      getUtxos: async () => utxos,
+      ...(wallet.getNetworkId && { getNetworkId: wallet.getNetworkId.bind(wallet) }),
+      ...("getCollateral" in wallet && wallet.getCollateral && { getCollateral: wallet.getCollateral.bind(wallet) }),
+      ...("experimental" in wallet && { experimental: wallet.experimental }),
+      ...("signTxWitnesses" in wallet && wallet.signTxWitnesses && { signTxWitnesses: wallet.signTxWitnesses.bind(wallet) }),
+      ...(wallet.signTx && { signTx: wallet.signTx.bind(wallet) }),
+      ...(wallet.submitTx && { submitTx: wallet.submitTx.bind(wallet) }),
+    } : { changeAddress: address, utxos };
+    try {
+      // The SDK applies canSelect to wallet-reserved collateral as well.
+      return await builder.build(parts, { payer: source, canSelect: u => u.address === address && !u.script });
+    } catch (error) {
+      if (!(TxBuildError.is(error, "INSUFFICIENT_FUNDS") || TxBuildError.is(error, "INSUFFICIENT_COLLATERAL")) || error.cause) throw error;
+      shortfall = error;
+    }
+  }
+  throw new Error("The fee payer needs enough funds and collateral at one wallet address for this approval.", { cause: shortfall });
+}
+
 /**
  * Build an unsigned `Pay` transaction for the next unpaid milestone using an
  * exact `terms.quorum`-sized subset of approvers. Output positions strictly
@@ -1171,7 +1215,7 @@ export async function buildPayTx(input: PayInput): Promise<BuiltCampaignTx> {
   }
   parts.push(validity({ invalidHereafter }));
 
-  const built = await builder.build(parts, { payer: input.payer });
+  const built = await buildCosignedAction(builder, parts, input.payer);
   return {
     built,
     cbor: built.tx,
@@ -1303,7 +1347,7 @@ export async function buildRefundTx(input: RefundInput): Promise<BuiltCampaignTx
   }
   parts.push(validityPart);
 
-  const built = await builder.build(parts, { payer: input.payer });
+  const built = isEarly ? await buildCosignedAction(builder, parts, input.payer) : await builder.build(parts, { payer: input.payer });
   return {
     built,
     cbor: built.tx,
