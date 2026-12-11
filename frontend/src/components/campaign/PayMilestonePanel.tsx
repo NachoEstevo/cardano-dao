@@ -13,7 +13,7 @@ import {
 import { createMeshProvider } from "../../chain/provider";
 import { loadOffChainLibrary } from "../../lib/offchain";
 import { Badge, Button, Card, TxStatus, type TxLifecycleState } from "../../ui";
-import { signPartialTx } from "../../wallet/cip30";
+import { signPartialTx, verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
 import type { UseWalletResult } from "../../wallet/useWallet";
 import {
@@ -81,9 +81,12 @@ export function PayMilestonePanel({
   const remainingCampaignLovelace = live.lovelace - next.grossLovelace;
   const evidenceCheck = validateEvidenceInput(evidence, live.campaign.evidence);
   const approverCountValid = selectedApprovers.length === terms.quorum;
-  const myKeyHash = wallet.session?.paymentKeyHash?.toLowerCase() ?? null;
+  const myKeyHashes = new Set<string>([
+    ...(wallet.session?.paymentKeyHash ? [wallet.session.paymentKeyHash.toLowerCase()] : []),
+    ...(wallet.session?.paymentKeyHashes ?? []).map((h) => h.toLowerCase()),
+  ]);
   const canSubmitDirectly =
-    terms.quorum === 1 && myKeyHash !== null && selectedApprovers[0] === myKeyHash;
+    terms.quorum === 1 && selectedApprovers[0] !== undefined && myKeyHashes.has(selectedApprovers[0]);
 
   const isBusy =
     txState.phase === "building" ||
@@ -150,6 +153,11 @@ export function PayMilestonePanel({
         evidence,
         approvers: selectedApprovers,
         referenceScriptHint,
+      });
+
+      await verifyWalletIdentityBeforeSign(session.api, {
+        expectedNetwork: providerPlan.network,
+        expectedChangeAddressHex: session.rawChangeAddressHex,
       });
 
       if (canSubmitDirectly) {
@@ -288,7 +296,7 @@ export function PayMilestonePanel({
             {terms.approvers.map((hash, idx) => {
               const lower = hash.toLowerCase();
               const checked = selectedApprovers.includes(lower);
-              const isMine = myKeyHash === lower;
+              const isMine = myKeyHashes.has(lower);
               return (
                 <div
                   key={lower}
@@ -342,7 +350,7 @@ export function PayMilestonePanel({
                   </span>
                 </>
               ) : (
-                "0 tADA (fee under 2 tADA threshold is waived)"
+                `0 ${unit} (rate ${formatFeePercent(terms.fee)}; waived below 2 ${unit})`
               )}
             </dd>
             <dt>Gross milestone value</dt>

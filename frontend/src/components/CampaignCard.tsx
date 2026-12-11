@@ -6,6 +6,7 @@ import {
   formatFeePercent,
   formatRelativeDeadline,
   formatUtcDateTime,
+  sanitizeOnChainText,
   shortenHash,
 } from "../chain/format";
 import { Badge, Progress, type BadgeTone } from "../ui";
@@ -112,12 +113,15 @@ export interface CampaignCardProps {
   readonly live: LiveCampaign;
   readonly network: string;
   readonly nowMs: number;
+  readonly featured?: boolean;
 }
 
-export function CampaignCard({ live, network, nowMs }: CampaignCardProps) {
+export function CampaignCard({ live, network, nowMs, featured = false }: CampaignCardProps) {
   const overview = computeCampaignOverview(live.campaign, nowMs);
   const unit = adaUnitForNetwork(network);
   const pct = overview.goal > 0 ? Math.round((overview.unitsSold / overview.goal) * 100) : 0;
+  const safeTitle = sanitizeOnChainText(live.campaign.terms.title);
+  const safeBrief = sanitizeOnChainText(live.campaign.terms.brief);
 
   return (
     <article className="card campaign-card">
@@ -125,17 +129,24 @@ export function CampaignCard({ live, network, nowMs }: CampaignCardProps) {
         <div className="card__heading">
           <h3 className="card__title">
             <a href={`#/campaign/${live.id}`} className="campaign-card__link">
-              {live.campaign.terms.title}
+              <bdi>{safeTitle}</bdi>
             </a>
           </h3>
           <p className="card__subtitle mono" title={live.id}>
             ID {shortenHash(live.id, 10, 8)}
           </p>
         </div>
-        <Badge tone={overview.stage.tone}>{overview.stage.label}</Badge>
+        <div className="row-actions">
+          <Badge tone={featured ? "info" : "neutral"}>
+            {featured ? "Featured" : "Community"}
+          </Badge>
+          <Badge tone={overview.stage.tone}>{overview.stage.label}</Badge>
+        </div>
       </header>
 
-      <p className="campaign-card__brief">{live.campaign.terms.brief}</p>
+      <p className="campaign-card__brief">
+        <bdi>{safeBrief}</bdi>
+      </p>
 
       <Progress
         label={`Funding progress (${pct}%)`}

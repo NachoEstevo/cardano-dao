@@ -9,6 +9,7 @@ import {
   LOVELACE_PER_ADA,
   parseAdaToLovelace,
   parseUtcDateTimeLocal,
+  sanitizeOnChainText,
   shortenAddress,
   toUtcDateTimeLocalValue,
   utf8ByteLength,
@@ -113,5 +114,10 @@ describe("ADA formatting and worked example math", () => {
     expect(parseAdaToLovelace("1.1234567")).toBeNull();
     expect(parseAdaToLovelace("-5")).toBeNull();
     expect(parseAdaToLovelace("")).toBeNull();
+  });
+
+  it("sanitizes BiDi override and control characters from untrusted on-chain text", () => {
+    expect(sanitizeOnChainText("Clean title \u202Espoof\u0007")).toBe("Clean title spoof");
+    expect(sanitizeOnChainText("Line 1\nLine 2")).toBe("Line 1\nLine 2");
   });
 });

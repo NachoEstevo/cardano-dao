@@ -21,6 +21,10 @@ export interface CampaignsListViewProps {
   readonly onApplyProviderKey?: (key: string) => void;
   /** Optional pre-loaded list for deterministic testing without live network calls. */
   readonly initialCampaigns?: readonly LiveCampaign[];
+  /** Optional pre-loaded error for deterministic outage testing. */
+  readonly initialError?: MappedError | null;
+  /** Optional deployment-featured campaign IDs shown above open community campaigns. */
+  readonly featuredCampaignIds?: readonly string[];
   /** Optional clock override in POSIX ms (defaults to Date.now()). */
   readonly nowMs?: number;
 }
@@ -43,13 +47,15 @@ export function CampaignsListView({
   runtimeProviderKey,
   onApplyProviderKey,
   initialCampaigns,
+  initialError,
+  featuredCampaignIds,
   nowMs,
 }: CampaignsListViewProps) {
   const [campaigns, setCampaigns] = useState<readonly LiveCampaign[]>(initialCampaigns ?? []);
   const [loading, setLoading] = useState(
-    initialCampaigns === undefined && protocolState.status === "ready",
+    initialCampaigns === undefined && initialError === undefined && protocolState.status === "ready",
   );
-  const [error, setError] = useState<MappedError | null>(null);
+  const [error, setError] = useState<MappedError | null>(initialError ?? null);
   const [filter, setFilter] = useState<StageFilter>("all");
   const clockMs = nowMs ?? Date.now();
 
@@ -69,6 +75,12 @@ export function CampaignsListView({
   }, [providerPlan, protocolState]);
 
   useEffect(() => {
+    if (initialError !== undefined) {
+      setCampaigns([]);
+      setLoading(false);
+      setError(initialError);
+      return;
+    }
     if (initialCampaigns !== undefined) {
       setCampaigns(initialCampaigns);
       setLoading(false);
@@ -82,7 +94,11 @@ export function CampaignsListView({
       setLoading(false);
       setError(null);
     }
-  }, [initialCampaigns, protocolState, loadCampaigns]);
+  }, [initialCampaigns, initialError, protocolState, loadCampaigns]);
+
+  const featuredSet = useMemo(() => {
+    return new Set((featuredCampaignIds ?? []).map((id) => id.trim().toLowerCase()).filter(Boolean));
+  }, [featuredCampaignIds]);
 
   const counts = useMemo(() => {
     const map: Record<StageFilter, number> = {
@@ -100,11 +116,19 @@ export function CampaignsListView({
   }, [campaigns, clockMs]);
 
   const filtered = useMemo(() => {
-    if (filter === "all") return campaigns;
-    return campaigns.filter(
-      (live) => computeCampaignOverview(live.campaign, clockMs).stage.kind === filter,
-    );
-  }, [campaigns, filter, clockMs]);
+    const baseList =
+      filter === "all"
+        ? campaigns
+        : campaigns.filter(
+            (live) => computeCampaignOverview(live.campaign, clockMs).stage.kind === filter,
+          );
+    if (featuredSet.size === 0) return baseList;
+    return [...baseList].sort((a, b) => {
+      const aFeat = featuredSet.has(a.id.toLowerCase()) ? 0 : 1;
+      const bFeat = featuredSet.has(b.id.toLowerCase()) ? 0 : 1;
+      return aFeat - bFeat;
+    });
+  }, [campaigns, filter, clockMs, featuredSet]);
 
   return (
     <section className="section page-section" aria-labelledby="campaigns-title">
@@ -174,7 +198,11 @@ export function CampaignsListView({
           </Notice>
         ) : (
           <div className="stack-md">
-            {error ? (
+            {loading ? (
+              <Notice tone="info" title="Reading live campaigns from chain">
+                Querying unspent outputs at {protocolState.protocol.address}...
+              </Notice>
+            ) : error ? (
               <Notice
                 tone="danger"
                 title={error.title}
@@ -185,59 +213,69 @@ export function CampaignsListView({
                 }
               >
                 <div className="stack-sm">
+                  <p>
+                    Could not load live campaigns from {providerPlan.label}. Live campaign count is
+                    unavailable until the chain query succeeds.
+                  </p>
                   <p>{error.message}</p>
                   <p>{error.action}</p>
                 </div>
               </Notice>
-            ) : null}
-
-            <div className="filter-bar" role="group" aria-label="Filter campaigns by stage">
-              {STAGE_FILTERS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="filter-chip"
-                  aria-pressed={filter === item.id}
-                  onClick={() => setFilter(item.id)}
-                >
-                  {item.label} <span className="tabular">({counts[item.id]})</span>
-                </button>
-              ))}
-            </div>
-
-            {loading ? (
-              <Notice tone="info" title="Reading live campaigns from chain">
-                Querying unspent outputs at {protocolState.protocol.address}...
-              </Notice>
-            ) : !error && campaigns.length === 0 ? (
-              <Notice
-                tone="info"
-                title="No live campaigns on chain"
-                action={
-                  <a className="btn btn--primary btn--sm" href="#/create">
-                    Create the first campaign
-                  </a>
-                }
-              >
-                Zero unspent campaign outputs exist at this protocol address right now. Campaigns
-                that have already completed or refunded are closed and no longer hold a live token.
-              </Notice>
-            ) : filtered.length === 0 && !error ? (
-              <Notice tone="info" title="No campaigns match this filter">
-                Switch back to All to see all {campaigns.length} live{" "}
-                {campaigns.length === 1 ? "campaign" : "campaigns"}.
-              </Notice>
             ) : (
-              <div className="campaigns-grid">
-                {filtered.map((live) => (
-                  <CampaignCard
-                    key={live.id}
-                    live={live}
-                    network={providerPlan.network}
-                    nowMs={clockMs}
-                  />
-                ))}
-              </div>
+              <>
+                <div className="filter-bar" role="group" aria-label="Filter campaigns by stage">
+                  {STAGE_FILTERS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="filter-chip"
+                      aria-pressed={filter === item.id}
+                      onClick={() => setFilter(item.id)}
+                    >
+                      {item.label} <span className="tabular">({counts[item.id]})</span>
+                    </button>
+                  ))}
+                </div>
+
+                {campaigns.length === 0 ? (
+                  <Notice
+                    tone="info"
+                    title="No live campaigns on chain"
+                    action={
+                      <a className="btn btn--primary btn--sm" href="#/create">
+                        Create the first campaign
+                      </a>
+                    }
+                  >
+                    Zero unspent campaign outputs exist at this protocol address right now.
+                    Campaigns that have already completed or refunded are closed and no longer hold
+                    a live token.
+                  </Notice>
+                ) : filtered.length === 0 ? (
+                  <Notice tone="info" title="No campaigns match this filter">
+                    Switch back to All to see all {campaigns.length} live{" "}
+                    {campaigns.length === 1 ? "campaign" : "campaigns"}.
+                  </Notice>
+                ) : (
+                  <div className="stack-sm">
+                    <p className="field__hint">
+                      Anyone can mint a campaign at this open script address. Verify campaign IDs,
+                      addresses, and terms on chain before contributing.
+                    </p>
+                    <div className="campaigns-grid">
+                      {filtered.map((live) => (
+                        <CampaignCard
+                          key={live.id}
+                          live={live}
+                          network={providerPlan.network}
+                          nowMs={clockMs}
+                          featured={featuredSet.has(live.id.toLowerCase())}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}

@@ -17,8 +17,19 @@ export const MIN_MILESTONES = 1;
 export const MAX_MILESTONES = 4;
 export const MAX_CONTRIBUTORS_CAP = 50;
 
+const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MIN_CREATE_WINDOW_MS = MINUTE_MS;
 const TX_PREVIEW_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+// Deterministic valid Preprod Shelley enterprise key addresses used only as a
+// distinct default developer recipient for the 1-wallet practice preset so
+// Rule 1 (developer cannot share a payment key with any approver) passes.
+export const PRACTICE_DEVELOPER_FALLBACK_ADDRESS =
+  "addr_test1vr0qrhspmcqauqw7q80qrhspmcqauqw7q80qrhspmcqauqgezl4r2";
+const PRACTICE_DEVELOPER_FALLBACK_KEY_HASH = "de01".repeat(14);
+const PRACTICE_DEVELOPER_ALT_ADDRESS =
+  "addr_test1vr0q9hszmcpduqk7qt0q9hszmcpduqk7qt0q9hszmcpduqs0v7k32";
 
 export interface MilestoneDraft {
   readonly id: string;
@@ -68,6 +79,82 @@ export const PREVIEW_DEFAULT_RULES: Rules = {
   feeTo:
     "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3jcu5d8ps7zex2k2xt3uqxgjqnnj83ws8lhrn648jjxtwq2ytjqp",
 };
+
+export interface PracticeDraftResult {
+  readonly draft: CreateFormDraft;
+  readonly usedFallbackDeveloper: boolean;
+  readonly note: string;
+}
+
+/**
+ * Populate a fast 10 tADA practice campaign (1 milestone, +10m funding, +20m
+ * milestone) that a single Preprod wallet can create, fund, and pay or refund.
+ * Satisfies spec Rule 1 by choosing a developer address whose payment key hash
+ * differs from the approver's key hash.
+ */
+export function createPracticeCampaignDraft(params: {
+  readonly nowMs: number;
+  readonly rules: Rules;
+  readonly sponsorAddress?: string | null;
+  readonly approverKeyHash?: string | null;
+  /** Optional non-primary wallet address whose payment credential differs from approverKeyHash. */
+  readonly distinctWalletAddress?: string | null;
+}): PracticeDraftResult {
+  const { nowMs, rules } = params;
+  const sponsor = (params.sponsorAddress ?? "").trim();
+  const approverHash = (params.approverKeyHash ?? "").trim().toLowerCase();
+  const quorumNum = Math.max(1, Math.min(MAX_APPROVERS, rules.minQuorum || 1));
+
+  const approvers: string[] = [];
+  if (approverHash) {
+    approvers.push(approverHash);
+  } else {
+    approvers.push("");
+  }
+  while (approvers.length < quorumNum) {
+    approvers.push("");
+  }
+
+  const distinctAddr = (params.distinctWalletAddress ?? "").trim();
+  const usedFallbackDeveloper = distinctAddr.length === 0;
+  // Pick a distinct Preprod developer address so Rule 1 (developer payment key
+  // not in approvers) is always satisfied even with a single connected wallet.
+  const developerAddr = !usedFallbackDeveloper
+    ? distinctAddr
+    : approverHash === PRACTICE_DEVELOPER_FALLBACK_KEY_HASH
+      ? PRACTICE_DEVELOPER_ALT_ADDRESS
+      : PRACTICE_DEVELOPER_FALLBACK_ADDRESS;
+
+  const note = usedFallbackDeveloper
+    ? "Pre-filled a 10 tADA practice campaign (+10 min funding, +20 min milestone). " +
+      "Because the contract forbids the developer and an approver from sharing a payment key, " +
+      "the developer field uses a separate Preprod test recipient address that you can replace with any second Preprod wallet address."
+    : "Pre-filled a 10 tADA practice campaign (+10 min funding, +20 min milestone) using a secondary address from your wallet with a distinct payment credential for the developer field.";
+
+  return {
+    draft: {
+      title: "Preprod practice campaign",
+      brief:
+        "10 tADA practice run: contribute 10 tADA (5 units), then approve the milestone payout or wait for the deadline refund.",
+      developer: developerAddr,
+      sponsor,
+      approvers,
+      quorum: String(quorumNum),
+      goal: "5",
+      minimum: "1",
+      fundingDeadlineUtc: toUtcDateTimeLocalValue(nowMs + 10 * MINUTE_MS),
+      milestones: [
+        {
+          id: "practice-m1",
+          unitPriceAda: "2",
+          deadlineUtc: toUtcDateTimeLocalValue(nowMs + 20 * MINUTE_MS),
+        },
+      ],
+    },
+    usedFallbackDeveloper,
+    note,
+  };
+}
 
 export function createDefaultDraft(
   nowMs: number,
@@ -252,9 +339,16 @@ export async function evaluateCreateDraft(
     reserve: recommendedReserveLovelace ?? baseTerms.reserve,
   };
 
+  // Match buildCreateCampaignTx, which caps creation validity end strictly
+  // below fundingDeadline when a short practice funding window is chosen.
+  const previewEnd =
+    fundingDeadline !== null && fundingDeadline > nowMs + MIN_CREATE_WINDOW_MS
+      ? Math.min(fundingDeadline - MIN_CREATE_WINDOW_MS, nowMs + TX_PREVIEW_WINDOW_MS)
+      : nowMs + MIN_CREATE_WINDOW_MS;
+
   const termErrors = offchain.validateTerms(termsWithReserve, rules, {
     start: nowMs,
-    end: nowMs + TX_PREVIEW_WINDOW_MS,
+    end: previewEnd,
   });
 
   // Deduplicate parseErrors vs validateTerms messages cleanly.

@@ -20,6 +20,7 @@ import { createMeshProvider } from "../chain/provider";
 import {
   computeSyncDraftMetrics,
   createDefaultDraft,
+  createPracticeCampaignDraft,
   evaluateCreateDraft,
   MAX_APPROVERS,
   MAX_BRIEF_BYTES,
@@ -34,6 +35,7 @@ import {
 import { ProtocolConfigPanel } from "../components/ProtocolConfigPanel";
 import { Badge, Button, Card, Field, Notice, TxStatus, type TxLifecycleState } from "../ui";
 import { loadOffChainLibrary } from "../lib/offchain";
+import { verifyWalletIdentityBeforeSign } from "../wallet/cip30";
 import { mapChainError, type MappedError } from "../wallet/errors";
 import type { UseWalletResult } from "../wallet/useWallet";
 
@@ -83,6 +85,7 @@ export function CreateCampaignView({
   );
   const [evaluation, setEvaluation] = useState<CreateDraftEvaluation | null>(null);
   const [showErrors, setShowErrors] = useState(false);
+  const [practiceNote, setPracticeNote] = useState<string | null>(null);
   const [txState, setTxState] = useState<TxLifecycleState>({ phase: "idle" });
   const [createdCampaignId, setCreatedCampaignId] = useState<string | null>(null);
 
@@ -168,6 +171,20 @@ export function CreateCampaignView({
     !protocolClosed &&
     evaluation !== null &&
     evaluation.errors.length === 0;
+
+  const handleFillPracticeCampaign = () => {
+    const preset = createPracticeCampaignDraft({
+      nowMs: nowMs ?? Date.now(),
+      rules: activeRules,
+      sponsorAddress: wallet.session?.address,
+      approverKeyHash: wallet.session?.paymentKeyHash,
+      distinctWalletAddress: wallet.session?.distinctPaymentAddress,
+    });
+    setDraft(preset.draft);
+    setPracticeNote(preset.note);
+    setShowErrors(false);
+    setTxState({ phase: "idle" });
+  };
 
   const updateApprover = (index: number, value: string) => {
     setDraft((prev) => ({
@@ -296,6 +313,11 @@ export function CreateCampaignView({
         },
       });
 
+      await verifyWalletIdentityBeforeSign(session.api, {
+        expectedNetwork: providerPlan.network,
+        expectedChangeAddressHex: session.rawChangeAddressHex,
+      });
+
       setTxState({
         phase: "awaiting-signature",
         label: `Approve campaign creation (reserve ${formatAda(built.summary.recipients[0]?.lovelace ?? latestEval.terms.reserve, { unit })}) in ${session.walletName}.`,
@@ -335,17 +357,33 @@ export function CreateCampaignView({
               closes.
             </p>
           </div>
-          {protocolState.status === "ready" ? (
+          <div className="row-actions">
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => void loadRules()}
-              loading={settingsLoading}
+              onClick={handleFillPracticeCampaign}
+              disabled={isBusy}
             >
-              Refresh protocol rules
+              Fill practice campaign
             </Button>
-          ) : null}
+            {protocolState.status === "ready" ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void loadRules()}
+                loading={settingsLoading}
+              >
+                Refresh protocol rules
+              </Button>
+            ) : null}
+          </div>
         </header>
+
+        {practiceNote ? (
+          <Notice tone="info" title="1-wallet practice campaign loaded">
+            <p>{practiceNote}</p>
+          </Notice>
+        ) : null}
 
         {protocolState.status !== "ready" ? (
           <ProtocolConfigPanel

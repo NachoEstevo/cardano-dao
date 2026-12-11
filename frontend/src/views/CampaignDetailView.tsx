@@ -8,6 +8,7 @@ import {
   formatFeePercent,
   formatRelativeDeadline,
   formatUtcDateTime,
+  sanitizeOnChainText,
   shortenAddress,
   shortenHash,
 } from "../chain/format";
@@ -172,7 +173,7 @@ export function CampaignDetailView({
             </a>
             <div className="row-actions">
               <h1 id="campaign-detail-title" className="page-header__title">
-                {live ? live.campaign.terms.title : "Campaign detail"}
+                {live ? <bdi>{sanitizeOnChainText(live.campaign.terms.title)}</bdi> : "Campaign detail"}
               </h1>
               {overview ? <Badge tone={overview.stage.tone}>{overview.stage.label}</Badge> : null}
             </div>
@@ -242,7 +243,9 @@ export function CampaignDetailView({
             <div className="stack-lg">
               <Card title="Campaign brief and immutable terms">
                 <div className="stack-md">
-                  <p>{live.campaign.terms.brief}</p>
+                  <p>
+                    <bdi>{sanitizeOnChainText(live.campaign.terms.brief)}</bdi>
+                  </p>
 
                   <Progress
                     label={`Funding progress (${Math.round((overview.unitsSold / overview.goal) * 100)}%)`}
@@ -269,11 +272,11 @@ export function CampaignDetailView({
                     </dd>
                     <dt>Protocol fee</dt>
                     <dd>
-                      {formatFeePercent(live.campaign.terms.fee)} on milestone payouts to{" "}
+                      {formatFeePercent(live.campaign.terms.fee)} fixed on milestone payouts to{" "}
                       <span className="mono" title={live.campaign.terms.feeTo}>
                         {shortenAddress(live.campaign.terms.feeTo, 12, 8)}
                       </span>{" "}
-                      (0 {unit} if under 2 {unit}; 0 {unit} on refunds)
+                      (0% to 5% set at creation; waived below 2 {unit}; 0 {unit} on refunds)
                     </dd>
                     <dt>Unit price / minimum</dt>
                     <dd className="tabular">
@@ -364,7 +367,9 @@ export function CampaignDetailView({
                         {m.evidence !== null ? (
                           <>
                             <dt>Recorded evidence</dt>
-                            <dd className="mono">{m.evidence}</dd>
+                            <dd className="mono">
+                              <bdi>{sanitizeOnChainText(m.evidence)}</bdi>
+                            </dd>
                           </>
                         ) : null}
                       </dl>

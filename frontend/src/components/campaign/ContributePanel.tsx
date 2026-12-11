@@ -6,6 +6,7 @@ import { adaUnitForNetwork, formatAda, formatUtcDateTime } from "../../chain/for
 import { createMeshProvider } from "../../chain/provider";
 import { loadOffChainLibrary } from "../../lib/offchain";
 import { Button, Card, Field, Notice, TxStatus, type TxLifecycleState } from "../../ui";
+import { verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
 import type { UseWalletResult } from "../../wallet/useWallet";
 import { computeContributionBounds, computeContributionPreview } from "./campaignViewModel";
@@ -89,6 +90,11 @@ export function ContributePanel({
         units: check.preview.units,
         refundTo: session.address,
         referenceScriptHint,
+      });
+
+      await verifyWalletIdentityBeforeSign(session.api, {
+        expectedNetwork: providerPlan.network,
+        expectedChangeAddressHex: session.rawChangeAddressHex,
       });
 
       setTxState({

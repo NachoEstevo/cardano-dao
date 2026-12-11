@@ -286,3 +286,14 @@ export function parseAdaToLovelace(raw: string): bigint | null {
 export function adaUnitForNetwork(network: string): "ADA" | "tADA" {
   return network === "mainnet" ? "ADA" : "tADA";
 }
+
+const ON_CHAIN_UNSAFE_CHARS_RE =
+  /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+/**
+ * Strip ASCII control characters and Unicode bidirectional override controls
+ * from untrusted on-chain UTF-8 text (title, brief, evidence) before display.
+ */
+export function sanitizeOnChainText(raw: string): string {
+  return raw.replace(ON_CHAIN_UNSAFE_CHARS_RE, "");
+}

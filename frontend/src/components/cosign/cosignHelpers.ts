@@ -13,6 +13,7 @@ import { loadMeshCore, loadOffChainLibrary } from "../../lib/offchain";
 import { resolveCosignNetwork } from "../campaign/campaignViewModel";
 
 const EVEN_HEX_RE = /^[0-9a-f]+$/i;
+const HASH28_RE = /^[0-9a-f]{56}$/i;
 
 export type ParsedCosignInput =
   | {
@@ -40,6 +41,10 @@ export interface CosignResolutionResult {
   readonly knownUtxos: readonly UTxO[];
   readonly inspection: CosignInspection | null;
   readonly blockingError: string | null;
+  /** True when any tx input or collateral matches any connected wallet payment key, UTxO, or collateral outpoint. */
+  readonly walletOwnsSpentInputs?: boolean;
+  /** Human-readable descriptions of any matched wallet inputs or collateral outpoints. */
+  readonly walletOwnedSpentRefs?: readonly string[];
 }
 
 /**
@@ -122,8 +127,85 @@ async function extractInputRefsFromCbor(cbor: string): Promise<{
 }
 
 /**
+ * Cross-check every raw-CBOR spending input and collateral input against ALL
+ * connected wallet payment keys (multi-address HD wallets), local wallet UTxO
+ * outpoints, and local wallet collateral outpoints.
+ */
+async function findWalletOwnedSpentRefs(params: {
+  readonly refs: {
+    readonly inputs: readonly { txHash: string; outputIndex: number }[];
+    readonly collateral: readonly { txHash: string; outputIndex: number }[];
+  };
+  readonly campaignOutpoint: string;
+  readonly knownUtxos: readonly UTxO[];
+  readonly walletKeyHashes: readonly string[];
+  readonly walletUtxoOutpoints: readonly string[];
+  readonly walletCollateralOutpoints: readonly string[];
+}): Promise<string[]> {
+  const keyHashSet = new Set(
+    params.walletKeyHashes
+      .map((h) => h.trim().toLowerCase())
+      .filter((h) => HASH28_RE.test(h)),
+  );
+  const walletUtxoSet = new Set(
+    params.walletUtxoOutpoints.map((r) => r.trim().toLowerCase()).filter(Boolean),
+  );
+  const walletCollateralSet = new Set(
+    params.walletCollateralOutpoints.map((r) => r.trim().toLowerCase()).filter(Boolean),
+  );
+
+  if (keyHashSet.size === 0 && walletUtxoSet.size === 0 && walletCollateralSet.size === 0) {
+    return [];
+  }
+
+  const { deserializeAddress } = await loadMeshCore();
+  const utxoByRef = new Map<string, UTxO>();
+  for (const u of params.knownUtxos) {
+    utxoByRef.set(`${u.input.txHash.toLowerCase()}#${u.input.outputIndex}`, u);
+  }
+
+  const matched: string[] = [];
+  const checkList = (
+    list: readonly { txHash: string; outputIndex: number }[],
+    kind: "input" | "collateral",
+  ) => {
+    for (const item of list) {
+      const ref = `${item.txHash}#${item.outputIndex}`;
+      if (ref === params.campaignOutpoint) continue;
+
+      if (walletCollateralSet.has(ref)) {
+        matched.push(`${kind} ${ref} (matches wallet collateral UTxO)`);
+        continue;
+      }
+      if (walletUtxoSet.has(ref)) {
+        matched.push(`${kind} ${ref} (matches wallet UTxO)`);
+        continue;
+      }
+
+      const resolved = utxoByRef.get(ref);
+      if (resolved && keyHashSet.size > 0) {
+        try {
+          const parsed = deserializeAddress(resolved.output.address);
+          const hash = parsed.pubKeyHash?.toLowerCase();
+          if (hash && keyHashSet.has(hash)) {
+            matched.push(`${kind} ${ref} (controlled by wallet key ${hash.slice(0, 10)}...)`);
+          }
+        } catch {
+          // Non-key or unparseable address; off-chain inspector handles address validation.
+        }
+      }
+    }
+  };
+
+  checkList(params.refs.inputs, "input");
+  checkList(params.refs.collateral, "collateral");
+  return matched;
+}
+
+/**
  * Independently verify raw cosign CBOR against live on-chain campaign state
- * using `cardao-build-off-chain`'s `inspectCosignTx`. Never trusts any pasted summary.
+ * using `cardao-build-off-chain`'s `inspectCosignTx`, plus multi-address and
+ * collateral isolation checks across all connected wallet keys and outpoints.
  */
 export async function resolveAndInspectCosignTx(params: {
   readonly cbor: string;
@@ -131,6 +213,12 @@ export async function resolveAndInspectCosignTx(params: {
   readonly protocol: CampaignProtocol;
   readonly providerPlan: ProviderPlan;
   readonly approverKeyHash?: string;
+  /** All payment key hashes controlled by the connected wallet (used + unused + change). */
+  readonly approverKeyHashes?: readonly string[];
+  /** All wallet UTxO outpoints (`txHash#outputIndex`) from CIP-30 `getUtxos()`. */
+  readonly walletUtxoOutpoints?: readonly string[];
+  /** All wallet collateral outpoints (`txHash#outputIndex`) from CIP-30 `getCollateral()`. */
+  readonly walletCollateralOutpoints?: readonly string[];
   readonly nowMs?: number;
   readonly slotConfig?: SlotConfig;
   /** Optional overrides for deterministic offline unit tests. */
@@ -173,10 +261,11 @@ export async function resolveAndInspectCosignTx(params: {
       }
     }
 
+    const campaignKey = `${matchedCampaign.utxo.input.txHash.toLowerCase()}#${matchedCampaign.utxo.input.outputIndex}`;
+
     // Resolve non-campaign inputs & collateral via provider when not pre-supplied
-    // so `inspectCosignTx` can verify key-only inputs and `spendsApproverInputs`.
+    // so `inspectCosignTx` and our wallet checks can verify key-only inputs and ownership.
     if (params.knownUtxosOverride === undefined) {
-      const campaignKey = `${matchedCampaign.utxo.input.txHash.toLowerCase()}#${matchedCampaign.utxo.input.outputIndex}`;
       const otherRefs = [...refs.inputs, ...refs.collateral].filter(
         (r) => `${r.txHash}#${r.outputIndex}` !== campaignKey,
       );
@@ -197,6 +286,20 @@ export async function resolveAndInspectCosignTx(params: {
       }
     }
 
+    const allWalletKeys = Array.from(
+      new Set([
+        ...(approverKeyHash ? [approverKeyHash.toLowerCase()] : []),
+        ...(params.approverKeyHashes ?? []).map((h) => h.toLowerCase()),
+      ]),
+    );
+
+    // Choose whichever wallet key hash matches the campaign's approvers for off-chain's single-key check.
+    const campaignApprovers = new Set(
+      matchedCampaign.campaign.terms.approvers.map((h) => h.toLowerCase()),
+    );
+    const effectiveApproverKeyHash =
+      allWalletKeys.find((h) => campaignApprovers.has(h)) ?? approverKeyHash;
+
     const inspection = await offchain.inspectCosignTx({
       cbor,
       campaignAddress: protocol.address,
@@ -207,9 +310,21 @@ export async function resolveAndInspectCosignTx(params: {
       slotConfig: params.slotConfig,
       now,
       knownUtxos,
-      approverKeyHash,
+      approverKeyHash: effectiveApproverKeyHash,
       allowApproverAsPayer: false,
     });
+
+    const walletOwnedSpentRefs = await findWalletOwnedSpentRefs({
+      refs,
+      campaignOutpoint: campaignKey,
+      knownUtxos,
+      walletKeyHashes: allWalletKeys,
+      walletUtxoOutpoints: params.walletUtxoOutpoints ?? [],
+      walletCollateralOutpoints: params.walletCollateralOutpoints ?? [],
+    });
+
+    const walletOwnsSpentInputs =
+      inspection.spendsApproverInputs || walletOwnedSpentRefs.length > 0;
 
     return {
       cbor,
@@ -218,6 +333,8 @@ export async function resolveAndInspectCosignTx(params: {
       knownUtxos,
       inspection,
       blockingError: null,
+      walletOwnsSpentInputs,
+      walletOwnedSpentRefs,
     };
   } catch (err) {
     return {
@@ -232,12 +349,17 @@ export async function resolveAndInspectCosignTx(params: {
 }
 
 /**
- * Derive an explicit pass/fail security checklist from `inspectCosignTx` output.
- * Rendered in full before enabling the Sign button.
+ * Derive an explicit pass/fail security checklist from `inspectCosignTx` output
+ * and full wallet multi-address / collateral ownership checks.
  */
 export function buildSecurityChecklist(
   inspection: CosignInspection,
   approverKeyHash?: string | null,
+  walletCheck?: {
+    readonly walletOwnsSpentInputs?: boolean;
+    readonly walletOwnedSpentRefs?: readonly string[];
+    readonly checkedKeyCount?: number;
+  },
 ): readonly SecurityCheckItem[] {
   const matchIssues = (re: RegExp) => inspection.issues.filter((msg) => re.test(msg));
 
@@ -251,6 +373,10 @@ export function buildSecurityChecklist(
   const outputIssues = matchIssues(/output \d|payout|protocol fee|reserve|refund/i);
   const datumMintIssues = matchIssues(/datum|mint|burn|evidence|redeemer|transition|continuing/i);
   const validityIssues = matchIssues(/validity|expired|deadline|slot|before valid_from/i);
+
+  const ownsSpent = Boolean(inspection.spendsApproverInputs || walletCheck?.walletOwnsSpentInputs);
+  const ownedRefs = walletCheck?.walletOwnedSpentRefs ?? [];
+  const hasWalletChecked = Boolean(approverKeyHash || (walletCheck?.checkedKeyCount ?? 0) > 0);
 
   const items: SecurityCheckItem[] = [
     {
@@ -314,11 +440,13 @@ export function buildSecurityChecklist(
     {
       id: "approver-inputs",
       label: "Connected approver UTxO and collateral isolation",
-      status: inspection.spendsApproverInputs ? "fail" : approverKeyHash ? "pass" : "warn",
-      detail: inspection.spendsApproverInputs
-        ? "WARNING: This transaction spends an input or collateral belonging to your connected wallet! Pure cosigners must not contribute UTxOs or collateral."
-        : approverKeyHash
-          ? "No inputs or collateral belong to your connected wallet (0-ADA pure-cosigner safe)."
+      status: ownsSpent ? "fail" : hasWalletChecked ? "pass" : "warn",
+      detail: ownsSpent
+        ? `WARNING: This transaction spends an input or collateral belonging to your connected wallet${
+            ownedRefs.length > 0 ? ` (${ownedRefs.join("; ")})` : ""
+          }! Pure cosigners must not contribute UTxOs or collateral.`
+        : hasWalletChecked
+          ? "No inputs or collateral match any payment key, UTxO, or collateral outpoint in your connected wallet (0-ADA pure-cosigner safe)."
           : "Connect your approver wallet to confirm none of your UTxOs or collateral are spent.",
     },
   ];

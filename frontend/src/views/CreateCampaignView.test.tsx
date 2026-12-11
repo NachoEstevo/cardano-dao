@@ -7,7 +7,9 @@ import { toUtcDateTimeLocalValue } from "../chain/format";
 import type { ResolvedProtocolState } from "../chain/protocol";
 import {
   createDefaultDraft,
+  createPracticeCampaignDraft,
   evaluateCreateDraft,
+  PRACTICE_DEVELOPER_FALLBACK_ADDRESS,
 } from "../components/create/createFormModel";
 import type { UseWalletResult } from "../wallet/useWallet";
 import { CreateCampaignView } from "./CreateCampaignView";
@@ -141,7 +143,42 @@ describe("CreateCampaignView and validateTerms + reserve sizing", () => {
     expect(html).toContain("New campaigns are currently closed");
     expect(html).toContain("0 / 64 bytes");
     expect(html).toContain("0 / 1000 bytes");
+    expect(html).toContain("Fill practice campaign");
     expect(html).toContain("Recommended sponsor reserve");
     expect(html).toContain("294 tADA dev + 6 tADA fee");
   });
+
+  it("populates a valid 1-wallet 10 tADA practice campaign preset respecting Rule 1", async () => {
+    const approverKeyHash = "11".repeat(28);
+    const singleQuorumRules: Rules = { ...RULES, minQuorum: 1 };
+    const preset = createPracticeCampaignDraft({
+      nowMs: NOW_MS,
+      rules: singleQuorumRules,
+      sponsorAddress: VALID_ADDR,
+      approverKeyHash,
+    });
+
+    expect(preset.usedFallbackDeveloper).toBe(true);
+    expect(preset.draft.developer).toBe(PRACTICE_DEVELOPER_FALLBACK_ADDRESS);
+    expect(preset.draft.approvers).toEqual([approverKeyHash]);
+    expect(preset.draft.quorum).toBe("1");
+
+    const evaluated = await evaluateCreateDraft(preset.draft, singleQuorumRules, NOW_MS);
+    expect(evaluated.errors).toEqual([]);
+    expect(evaluated.goalLovelace).toBe(10_000_000n);
+    expect(evaluated.terms).not.toBeNull();
+
+    // When a wallet exposes a distinct secondary address, prefer it over fallback.
+    const withSecondary = createPracticeCampaignDraft({
+      nowMs: NOW_MS,
+      rules: singleQuorumRules,
+      sponsorAddress: VALID_ADDR,
+      approverKeyHash,
+      distinctWalletAddress: "addr_test1vr0q9hszmcpduqk7qt0q9hszmcpduqk7qt0q9hszmcpduqs0v7k32",
+    });
+    expect(withSecondary.usedFallbackDeveloper).toBe(false);
+    expect(withSecondary.draft.developer).toBe(
+      "addr_test1vr0q9hszmcpduqk7qt0q9hszmcpduqk7qt0q9hszmcpduqs0v7k32",
+    );
+  }, 20_000);
 });

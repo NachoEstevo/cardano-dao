@@ -48,6 +48,8 @@ export interface ConnectedWalletSession {
   readonly paymentKeyHash: string | null;
   /** All unique decoded bech32 addresses reported by the wallet (change, used, unused). */
   readonly addresses: readonly string[];
+  /** Optional non-primary wallet address with a payment key hash distinct from `paymentKeyHash`. */
+  readonly distinctPaymentAddress?: string;
   /** All unique 28-byte lowercase hex payment key hashes across change, used, unused, and UTxO addresses. */
   readonly paymentKeyHashes: readonly string[];
   /** All wallet UTxO outpoints (`txHash#outputIndex`) from CIP-30 `getUtxos()`. */
@@ -356,6 +358,7 @@ export async function connectCip30Wallet(params: {
 
   const addressSet = new Set<string>();
   const keyHashSet = new Set<string>();
+  const addressKeyMap = new Map<string, string>();
 
   const collectAddressFromHex = (hex: string): string | null => {
     const extracted = extractPaymentKeyHashFromHex(hex);
@@ -364,14 +367,17 @@ export async function connectCip30Wallet(params: {
       const bech32 = core.Address.fromBytes(core.HexBlob(hex)).toBech32();
       if (bech32) {
         addressSet.add(bech32);
+        let addrHash = extracted;
         try {
           const deserialized = deserializeAddress(bech32);
           if (deserialized.pubKeyHash && HASH28_RE.test(deserialized.pubKeyHash)) {
-            keyHashSet.add(deserialized.pubKeyHash.toLowerCase());
+            addrHash = deserialized.pubKeyHash.toLowerCase();
+            keyHashSet.add(addrHash);
           }
         } catch {
           // Ignore non-standard addresses.
         }
+        if (addrHash) addressKeyMap.set(bech32, addrHash);
         return bech32;
       }
     } catch {
@@ -498,6 +504,15 @@ export async function connectCip30Wallet(params: {
   }
 
   const isPureCosigner = !balanceReadError && utxoCount === 0 && balanceLovelace === 0n;
+  let distinctPaymentAddress: string | undefined;
+  if (paymentKeyHash) {
+    for (const [candidateAddr, candidateHash] of addressKeyMap.entries()) {
+      if (candidateHash !== paymentKeyHash) {
+        distinctPaymentAddress = candidateAddr;
+        break;
+      }
+    }
+  }
 
   return {
     walletId: extension.id,
@@ -514,6 +529,7 @@ export async function connectCip30Wallet(params: {
     rawChangeAddressHex,
     paymentKeyHash,
     addresses: Array.from(addressSet),
+    ...(distinctPaymentAddress ? { distinctPaymentAddress } : {}),
     paymentKeyHashes: Array.from(keyHashSet),
     utxoOutpoints,
     collateralOutpoints,

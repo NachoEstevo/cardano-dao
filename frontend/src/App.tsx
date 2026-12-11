@@ -60,7 +60,7 @@ const STEPS = [
   {
     number: "3",
     title: "Approvers release milestones",
-    body: "After funding completes, a quorum of approvers signs each delivery payout. A 2% protocol fee comes out of developer payouts and never out of refunds.",
+    body: "After funding completes, a quorum of approvers signs each delivery payout. Each campaign fixes its protocol fee rate (0% to 5% from Settings, waived below 2 ADA) on developer payouts and charges 0% on refunds.",
   },
   {
     number: "4",

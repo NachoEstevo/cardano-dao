@@ -21,7 +21,7 @@ import {
   type TableColumn,
   type TxLifecycleState,
 } from "../../ui";
-import { signPartialTx } from "../../wallet/cip30";
+import { signPartialTx, verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
 import type { UseWalletResult } from "../../wallet/useWallet";
 import { computeCampaignOverview } from "../CampaignCard";
@@ -60,6 +60,10 @@ export function RefundPanel({
 
   const isDue = overview.stage.kind === "refund-due";
   const myKeyHash = wallet.session?.paymentKeyHash?.toLowerCase() ?? null;
+  const myKeyHashes = new Set<string>([
+    ...(myKeyHash ? [myKeyHash] : []),
+    ...(wallet.session?.paymentKeyHashes ?? []).map((h) => h.toLowerCase()),
+  ]);
 
   const [earlyOpen, setEarlyOpen] = useState(false);
   const [selectedApprovers, setSelectedApprovers] = useState<string[]>(() => {
@@ -85,7 +89,7 @@ export function RefundPanel({
 
   const approverCountValid = selectedApprovers.length === terms.quorum;
   const canSubmitEarlyDirectly =
-    terms.quorum === 1 && myKeyHash !== null && selectedApprovers[0] === myKeyHash;
+    terms.quorum === 1 && selectedApprovers[0] !== undefined && myKeyHashes.has(selectedApprovers[0]);
 
   const toggleApprover = (hash: string) => {
     const lower = hash.toLowerCase();
@@ -176,6 +180,11 @@ export function RefundPanel({
         live,
         approvers: isDue ? undefined : selectedApprovers,
         referenceScriptHint,
+      });
+
+      await verifyWalletIdentityBeforeSign(session.api, {
+        expectedNetwork: providerPlan.network,
+        expectedChangeAddressHex: session.rawChangeAddressHex,
       });
 
       if (isDue || canSubmitEarlyDirectly) {
@@ -314,7 +323,7 @@ export function RefundPanel({
               {terms.approvers.map((hash, idx) => {
                 const lower = hash.toLowerCase();
                 const checked = selectedApprovers.includes(lower);
-                const isMine = myKeyHash === lower;
+                const isMine = myKeyHashes.has(lower);
                 return (
                   <div
                     key={lower}

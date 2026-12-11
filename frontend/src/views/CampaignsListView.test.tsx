@@ -178,5 +178,68 @@ describe("CampaignsListView", () => {
     expect(html).toContain("2 of 3 quorum");
     expect(html).toContain(`#/campaign/${"11".repeat(32)}`);
     expect(html).toContain("UTC");
+    expect(html).toContain("Community");
+  });
+
+  it("never collapses a provider outage into 0 campaigns and shows a retry banner", () => {
+    const html = renderToStaticMarkup(
+      <CampaignsListView
+        providerPlan={PLAN}
+        protocolState={READY_PROTOCOL}
+        protocolOverride={null}
+        onApplyProtocolOverride={() => {}}
+        initialError={{
+          kind: "provider-unreachable",
+          title: "Chain provider unreachable",
+          message: "Endpoint timed out.",
+          action: "Retry shortly.",
+        }}
+        nowMs={NOW_MS}
+      />,
+    );
+
+    expect(html).toContain("Chain provider unreachable");
+    expect(html).toContain("Retry");
+    expect(html).toContain("Live campaign count is unavailable");
+    expect(html).not.toContain("No live campaigns on chain");
+    expect(html).not.toContain("All <span");
+  });
+
+  it("orders featured campaigns first and renders untrusted on-chain text as isolated inert text", () => {
+    const community = makeLiveCampaign({
+      id: "11".repeat(32),
+      title: "<img src=x onerror=alert(1)>\u202ECommunity",
+      unitsSold: 10,
+      fundingDeadline: NOW_MS + 86_400_000,
+      m1Deadline: NOW_MS + 5 * 86_400_000,
+      m2Deadline: NOW_MS + 10 * 86_400_000,
+    });
+    const featured = makeLiveCampaign({
+      id: "22".repeat(32),
+      title: "Featured Pilot",
+      unitsSold: 20,
+      fundingDeadline: NOW_MS + 86_400_000,
+      m1Deadline: NOW_MS + 5 * 86_400_000,
+      m2Deadline: NOW_MS + 10 * 86_400_000,
+    });
+
+    const html = renderToStaticMarkup(
+      <CampaignsListView
+        providerPlan={PLAN}
+        protocolState={READY_PROTOCOL}
+        protocolOverride={null}
+        onApplyProtocolOverride={() => {}}
+        initialCampaigns={[community, featured]}
+        featuredCampaignIds={[featured.id]}
+        nowMs={NOW_MS}
+      />,
+    );
+
+    expect(html.indexOf("Featured Pilot")).toBeLessThan(html.indexOf("Community"));
+    expect(html).toContain(">Featured<");
+    expect(html).toContain(">Community<");
+    expect(html).not.toContain("<img ");
+    expect(html).not.toContain("\u202E");
+    expect(html).toContain("<bdi>");
   });
 });

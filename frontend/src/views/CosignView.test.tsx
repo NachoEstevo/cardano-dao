@@ -421,5 +421,44 @@ describe("CosignView independent verification, adversarial blocking, and witness
       />,
     );
     expect(payerHtml).toContain("WARNING: Transaction spends your connected wallet UTxO or collateral");
+
+    // Attack 4: Multi-address wallet where primary key is approver2, but a secondary HD key OR
+    // collateral outpoint matches the transaction's spending/collateral inputs -> blocked!
+    const multiAddrRes = await resolveAndInspectCosignTx({
+      cbor: fx.partialCbor,
+      envelopeNetwork: "preprod",
+      protocol: fx.protocol,
+      providerPlan: PLAN,
+      approverKeyHash: fx.approver2.keyHash,
+      approverKeyHashes: [fx.approver2.keyHash, fx.payer.keyHash],
+      walletCollateralOutpoints: [`${"99".repeat(32)}#1`],
+      nowMs: NOW_MS,
+      liveCampaignOverride: fx.live,
+      knownUtxosOverride: fx.knownUtxos,
+    });
+    expect(multiAddrRes.walletOwnsSpentInputs).toBe(true);
+    expect(multiAddrRes.walletOwnedSpentRefs?.length).toBeGreaterThan(0);
+
+    const multiChecklist = buildSecurityChecklist(multiAddrRes.inspection!, fx.approver2.keyHash, {
+      walletOwnsSpentInputs: multiAddrRes.walletOwnsSpentInputs,
+      walletOwnedSpentRefs: multiAddrRes.walletOwnedSpentRefs,
+      checkedKeyCount: 2,
+    });
+    expect(multiChecklist.find((c) => c.id === "approver-inputs")?.status).toBe("fail");
+
+    const multiHtml = renderToStaticMarkup(
+      <CosignView
+        initialFragment={null}
+        providerPlan={PLAN}
+        protocolState={readyProtocol}
+        protocolOverride={null}
+        onApplyProtocolOverride={() => {}}
+        wallet={makeCosignerWallet(fx.approver2.keyHash, fx.approver2.address)}
+        onOpenWalletDialog={() => {}}
+        initialResult={multiAddrRes}
+      />,
+    );
+    expect(multiHtml).toContain("Signing blocked by failed checks");
+    expect(multiHtml).toContain("matches wallet collateral UTxO");
   }, 25_000);
 });

@@ -6,6 +6,7 @@ import {
   adaUnitForNetwork,
   formatAda,
   formatUtcDateTime,
+  sanitizeOnChainText,
   shortenAddress,
   shortenHash,
 } from "../chain/format";
@@ -31,7 +32,7 @@ import {
   type TxLifecycleState,
 } from "../ui";
 import { loadOffChainLibrary } from "../lib/offchain";
-import { signPartialTx } from "../wallet/cip30";
+import { signPartialTx, verifyWalletIdentityBeforeSign } from "../wallet/cip30";
 import { mapChainError } from "../wallet/errors";
 import type { UseWalletResult } from "../wallet/useWallet";
 
@@ -80,6 +81,14 @@ export function CosignView({
   } | null>(null);
 
   const myKeyHash = wallet.session?.paymentKeyHash?.toLowerCase() ?? null;
+  const myKeyHashes = useMemo(() => {
+    const hashes = new Set<string>();
+    if (myKeyHash) hashes.add(myKeyHash);
+    for (const h of wallet.session?.paymentKeyHashes ?? []) hashes.add(h.toLowerCase());
+    return Array.from(hashes);
+  }, [myKeyHash, wallet.session?.paymentKeyHashes]);
+  const myUtxoOutpoints = wallet.session?.utxoOutpoints ?? [];
+  const myCollateralOutpoints = wallet.session?.collateralOutpoints ?? [];
 
   const updateShareArtifacts = useCallback(
     async (cbor: string) => {
@@ -132,6 +141,9 @@ export function CosignView({
           protocol: protocolState.protocol,
           providerPlan,
           approverKeyHash: myKeyHash ?? undefined,
+          approverKeyHashes: myKeyHashes,
+          walletUtxoOutpoints: myUtxoOutpoints,
+          walletCollateralOutpoints: myCollateralOutpoints,
         });
         setResult(res);
         await updateShareArtifacts(parsed.cbor);
@@ -139,7 +151,15 @@ export function CosignView({
         setInspecting(false);
       }
     },
-    [protocolState, providerPlan, myKeyHash, updateShareArtifacts],
+    [
+      protocolState,
+      providerPlan,
+      myKeyHash,
+      myKeyHashes,
+      myUtxoOutpoints,
+      myCollateralOutpoints,
+      updateShareArtifacts,
+    ],
   );
 
   // Sync deep-link fragment `#cosign=<base64url>` whenever route changes.
@@ -169,9 +189,19 @@ export function CosignView({
 
   const inspection: CosignInspection | null = result?.inspection ?? null;
   const matchedCampaign: LiveCampaign | null = result?.matchedCampaign ?? null;
+  const walletOwnsSpentInputs = Boolean(
+    inspection?.spendsApproverInputs || result?.walletOwnsSpentInputs,
+  );
   const checklist = useMemo(
-    () => (inspection ? buildSecurityChecklist(inspection, myKeyHash) : []),
-    [inspection, myKeyHash],
+    () =>
+      inspection
+        ? buildSecurityChecklist(inspection, myKeyHash, {
+            walletOwnsSpentInputs,
+            walletOwnedSpentRefs: result?.walletOwnedSpentRefs,
+            checkedKeyCount: myKeyHashes.length,
+          })
+        : [],
+    [inspection, myKeyHash, walletOwnsSpentInputs, result?.walletOwnedSpentRefs, myKeyHashes.length],
   );
 
   const networkMismatch =
@@ -179,19 +209,23 @@ export function CosignView({
     result?.envelopeNetwork !== undefined &&
     result.envelopeNetwork !== expectedCosignNet;
 
-  const myWalletIsMissingApprover =
-    myKeyHash !== null && Boolean(inspection?.missingApprovers.includes(myKeyHash));
-  const myWalletAlreadySigned =
-    myKeyHash !== null && Boolean(inspection?.signedApprovers.includes(myKeyHash));
+  const myKeyHashSet = useMemo(() => new Set(myKeyHashes), [myKeyHashes]);
+  const myWalletIsMissingApprover = Boolean(
+    inspection?.missingApprovers.some((h) => myKeyHashSet.has(h.toLowerCase())),
+  );
+  const myWalletAlreadySigned = Boolean(
+    inspection?.signedApprovers.some((h) => myKeyHashSet.has(h.toLowerCase())),
+  );
 
   const isBusy =
     txState.phase === "building" ||
     txState.phase === "awaiting-signature" ||
     txState.phase === "submitting";
 
-  // Strictly block Sign on ANY blocking issue or wrong network.
+  // Strictly block Sign on ANY blocking issue, own-wallet input/collateral match, or wrong network.
   const canSign =
     Boolean(inspection?.ok) &&
+    !walletOwnsSpentInputs &&
     !networkMismatch &&
     Boolean(wallet.session) &&
     !wallet.session?.isWrongNetwork &&
@@ -213,6 +247,12 @@ export function CosignView({
     });
 
     try {
+      // Re-verify wallet network and active account right before prompting to sign (anti-TOCTOU).
+      await verifyWalletIdentityBeforeSign(wallet.session.api, {
+        expectedNetwork: providerPlan.network,
+        expectedChangeAddressHex: wallet.session.rawChangeAddressHex,
+      });
+
       const witnessCbor = await signPartialTx(wallet.session.api, result.cbor);
       const mergedCbor = await mergeVerifiedWitness({
         baseCbor: result.cbor,
@@ -228,6 +268,9 @@ export function CosignView({
           protocol: protocolState.protocol,
           providerPlan,
           approverKeyHash: myKeyHash ?? undefined,
+          approverKeyHashes: myKeyHashes,
+          walletUtxoOutpoints: myUtxoOutpoints,
+          walletCollateralOutpoints: myCollateralOutpoints,
           liveCampaignOverride: result.matchedCampaign ?? undefined,
           knownUtxosOverride: result.knownUtxos,
         });
@@ -406,14 +449,17 @@ export function CosignView({
                 </Notice>
               ) : null}
 
-              {inspection.spendsApproverInputs ? (
+              {walletOwnsSpentInputs ? (
                 <Notice
                   tone="danger"
                   title="WARNING: Transaction spends your connected wallet UTxO or collateral"
                 >
                   An input or collateral input in this transaction belongs to your connected
-                  approver wallet. A pure cosigner should never contribute UTxOs or collateral.
-                  Refuse to sign unless you intentionally built this transaction as the fee payer.
+                  approver wallet
+                  {result?.walletOwnedSpentRefs && result.walletOwnedSpentRefs.length > 0
+                    ? ` (${result.walletOwnedSpentRefs.join("; ")})`
+                    : ""}
+                  . A pure cosigner must never contribute UTxOs or collateral. Signing is blocked.
                 </Notice>
               ) : null}
 
@@ -441,8 +487,16 @@ export function CosignView({
                 title="Security verification checklist"
                 subtitle="Derived strictly from raw CBOR bytes and live on-chain state"
                 action={
-                  <Badge tone={inspection.ok && !networkMismatch ? "success" : "danger"}>
-                    {inspection.ok && !networkMismatch ? "Safe to cosign" : "Blocked"}
+                  <Badge
+                    tone={
+                      inspection.ok && !walletOwnsSpentInputs && !networkMismatch
+                        ? "success"
+                        : "danger"
+                    }
+                  >
+                    {inspection.ok && !walletOwnsSpentInputs && !networkMismatch
+                      ? "Safe to cosign"
+                      : "Blocked"}
                   </Badge>
                 }
               >
@@ -482,7 +536,7 @@ export function CosignView({
                 title="Decoded transaction payouts"
                 subtitle={
                   matchedCampaign
-                    ? `Campaign: ${matchedCampaign.campaign.terms.title}`
+                    ? `Campaign: ${sanitizeOnChainText(matchedCampaign.campaign.terms.title)}`
                     : "Verified on-chain outputs"
                 }
               >
@@ -516,7 +570,9 @@ export function CosignView({
                     {inspection.evidence !== null ? (
                       <>
                         <dt>Delivery evidence</dt>
-                        <dd className="mono">{inspection.evidence}</dd>
+                        <dd className="mono">
+                          <bdi>{sanitizeOnChainText(inspection.evidence)}</bdi>
+                        </dd>
                       </>
                     ) : null}
                     {inspection.payouts.developer ? (
@@ -584,7 +640,7 @@ export function CosignView({
                   <div className="approver-list">
                     {inspection.requiredApprovers.map((hash) => {
                       const signed = inspection.signedApprovers.includes(hash);
-                      const isMine = myKeyHash === hash;
+                      const isMine = myKeyHashSet.has(hash.toLowerCase());
                       return (
                         <div key={hash} className="approver-row">
                           <span className="mono" title={hash}>
@@ -641,7 +697,7 @@ export function CosignView({
                           loading={txState.phase === "awaiting-signature"}
                           onClick={() => void handleSign()}
                         >
-                          {!inspection.ok || networkMismatch
+                          {!inspection.ok || walletOwnsSpentInputs || networkMismatch
                             ? "Signing blocked by failed checks"
                             : myWalletAlreadySigned
                               ? "Already signed"
