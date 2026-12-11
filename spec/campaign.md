@@ -215,9 +215,10 @@ The contract checks the addresses because an output to an address that the ledge
 rejects could never be made, and the money that depends on it would be stuck. It
 limits the deadlines so that nobody waits more than a year for a refund.
 
-The ledger asks for more ada as the datum of a campaign grows. The app picks a
-reserve that covers the longest evidence. With a smaller one, a payment may need
-shorter evidence. A refund never does, because it drops the datum.
+Because every payout carries no datum, `fee_to` must only use a script payment
+credential whose Plutus V3 validator allows spending UTxOs without a datum.
+Pointing `fee_to` to a Plutus V1/V2 script or a datum-requiring treasury script
+will make protocol fees permanently unspendable.
 
 ### Close
 

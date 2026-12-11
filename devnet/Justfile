@@ -12,7 +12,7 @@
 #               `just dev` needed first. If yaci-devkit isn't installed it fails
 #               the integration stage.
 #   just dev    start a PERSISTENT devnet (for iterating with off-chain
-#               create/redeem) and write its connection details into ../.env
+#               create/contribute/pay/refund) and write its connection details into ../.env
 #               (INDEXER_URL / INDEXER_PORT / YACI_ADMIN_URL). Off-chain
 #               components read those and connect automatically.
 
