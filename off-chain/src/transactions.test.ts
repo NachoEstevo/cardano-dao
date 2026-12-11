@@ -489,6 +489,28 @@ describe("campaign transaction builders", () => {
     ).rejects.toThrow(/below the worst-case ledger minimum/i);
   });
 
+  it("validates the identity of an explicitly supplied Settings output", async () => {
+    const settings = makeSettingsUtxo(sampleRules(true));
+    const wrongAddress = { ...settings.output, address: keyAddr("07") };
+    const missingNft = { ...settings.output, amount: [{ unit: "lovelace", quantity: "3000000" }] };
+    const extraToken = {
+      ...settings.output,
+      amount: [...settings.output.amount, { unit: "34".repeat(28), quantity: "1" }],
+    };
+    for (const output of [wrongAddress, missingNft, extraToken]) {
+      await expect(buildCreateCampaignTx({
+        provider: makeMockProvider(),
+        network: "preprod",
+        protocol: PROTOCOL,
+        payer: makePayerSnapshot(keyAddr("02")),
+        builder: makeOfflineBuilder(),
+        settingsUtxo: { ...settings, output },
+        terms: workedExampleTerms(),
+        now: NOW_MS,
+      })).rejects.toThrow(/Settings (NFT|UTxO)/i);
+    }
+  });
+
   it("builds Contribute at Output 0 and rejects invalid or late contributions", async () => {
     const terms = workedExampleTerms();
     const live = makeLiveCampaign(

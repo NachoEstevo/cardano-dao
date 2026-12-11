@@ -33,7 +33,7 @@ import {
   parseLiveCampaign,
   resolveCampaignProtocol,
 } from "./protocol.js";
-import type { SettingsRef } from "./settings.js";
+import { findSettingsUtxo, type SettingsRef } from "./settings.js";
 
 // Minimal valid Plutus V3 blueprint validator accepting two parameters and
 // script context: `(program 1.1.0 (lam a (lam b (lam ctx (con unit ())))))`.
@@ -517,6 +517,7 @@ describe("listCampaigns, getCampaign and findReferenceScript", () => {
       throw JSON.stringify({ status: 503 });
     });
     await expect(listCampaigns(provider, protocol)).rejects.toThrow(/503/);
+    await expect(findSettingsUtxo(provider, SETTINGS_REF)).rejects.toThrow(/503/);
   });
 
   it("probes tip health on empty responses for Koios, Blockfrost, and Yaci and fails closed on outages", async () => {

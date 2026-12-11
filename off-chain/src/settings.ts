@@ -6,6 +6,7 @@ import {
   type IFetcher,
   type ISubmitter,
   KoiosProvider,
+  YaciProvider,
   mConStr0,
   networkConfig,
   type NetworkInput,
@@ -113,23 +114,91 @@ export function isScriptFeeRecipient(feeTo: string): boolean {
   return parseAddress(feeTo)?.payment.kind === "script";
 }
 
+/**
+ * BlockfrostProvider, YaciProvider, and KoiosProvider catch HTTP/network
+ * failures inside fetchAddressUTxOs and return `[]`. Check an empty result
+ * against the address index itself before reporting missing outputs.
+ */
+export async function fetchAddressUtxosChecked(
+  fetcher: IFetcher,
+  address: string,
+  asset?: string,
+): Promise<UTxO[]> {
+  // Koios always reads the whole address and filters assets locally. The
+  // unfiltered read distinguishes a missing NFT from a failed address query.
+  const filter = fetcher instanceof KoiosProvider ? undefined : asset;
+  const utxos =
+    filter === undefined
+      ? await fetcher.fetchAddressUTxOs(address)
+      : await fetcher.fetchAddressUTxOs(address, filter);
+  if (utxos.length > 0) {
+    if (fetcher instanceof KoiosProvider && asset !== undefined) {
+      return utxos.filter((utxo) => utxo.output.amount.some((item) => item.unit === asset));
+    }
+    return utxos;
+  }
+
+  let empty = true;
+  try {
+    if (fetcher instanceof KoiosProvider) {
+      const rows = await fetcher.post("address_info", { _addresses: [address] });
+      empty = Array.isArray(rows) && rows.every((row) =>
+        row?.address === address && Array.isArray(row.utxo_set) && row.utxo_set.length === 0
+      );
+    } else if (fetcher instanceof BlockfrostProvider || fetcher instanceof YaciProvider) {
+      const path = `addresses/${address}/utxos${filter ? "/" + filter : ""}?page=1`;
+      const rows = await fetcher.get(path);
+      empty = Array.isArray(rows) && rows.length === 0;
+    }
+  } catch (error) {
+    // Mesh 1.9.2 serializes HTTP errors with status and data. A Blockfrost
+    // component-not-found response is valid for an unused address or token.
+    let status: number | undefined;
+    let missingComponent = false;
+    if (typeof error === "string") {
+      try {
+        const response = JSON.parse(error);
+        if (Number.isInteger(response?.status)) status = response.status;
+        missingComponent = status === 404 && response?.data?.status_code === 404 &&
+          response.data.error === "Not Found";
+      } catch { /* A transport failure may have no HTTP response. */ }
+    }
+    if (!(fetcher instanceof BlockfrostProvider && missingComponent)) {
+      const detail = status === undefined ? "" : ` (HTTP ${status})`;
+      throw new Error(`Provider unreachable while reading address outputs${detail}.`);
+    }
+  }
+  if (!empty) {
+    throw new Error("Provider returned inconsistent address outputs. Refresh the chain data.");
+  }
+  if (typeof fetcher.fetchLatestBlock === "function") {
+    await chainTime(fetcher);
+  }
+  return utxos;
+}
+
+/** Check the address and NFT identity of a Settings reference input. */
+export function holdsSettingsNft(utxo: UTxO, settings: SettingsRef): boolean {
+  const unit = (settings.policyId + settings.tokenName).toLowerCase();
+  if (!sameAddress(utxo.output.address, settings.address) || !Array.isArray(utxo.output.amount)) {
+    return false;
+  }
+  const amount = utxo.output.amount;
+  // ContractsLibrary uses has_nft_strict: the Settings NFT is the only native asset.
+  return amount.length === 2 &&
+    amount.some((asset) => asset.unit === "lovelace" && /^[1-9]\d*$/.test(asset.quantity)) &&
+    amount.some((asset) => asset.unit.toLowerCase() === unit && asset.quantity === "1");
+}
+
 /** The UTxO holding the settings NFT, or undefined if it is not on chain. */
 export async function findSettingsUtxo(
   fetcher: IFetcher,
   settings: SettingsRef,
 ): Promise<UTxO | undefined> {
   const assetUnit = (settings.policyId + settings.tokenName).toLowerCase();
-  const utxos = await fetcher.fetchAddressUTxOs(
-    settings.address,
-    settings.policyId + settings.tokenName,
-  );
+  const utxos = await fetchAddressUtxosChecked(fetcher, settings.address, assetUnit);
   const matches = utxos.filter(
-    (u) =>
-      u.output.plutusData !== undefined &&
-      Array.isArray(u.output.amount) &&
-      u.output.amount.some(
-        (asset) => asset.unit.toLowerCase() === assetUnit && asset.quantity === "1",
-      ),
+    (utxo) => Boolean(utxo.output.plutusData) && holdsSettingsNft(utxo, settings),
   );
   if (matches.length > 1) {
     throw new Error(`Multiple UTxOs at ${settings.address} claim to hold Settings NFT ${assetUnit}.`);

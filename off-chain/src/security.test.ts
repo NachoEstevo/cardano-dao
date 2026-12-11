@@ -464,7 +464,14 @@ describe("Governance, UTxO verification, NaN, and network consistency", () => {
       },
     };
     const fakeFetcher = {
-      fetchAddressUTxOs: async () => [decoyUtxo],
+      fetchAddressUTxOs: async () => [decoyUtxo, {
+        ...decoyUtxo,
+        output: {
+          ...decoyUtxo.output,
+          address: serializeAddressObj(pubKeyAddress("33".repeat(28)), 0),
+          amount: [{ unit: ref.policyId + ref.tokenName, quantity: "1" }],
+        },
+      }],
     } as unknown as IFetcher;
 
     const found = await findSettingsUtxo(fakeFetcher, ref);

@@ -61,7 +61,7 @@ import {
   isMatchingReferenceScriptUtxo,
   type LiveCampaign,
 } from "./protocol.js";
-import { chainTime, decodeSettings, findSettingsUtxo } from "./settings.js";
+import { chainTime, decodeSettings, findSettingsUtxo, holdsSettingsNft } from "./settings.js";
 
 // Browser-safe unsigned transaction builders, worst-case reserve sizing,
 // inward slot rounding, and minimal cosigning helpers for Cardao Build.
@@ -774,6 +774,9 @@ export async function buildPublishScriptTx(
 export async function buildCreateCampaignTx(
   input: CreateCampaignInput,
 ): Promise<BuiltCampaignTx> {
+  if (input.settingsUtxo && !holdsSettingsNft(input.settingsUtxo, input.protocol.settings)) {
+    throw new Error("The supplied Settings UTxO does not match this protocol's address and NFT.");
+  }
   const builder = resolveBuilder(input);
   const settingsUtxo =
     input.settingsUtxo ??
