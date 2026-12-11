@@ -41,6 +41,8 @@ export interface CosignViewProps {
   readonly protocolState: ResolvedProtocolState;
   readonly protocolOverride: SessionProtocolOverride | null;
   readonly onApplyProtocolOverride: (override: SessionProtocolOverride | null) => void;
+  readonly runtimeProviderKey?: string;
+  readonly onApplyProviderKey?: (key: string) => void;
   readonly wallet: UseWalletResult;
   readonly onOpenWalletDialog: () => void;
   /** Optional pre-computed inspection result for deterministic tests. */
@@ -53,6 +55,8 @@ export function CosignView({
   protocolState,
   protocolOverride,
   onApplyProtocolOverride,
+  runtimeProviderKey,
+  onApplyProviderKey,
   wallet,
   onOpenWalletDialog,
   initialResult,
@@ -324,6 +328,9 @@ export function CosignView({
             protocolState={protocolState}
             override={protocolOverride}
             onApplyOverride={onApplyProtocolOverride}
+            providerPlan={providerPlan}
+            runtimeProviderKey={runtimeProviderKey}
+            onApplyProviderKey={onApplyProviderKey}
           />
         ) : null}
 

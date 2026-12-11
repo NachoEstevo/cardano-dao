@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  blockfrostKeyNetwork,
+  buildBlockfrostEndpoint,
   buildDemeterEndpoint,
+  detectProviderKeyKind,
+  isValidBlockfrostKey,
   isValidDemeterKey,
   resolveProviderPlan,
+  validateProviderKey,
 } from "./config";
 
 const baseConfig = {
@@ -94,5 +99,49 @@ describe("chain provider resolution", () => {
     expect(isValidDemeterKey("short")).toBe(false);
     expect(isValidDemeterKey("has spaces in key")).toBe(false);
     expect(isValidDemeterKey("https://bad/url")).toBe(false);
+  });
+
+  it("detects, validates, and resolves standard Blockfrost project_id keys", () => {
+    const preprodKey = ["preprod", "DemoKey", "0123456789abcd"].join("");
+    const mainnetKey = ["mainnet", "DemoKey", "0123456789abcd"].join("");
+
+    expect(isValidBlockfrostKey(preprodKey)).toBe(true);
+    expect(blockfrostKeyNetwork(preprodKey)).toBe("preprod");
+    expect(detectProviderKeyKind(preprodKey)).toBe("blockfrost");
+    expect(detectProviderKeyKind("dmtr_key12345")).toBe("demeter");
+    expect(validateProviderKey(preprodKey, "preprod")).toEqual({
+      ok: true,
+      kind: "blockfrost",
+      key: preprodKey,
+    });
+    expect(validateProviderKey(mainnetKey, "preprod").ok).toBe(false);
+
+    const directPlan = resolveProviderPlan({
+      buildConfig: baseConfig,
+      runtimeProviderKey: preprodKey,
+      origin: "http://localhost:5173",
+    });
+    expect(directPlan.kind).toBe("blockfrost-direct");
+    expect(directPlan.transport).toBe("blockfrost");
+    expect(directPlan.endpoint).toBe(buildBlockfrostEndpoint("preprod"));
+    if (directPlan.kind === "blockfrost-direct") {
+      expect(directPlan.projectId).toBe(preprodKey);
+    }
+
+    const proxyPlan = resolveProviderPlan({
+      buildConfig: { ...baseConfig, blockfrostProxy: true },
+      origin: "http://localhost:5173",
+    });
+    expect(proxyPlan.kind).toBe("blockfrost-proxy");
+    expect(proxyPlan.transport).toBe("blockfrost");
+    expect(proxyPlan.endpoint).toBe("http://localhost:5173/chain");
+
+    // Wrong-network Blockfrost session key falls back rather than misrouting.
+    const wrongNetFallback = resolveProviderPlan({
+      buildConfig: baseConfig,
+      runtimeProviderKey: mainnetKey,
+      origin: "http://localhost:5173",
+    });
+    expect(wrongNetFallback.kind).toBe("koios-proxy");
   });
 });

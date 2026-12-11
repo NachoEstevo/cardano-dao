@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { validateProviderKey, type ProviderPlan } from "../chain/config";
 import { shortenAddress, shortenHash } from "../chain/format";
 import {
   parseManualSettingsRef,
@@ -14,15 +15,21 @@ export interface ProtocolConfigPanelProps {
   readonly override: SessionProtocolOverride | null;
   readonly onApplyOverride: (override: SessionProtocolOverride | null) => void;
   readonly defaultExpanded?: boolean;
+  readonly providerPlan?: ProviderPlan;
+  readonly runtimeProviderKey?: string;
+  readonly onApplyProviderKey?: (key: string) => void;
 }
 
-type ConfigTab = "json" | "manual";
+type ConfigTab = "json" | "manual" | "provider";
 
 export function ProtocolConfigPanel({
   protocolState,
   override,
   onApplyOverride,
   defaultExpanded = false,
+  providerPlan,
+  runtimeProviderKey = "",
+  onApplyProviderKey,
 }: ProtocolConfigPanelProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [tab, setTab] = useState<ConfigTab>("json");
@@ -31,7 +38,28 @@ export function ProtocolConfigPanel({
   const [tokenName, setTokenName] = useState("73657474696e6773");
   const [settingsAddress, setSettingsAddress] = useState("");
   const [expectedHash, setExpectedHash] = useState("");
+  const [providerKeyInput, setProviderKeyInput] = useState(runtimeProviderKey);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const canConfigureProvider = Boolean(onApplyProviderKey) && providerPlan?.kind !== "devnet";
+
+  const handleApplyProviderKey = () => {
+    if (!onApplyProviderKey) return;
+    const trimmed = providerKeyInput.trim();
+    if (!trimmed) {
+      setFormError(null);
+      onApplyProviderKey("");
+      return;
+    }
+    const check = validateProviderKey(trimmed, protocolState.network);
+    if (!check.ok) {
+      setFormError(check.error);
+      return;
+    }
+    setFormError(null);
+    onApplyProviderKey(check.key);
+    setExpanded(false);
+  };
 
   const handleApplyJson = () => {
     const parsed = parseSessionProtocolJson(jsonInput);
@@ -178,9 +206,58 @@ export function ProtocolConfigPanel({
               >
                 Settings policy and token
               </button>
+              {canConfigureProvider ? (
+                <button
+                  type="button"
+                  role="tab"
+                  className="segmented-tab"
+                  aria-selected={tab === "provider"}
+                  onClick={() => {
+                    setTab("provider");
+                    setFormError(null);
+                  }}
+                >
+                  Provider key
+                </button>
+              ) : null}
             </div>
 
-            {tab === "json" ? (
+            {tab === "provider" && canConfigureProvider ? (
+              <div className="stack-sm">
+                <Field
+                  label="Blockfrost project_id or Demeter key (session only)"
+                  type="password"
+                  autoComplete="off"
+                  value={providerKeyInput}
+                  onChange={(e) => setProviderKeyInput(e.target.value)}
+                  placeholder="preprod... or dmtr_..."
+                  error={formError ?? undefined}
+                  hint={
+                    providerPlan
+                      ? `Active provider: ${providerPlan.label}. Kept in memory for this tab only and never saved to tracked files.`
+                      : "Kept in memory for this tab only and never saved to tracked files."
+                  }
+                />
+                <div className="row-actions">
+                  <Button variant="primary" size="sm" onClick={handleApplyProviderKey}>
+                    Use session key
+                  </Button>
+                  {runtimeProviderKey ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setProviderKeyInput("");
+                        setFormError(null);
+                        onApplyProviderKey?.("");
+                      }}
+                    >
+                      Clear key
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : tab === "json" ? (
               <div className="stack-sm">
                 <Field
                   label="Settings deployment or NetworkDeployment JSON (session only)"

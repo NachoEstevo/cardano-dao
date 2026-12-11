@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { isValidDemeterKey, type ProviderPlan } from "../chain/config";
+import { validateProviderKey, type ProviderPlan } from "../chain/config";
 import { formatAda, shortenAddress } from "../chain/format";
 import {
   verifyMeshProtocolRead,
@@ -64,12 +64,13 @@ export function NetworkWorkbench({
       onApplyDemeterKey("");
       return;
     }
-    if (!isValidDemeterKey(trimmed)) {
-      setKeyError("Enter an alphanumeric Demeter key (8 to 63 characters, no URL or spaces).");
+    const check = validateProviderKey(trimmed, providerPlan.network);
+    if (!check.ok) {
+      setKeyError(check.error);
       return;
     }
     setKeyError(undefined);
-    onApplyDemeterKey(trimmed);
+    onApplyDemeterKey(check.key);
   };
 
   const handleSignSelfTestTx = async () => {
@@ -110,8 +111,8 @@ export function NetworkWorkbench({
           </h2>
           <p className="section__subtitle">
             Cardao Build talks directly to a Cardano endpoint without a custom backend. Use the
-            zero-config Koios Preprod fallback, a local devnet through root .env, or your own
-            Demeter key.
+            zero-config Koios Preprod fallback, a local devnet through root .env, a standard
+            Blockfrost project_id, or a Demeter key.
           </p>
         </header>
 
@@ -181,14 +182,14 @@ export function NetworkWorkbench({
               {providerPlan.kind !== "devnet" ? (
                 <div className="stack-sm">
                   <Field
-                    label="Optional Demeter Preprod key (session only)"
+                    label="Optional Blockfrost project_id or Demeter key (session only)"
                     type="password"
                     autoComplete="off"
-                    placeholder="Paste your Demeter Blockfrost key"
+                    placeholder="preprod... or dmtr_..."
                     value={keyInput}
                     onChange={(e) => setKeyInput(e.target.value)}
                     error={keyError}
-                    hint="Kept in memory for this tab only. Never place wallet seed phrases or secrets in tracked files."
+                    hint="Kept in browser memory for this tab only and never saved to tracked files. Supports standard Blockfrost project_id or Demeter keys."
                   />
                   <div className="row-actions">
                     <Button variant="secondary" size="sm" onClick={handleApplyKey}>

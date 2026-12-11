@@ -7,7 +7,7 @@ import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from "vite";
 const fromHere = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 
 type CardanoNetwork = "preprod" | "preview" | "mainnet";
-export type ProxyMode = "devnet" | "demeter-proxy" | "koios-proxy";
+export type ProxyMode = "devnet" | "demeter-proxy" | "blockfrost-proxy" | "koios-proxy";
 
 const KOIOS_URLS: Record<CardanoNetwork, string> = {
   preprod: "https://preprod.koios.rest/api/v1",
@@ -16,6 +16,7 @@ const KOIOS_URLS: Record<CardanoNetwork, string> = {
 };
 
 const DEMETER_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,62}$/;
+const BLOCKFROST_KEY_RE = /^(preprod|preview|mainnet)[A-Za-z0-9]{16,64}$/;
 const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
 const EVALUATE_MAX_BODY_BYTES = 256 * 1024;
 
@@ -90,8 +91,30 @@ function demeterEndpoint(network: CardanoNetwork, apiKey: string): string {
   return url;
 }
 
-const DEMETER_CONNECT_HOSTS =
-  "https://*.cardano-preprod.blockfrost-m1.demeter.run https://*.cardano-preview.blockfrost-m1.demeter.run https://*.cardano-mainnet.blockfrost-m1.demeter.run";
+function blockfrostEndpoint(network: CardanoNetwork, projectId: string): string {
+  const cleanKey = projectId.trim();
+  const match = BLOCKFROST_KEY_RE.exec(cleanKey);
+  if (!match) {
+    throw new Error(
+      "Invalid BLOCKFROST_API_KEY: expected network prefix (preprod/preview/mainnet) followed by 16 to 64 alphanumeric characters.",
+    );
+  }
+  if (match[1] !== network) {
+    throw new Error(
+      `Invalid BLOCKFROST_API_KEY: project_id targets ${match[1]}, but CARDANO_NETWORK is ${network}.`,
+    );
+  }
+  return `https://cardano-${network}.blockfrost.io/api/v0`;
+}
+
+const PROVIDER_CONNECT_HOSTS = [
+  "https://*.cardano-preprod.blockfrost-m1.demeter.run",
+  "https://*.cardano-preview.blockfrost-m1.demeter.run",
+  "https://*.cardano-mainnet.blockfrost-m1.demeter.run",
+  "https://cardano-preprod.blockfrost.io",
+  "https://cardano-preview.blockfrost.io",
+  "https://cardano-mainnet.blockfrost.io",
+].join(" ");
 
 const PRODUCTION_META_CSP = [
   "default-src 'self'",
@@ -99,7 +122,7 @@ const PRODUCTION_META_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
-  `connect-src 'self' ${DEMETER_CONNECT_HOSTS}`,
+  `connect-src 'self' ${PROVIDER_CONNECT_HOSTS}`,
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
@@ -114,7 +137,7 @@ const DEV_HEADER_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
-  `connect-src 'self' ws://localhost:* ws://127.0.0.1:* ${DEMETER_CONNECT_HOSTS}`,
+  `connect-src 'self' ws://localhost:* ws://127.0.0.1:* ${PROVIDER_CONNECT_HOSTS}`,
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
@@ -291,15 +314,22 @@ export default defineConfig(({ mode }) => {
     "CARDANO_NETWORK",
     "INDEXER_URL",
     "DEMETER_API_KEY",
+    "BLOCKFROST_API_KEY",
   ]);
   const frontendEnv = loadEnv(mode, fromHere("."), [
     "DEMETER_API_KEY",
+    "BLOCKFROST_API_KEY",
     "VITE_DEMETER_API_KEY",
   ]);
 
   const network = normalizeNetwork(rootEnv.CARDANO_NETWORK);
   const indexerUrl = (rootEnv.INDEXER_URL ?? "").trim();
   const serverDemeterKey = (frontendEnv.DEMETER_API_KEY || rootEnv.DEMETER_API_KEY || "").trim();
+  const serverBlockfrostKey = (
+    frontendEnv.BLOCKFROST_API_KEY ||
+    rootEnv.BLOCKFROST_API_KEY ||
+    ""
+  ).trim();
   const clientDemeterKey = (frontendEnv.VITE_DEMETER_API_KEY ?? "").trim();
   if (clientDemeterKey && !DEMETER_KEY_RE.test(clientDemeterKey)) {
     throw new Error(
@@ -311,6 +341,7 @@ export default defineConfig(({ mode }) => {
   let proxyTarget: string;
   let proxyMode: ProxyMode;
   let stripAuthHeader = false;
+  let blockfrostHeaderKey: string | null = null;
 
   if (indexerUrl) {
     proxyTarget = validateIndexerUrl(indexerUrl);
@@ -318,6 +349,10 @@ export default defineConfig(({ mode }) => {
   } else if (serverDemeterKey) {
     proxyTarget = demeterEndpoint(network, serverDemeterKey);
     proxyMode = "demeter-proxy";
+  } else if (serverBlockfrostKey) {
+    proxyTarget = blockfrostEndpoint(network, serverBlockfrostKey);
+    proxyMode = "blockfrost-proxy";
+    blockfrostHeaderKey = serverBlockfrostKey;
   } else {
     proxyTarget = KOIOS_URLS[network];
     proxyMode = "koios-proxy";
@@ -335,6 +370,9 @@ export default defineConfig(({ mode }) => {
           req.removeHeader("x-forwarded-for");
           req.removeHeader("x-forwarded-host");
           req.removeHeader("x-forwarded-proto");
+          if (blockfrostHeaderKey) {
+            req.setHeader("project_id", blockfrostHeaderKey);
+          }
           if (stripAuthHeader) {
             // Mesh's KoiosProvider attaches an empty Bearer header when given a base URL,
             // which Koios rejects with 403 unless removed.
@@ -346,12 +384,13 @@ export default defineConfig(({ mode }) => {
   };
 
   // Expose only non-secret connection metadata to the client bundle.
-  // Never include DEMETER_API_KEY, MNEMONIC, or raw internal INDEXER_URL here.
+  // Never include DEMETER_API_KEY, BLOCKFROST_API_KEY, MNEMONIC, or raw INDEXER_URL here.
   const chainConfig = {
     network,
     devnet: Boolean(indexerUrl),
     indexerUrl: "",
     demeterProxy: proxyMode === "demeter-proxy",
+    blockfrostProxy: proxyMode === "blockfrost-proxy",
     hasClientDemeterKey,
   };
 

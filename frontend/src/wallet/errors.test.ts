@@ -56,4 +56,11 @@ describe("wallet and chain error mapper", () => {
     expect(mapChainError({ code: "UTXO_NOT_FOUND", message: "spent" }).kind).toBe("stale-utxo");
     expect(mapChainError(new Error("BadInputsUTxO")).kind).toBe("stale-utxo");
   });
+
+  it("maps Blockfrost 403/402 project_id rejections cleanly", () => {
+    const mapped = mapChainError({ status: 403, message: "Invalid project token." });
+    expect(mapped.kind).toBe("provider-unreachable");
+    expect(mapped.title).toMatch(/key rejected/i);
+    expect(mapped.action).toMatch(/Blockfrost project_id/i);
+  });
 });

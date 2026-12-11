@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { fetchChainTip } from "./provider";
+import { createMeshProvider, fetchChainTip } from "./provider";
 
 describe("chain tip fetcher", () => {
   it("parses a Koios Preprod /tip response", async () => {
@@ -94,4 +94,41 @@ describe("chain tip fetcher", () => {
       ),
     ).rejects.toThrow(/HTTP 503/);
   });
+
+  it("sends project_id header for direct Blockfrost project_id plans and instantiates BlockfrostProvider", async () => {
+    const projectId = ["preprod", "UnitTest", "0123456789ab"].join("");
+    const fakeFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        hash: "144d0572d17fb996d9f35ba0511c525489b85ed9338e3342fa98a9804a4faad7",
+        epoch: 330,
+        slot: 141264600,
+        height: 5514521,
+        time: Math.floor(Date.now() / 1000),
+      }),
+    }) as unknown as typeof fetch;
+
+    const plan = {
+      kind: "blockfrost-direct" as const,
+      network: "preprod" as const,
+      transport: "blockfrost" as const,
+      endpoint: "https://cardano-preprod.blockfrost.io/api/v0",
+      projectId,
+      label: "Blockfrost (session key)",
+      detail: "test",
+    };
+
+    const tip = await fetchChainTip(plan, fakeFetch);
+    expect(tip.height).toBe(5514521);
+    expect(fakeFetch).toHaveBeenCalledWith(
+      "https://cardano-preprod.blockfrost.io/api/v0/blocks/latest",
+      expect.objectContaining({
+        headers: expect.objectContaining({ project_id: projectId }),
+      }),
+    );
+
+    const meshProvider = await createMeshProvider(plan);
+    expect(meshProvider).toBeDefined();
+  }, 20_000);
 });

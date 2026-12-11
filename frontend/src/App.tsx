@@ -422,6 +422,8 @@ export function App() {
             protocolState={protocolState}
             protocolOverride={protocolOverride}
             onApplyProtocolOverride={handleApplyProtocolOverride}
+            runtimeProviderKey={runtimeDemeterKey}
+            onApplyProviderKey={setRuntimeDemeterKey}
           />
         ) : route.kind === "campaign" ? (
           <CampaignDetailView
@@ -430,6 +432,8 @@ export function App() {
             protocolState={protocolState}
             protocolOverride={protocolOverride}
             onApplyProtocolOverride={handleApplyProtocolOverride}
+            runtimeProviderKey={runtimeDemeterKey}
+            onApplyProviderKey={setRuntimeDemeterKey}
             wallet={wallet}
             onOpenWalletDialog={() => setWalletDialogOpen(true)}
           />
@@ -439,6 +443,8 @@ export function App() {
             protocolState={protocolState}
             protocolOverride={protocolOverride}
             onApplyProtocolOverride={handleApplyProtocolOverride}
+            runtimeProviderKey={runtimeDemeterKey}
+            onApplyProviderKey={setRuntimeDemeterKey}
             wallet={wallet}
             onOpenWalletDialog={() => setWalletDialogOpen(true)}
           />
@@ -449,6 +455,8 @@ export function App() {
             protocolState={protocolState}
             protocolOverride={protocolOverride}
             onApplyProtocolOverride={handleApplyProtocolOverride}
+            runtimeProviderKey={runtimeDemeterKey}
+            onApplyProviderKey={setRuntimeDemeterKey}
             wallet={wallet}
             onOpenWalletDialog={() => setWalletDialogOpen(true)}
           />

@@ -238,6 +238,12 @@ describe("Vite security headers, Demeter SSRF prevention, and config hygiene", (
     await expect(
       Promise.resolve().then(() => viteConfigFactory({ command: "build", mode: "production" })),
     ).rejects.toThrow(/DEMETER_API_KEY/i);
+
+    delete process.env.DEMETER_API_KEY;
+    process.env.BLOCKFROST_API_KEY = ["mainnet", "WrongNet", "0123456789abcd"].join("");
+    await expect(
+      Promise.resolve().then(() => viteConfigFactory({ command: "build", mode: "production" })),
+    ).rejects.toThrow(/BLOCKFROST_API_KEY/i);
   });
 
   it("does not leak raw INDEXER_URL into client __CARDAO_CHAIN_CONFIG__", async () => {
@@ -591,6 +597,16 @@ describe("/chain proxy guard, UTxO HTTP errors, and production dist CSP", () => 
         "devnet",
       ),
     ).toMatchObject({ allowed: false, status: 403 });
+    expect(
+      validateChainProxyRequest(
+        {
+          method: "GET",
+          url: "/chain/blocks/latest",
+          headers: { host: "localhost:5173" },
+        },
+        "blockfrost-proxy",
+      ).allowed,
+    ).toBe(true);
     expect(
       validateChainProxyRequest(
         {

@@ -89,6 +89,17 @@ function buildTipSnapshot(params: {
   };
 }
 
+function buildProviderHeaders(
+  plan: ProviderPlan,
+  extra: Record<string, string> = {},
+): Record<string, string> {
+  const headers: Record<string, string> = { Accept: "application/json", ...extra };
+  if (plan.kind === "blockfrost-direct") {
+    headers.project_id = plan.projectId;
+  }
+  return headers;
+}
+
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
@@ -136,7 +147,7 @@ export async function fetchChainTip(
     url,
     {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers: buildProviderHeaders(plan),
     },
     fetchImpl,
     options,
@@ -185,6 +196,10 @@ export async function fetchChainTip(
  */
 export async function createMeshProvider(plan: ProviderPlan): Promise<MeshChainProvider> {
   const { BlockfrostProvider, KoiosProvider, YaciProvider } = await loadMeshCore();
+
+  if (plan.kind === "blockfrost-direct") {
+    return new BlockfrostProvider(plan.projectId);
+  }
 
   switch (plan.transport) {
     case "yaci":
@@ -333,7 +348,7 @@ export async function fetchAddressUtxoSummary(
       url,
       {
         method: "GET",
-        headers: { Accept: "application/json" },
+        headers: buildProviderHeaders(plan),
       },
       fetchImpl,
     );
@@ -427,7 +442,7 @@ export async function corroborateWalletUtxosOnProvider(
         `${base}/txs/${candidate.txHash}/utxos`,
         {
           method: "GET",
-          headers: { Accept: "application/json" },
+          headers: buildProviderHeaders(plan),
         },
         fetchImpl,
       );

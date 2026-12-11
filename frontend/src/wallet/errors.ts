@@ -227,17 +227,32 @@ export function mapChainError(error: unknown): MappedError {
     };
   }
 
-  // Provider unreachable / network failure / rate limit / auth
+  // Blockfrost / Demeter invalid key or quota error
   if (
-    codeStr === "PROVIDER_FAILED" ||
     shape.status === 401 ||
     shape.status === 402 ||
     shape.status === 403 ||
+    /http 401|http 402|http 403|invalid project token|invalid project_id|unauthorized auth token|project over usage limit/i.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: "provider-unreachable",
+      title: "Chain provider key rejected",
+      message: "The Cardano endpoint rejected the configured provider key or quota limit was reached.",
+      action:
+        "Verify your Blockfrost project_id (matching Preprod) or Demeter key, or clear the session key to fall back to public Koios.",
+    };
+  }
+
+  // Provider unreachable / network failure / rate limit
+  if (
+    codeStr === "PROVIDER_FAILED" ||
     shape.status === 429 ||
     shape.status === 502 ||
     shape.status === 503 ||
     shape.status === 504 ||
-    /failed to fetch|network error|econnrefused|enotfound|etimedout|http 401|http 402|http 403|http 429|http 50\d|cors|provider.*unreachable|unauthorized auth token|rate limit|timed out/i.test(
+    /failed to fetch|network error|econnrefused|enotfound|etimedout|http 429|http 50\d|cors|provider.*unreachable|rate limit|timed out/i.test(
       lower,
     )
   ) {
@@ -246,7 +261,7 @@ export function mapChainError(error: unknown): MappedError {
       title: "Chain provider unreachable",
       message: "The browser could not read from the configured Cardano endpoint.",
       action:
-        "Check your network connection, confirm your Demeter key if you entered one, or wait briefly for Koios rate limits to clear.",
+        "Check your network connection, verify your Blockfrost project_id or Demeter key if configured, or wait briefly for Koios rate limits to clear.",
     };
   }
 

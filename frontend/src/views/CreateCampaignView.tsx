@@ -42,6 +42,8 @@ export interface CreateCampaignViewProps {
   readonly protocolState: ResolvedProtocolState;
   readonly protocolOverride: SessionProtocolOverride | null;
   readonly onApplyProtocolOverride: (override: SessionProtocolOverride | null) => void;
+  readonly runtimeProviderKey?: string;
+  readonly onApplyProviderKey?: (key: string) => void;
   readonly wallet: UseWalletResult;
   readonly onOpenWalletDialog: () => void;
   /** Optional pre-loaded Settings state for deterministic testing. */
@@ -57,6 +59,8 @@ export function CreateCampaignView({
   protocolState,
   protocolOverride,
   onApplyProtocolOverride,
+  runtimeProviderKey,
+  onApplyProviderKey,
   wallet,
   onOpenWalletDialog,
   initialSettings,
@@ -348,6 +352,9 @@ export function CreateCampaignView({
             protocolState={protocolState}
             override={protocolOverride}
             onApplyOverride={onApplyProtocolOverride}
+            providerPlan={providerPlan}
+            runtimeProviderKey={runtimeProviderKey}
+            onApplyProviderKey={onApplyProviderKey}
           />
         ) : null}
 

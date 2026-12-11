@@ -17,6 +17,8 @@ export interface CampaignsListViewProps {
   readonly protocolState: ResolvedProtocolState;
   readonly protocolOverride: SessionProtocolOverride | null;
   readonly onApplyProtocolOverride: (override: SessionProtocolOverride | null) => void;
+  readonly runtimeProviderKey?: string;
+  readonly onApplyProviderKey?: (key: string) => void;
   /** Optional pre-loaded list for deterministic testing without live network calls. */
   readonly initialCampaigns?: readonly LiveCampaign[];
   /** Optional clock override in POSIX ms (defaults to Date.now()). */
@@ -38,6 +40,8 @@ export function CampaignsListView({
   protocolState,
   protocolOverride,
   onApplyProtocolOverride,
+  runtimeProviderKey,
+  onApplyProviderKey,
   initialCampaigns,
   nowMs,
 }: CampaignsListViewProps) {
@@ -136,6 +140,9 @@ export function CampaignsListView({
           protocolState={protocolState}
           override={protocolOverride}
           onApplyOverride={onApplyProtocolOverride}
+          providerPlan={providerPlan}
+          runtimeProviderKey={runtimeProviderKey}
+          onApplyProviderKey={onApplyProviderKey}
         />
 
         {protocolState.status === "undeployed" ? (

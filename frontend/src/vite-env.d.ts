@@ -5,6 +5,7 @@ export interface BuildChainConfig {
   readonly devnet: boolean;
   readonly indexerUrl: string;
   readonly demeterProxy: boolean;
+  readonly blockfrostProxy?: boolean;
   readonly hasClientDemeterKey: boolean;
 }
 

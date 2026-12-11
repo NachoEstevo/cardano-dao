@@ -36,6 +36,8 @@ export interface CampaignDetailViewProps {
   readonly protocolState: ResolvedProtocolState;
   readonly protocolOverride: SessionProtocolOverride | null;
   readonly onApplyProtocolOverride: (override: SessionProtocolOverride | null) => void;
+  readonly runtimeProviderKey?: string;
+  readonly onApplyProviderKey?: (key: string) => void;
   readonly wallet: UseWalletResult;
   readonly onOpenWalletDialog: () => void;
   /** Optional pre-loaded campaign for deterministic testing without live network calls. */
@@ -50,6 +52,8 @@ export function CampaignDetailView({
   protocolState,
   protocolOverride,
   onApplyProtocolOverride,
+  runtimeProviderKey,
+  onApplyProviderKey,
   wallet,
   onOpenWalletDialog,
   initialLive,
@@ -196,6 +200,9 @@ export function CampaignDetailView({
             protocolState={protocolState}
             override={protocolOverride}
             onApplyOverride={onApplyProtocolOverride}
+            providerPlan={providerPlan}
+            runtimeProviderKey={runtimeProviderKey}
+            onApplyProviderKey={onApplyProviderKey}
             defaultExpanded
           />
         ) : loading ? (
