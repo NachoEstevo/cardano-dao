@@ -4,7 +4,11 @@ import { createInterface } from "node:readline/promises";
 import {
   type BuiltTx,
   deserializeAddress,
+  networkConfig,
+  type NetworkInput,
+  toMeshUtxo,
   TxBuilder,
+  type UTxO,
   YaciProvider,
 } from "@meshsdk/core";
 
@@ -19,6 +23,7 @@ import {
   formatCampaignDetail,
   formatCampaignList,
   formatCliError,
+  formatCosignInspection,
   formatPartialTxInspection,
   formatProviderLabel,
   formatRules,
@@ -31,6 +36,11 @@ import {
   runDeploy,
   serializeTxPayload,
 } from "./cli-format.js";
+import {
+  type CosignInspection,
+  inspectCosignTx,
+  mergeCosignWitness,
+} from "./cosign.js";
 import { verifyDeploymentScriptHash } from "./deployments.js";
 import {
   createProvider,
@@ -140,6 +150,119 @@ function requireCampaignProtocol(env: ReadOnlyEnv): {
     protocol,
     referenceHint: resolved.registry?.referenceScript,
   };
+}
+
+function tryResolveCampaignProtocol(env: ReadOnlyEnv): CampaignProtocol | null {
+  if (!hasCampaignValidator()) return null;
+  const resolved = resolveSettingsDeployment(env);
+  if (resolved === null) return null;
+  const settingsRef = settingsRefFor(resolved.deployment, env.networkId);
+  return resolveCampaignProtocol({
+    settings: settingsRef,
+    networkId: env.networkId,
+  });
+}
+
+async function ensureDevnetFunded(
+  provider: ReturnType<typeof createProvider>,
+  walletAddress: string,
+): Promise<void> {
+  if (!(provider instanceof YaciProvider)) return;
+  const existing = await provider.fetchAddressUTxOs(walletAddress);
+  if (existing.length > 0) return;
+
+  // Query the provider directly (not wallet.getUtxos) so MeshWallet's 10 s
+  // UTxO cache is never primed with an empty list before faucet indexing.
+  // Top up two UTxOs so Plutus V3 transactions have both a spendable seed/fee
+  // UTxO and an independent collateral UTxO.
+  await topupOnDevnet(provider, walletAddress, "10");
+  await topupOnDevnet(provider, walletAddress, "10000");
+
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const utxos = await provider.fetchAddressUTxOs(walletAddress);
+    if (utxos.length >= 2) {
+      console.log(`Funded ${walletAddress.slice(0, 20)}... from the devnet faucet.`);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error("Timed out waiting for devnet faucet UTxOs to confirm.");
+}
+
+type CampaignCosignCheck =
+  | {
+      mode: "cosign";
+      report: CosignInspection;
+      protocol: CampaignProtocol;
+      live: Awaited<ReturnType<typeof listCampaigns>>[number];
+      knownUtxos: UTxO[];
+      now: number;
+    }
+  | {
+      mode: "partial";
+      report: Awaited<ReturnType<typeof inspectPartialTx>>;
+      knownUtxos: UTxO[];
+    };
+
+async function verifyCosignPayload(args: {
+  env: ReadOnlyEnv;
+  provider: ReturnType<typeof createProvider>;
+  network: NetworkInput;
+  cbor: string;
+  loaded: BuiltTx;
+  payloadNetwork?: string;
+  approverKeyHash?: string;
+}): Promise<CampaignCosignCheck> {
+  const knownUtxos: UTxO[] = [
+    ...args.loaded.inputs.map((u) => toMeshUtxo(u)),
+    ...(args.loaded.collateral?.inputs ?? []).map((u) => toMeshUtxo(u)),
+  ];
+  const protocol = tryResolveCampaignProtocol(args.env);
+  if (protocol === null) {
+    const report = await inspectPartialTx({
+      cbor: args.cbor,
+      built: args.loaded,
+      network: args.payloadNetwork,
+      myKeyHash: args.approverKeyHash,
+    });
+    return { mode: "partial", report, knownUtxos };
+  }
+
+  const [now, campaigns] = await Promise.all([
+    chainTime(args.provider),
+    listCampaigns(args.provider, protocol),
+  ]);
+  const spentKeys = new Set(
+    args.loaded.inputs.map((u) => `${u.txHash.toLowerCase()}#${u.outputIndex}`),
+  );
+  const live = campaigns.find((c) =>
+    spentKeys.has(`${c.utxo.input.txHash.toLowerCase()}#${c.utxo.input.outputIndex}`),
+  );
+  if (live === undefined) {
+    throw new Error(
+      `Transaction does not spend any live campaign UTxO on ${payloadNetworkName(args.env)} ` +
+        "(the campaign may have already been updated or closed).",
+    );
+  }
+
+  const nonCampaignUtxos = knownUtxos.filter(
+    (u) =>
+      u.input.txHash.toLowerCase() !== live.utxo.input.txHash.toLowerCase() ||
+      u.input.outputIndex !== live.utxo.input.outputIndex,
+  );
+  const report = await inspectCosignTx({
+    cbor: args.cbor,
+    campaignAddress: protocol.address,
+    policyId: protocol.policyId,
+    tokenName: live.id,
+    liveCampaignUtxo: live.utxo,
+    network: networkConfig(args.network),
+    now,
+    knownUtxos: nonCampaignUtxos,
+    approverKeyHash: args.approverKeyHash,
+  });
+  return { mode: "cosign", report, protocol, live, knownUtxos: nonCampaignUtxos, now };
 }
 
 async function confirmOrAbort(yes: boolean, question: string): Promise<boolean> {
@@ -315,10 +438,7 @@ async function cmdCreate(file: string, yes: boolean): Promise<void> {
   const network = await resolveNetwork(env, provider);
   const walletAddress = await wallet.getChangeAddress();
 
-  if (provider instanceof YaciProvider && (await wallet.getUtxos()).length === 0) {
-    await topupOnDevnet(provider, walletAddress, "10000");
-    console.log(`Funded ${walletAddress.slice(0, 20)}... from the devnet faucet.`);
-  }
+  await ensureDevnetFunded(provider, walletAddress);
 
   const terms = parseTermsFileContent(raw, { defaultSponsor: walletAddress });
   const builtTx = await buildCreateCampaignTx({
@@ -569,20 +689,94 @@ async function cmdSign(
   const builder = new TxBuilder({ network, provider });
   const loaded = await builder.fromCbor(payload.cbor);
 
-  const inspection = await inspectPartialTx({
+  const check = await verifyCosignPayload({
+    env,
+    provider,
+    network,
     cbor: payload.cbor,
-    built: loaded,
-    network: payload.network,
-    myKeyHash,
+    loaded,
+    payloadNetwork: payload.network,
+    approverKeyHash: myKeyHash,
   });
-  console.log(formatPartialTxInspection(inspection));
 
-  if (!inspection.myKeyIsRequired) {
+  if (check.mode === "cosign") {
+    console.log(
+      formatCosignInspection(check.report, {
+        campaignId: check.live.id,
+        title: check.live.campaign.terms.title,
+        network: payload.network,
+      }),
+    );
+    if (!check.report.ok) {
+      throw new Error(
+        `Refusing to sign: cosign verification failed (${check.report.issues.join("; ")}).`,
+      );
+    }
+    if (check.report.signedApprovers.includes(myKeyHash)) {
+      console.log("Note: your wallet key hash has already signed this transaction.");
+    }
+    if (!(await confirmOrAbort(yes, "Add your signature to this transaction?"))) {
+      return;
+    }
+
+    const witnessCbor = await wallet.signTxWitnesses(payload.cbor, [myKeyHash]);
+    const mergedCbor = await mergeCosignWitness(payload.cbor, witnessCbor, {
+      knownUtxos: check.knownUtxos,
+    });
+    const afterReport = await inspectCosignTx({
+      cbor: mergedCbor,
+      campaignAddress: check.protocol.address,
+      policyId: check.protocol.policyId,
+      tokenName: check.live.id,
+      liveCampaignUtxo: check.live.utxo,
+      network: networkConfig(network),
+      now: check.now,
+      knownUtxos: check.knownUtxos,
+      approverKeyHash: myKeyHash,
+    });
+    if (!afterReport.ok) {
+      throw new Error(
+        `Post-sign verification failed (${afterReport.issues.join("; ")}).`,
+      );
+    }
+
+    const targetPath = outPath ?? file;
+    writeFileSync(
+      targetPath,
+      serializeTxPayload({
+        v: 1,
+        network: payload.network ?? expectedNetwork,
+        cbor: mergedCbor,
+      }),
+    );
+
+    console.log(`Updated transaction written to ${targetPath}`);
+    console.log(`  txHash:  ${afterReport.txHash ?? loaded.txHash}`);
+    console.log(
+      `  Signed:  ${afterReport.verifiedSigners.length > 0 ? afterReport.verifiedSigners.join(", ") : "none"}`,
+    );
+    if (afterReport.quorumMet) {
+      console.log("  Quorum:  MET (all required signatures present)");
+      console.log(`  Submit:  npm run --silent start -- submit ${targetPath}`);
+    } else {
+      console.log(
+        `  Quorum:  NOT YET MET (still missing: ${afterReport.missingApprovers.join(", ")})`,
+      );
+    }
+    return;
+  }
+
+  console.log(
+    "Note: protocol blueprint or Settings deployment not configured locally; running basic CBOR inspection.",
+  );
+  console.log(formatPartialTxInspection(check.report));
+
+  if (!check.report.myKeyIsRequired) {
     console.log(
       `Warning: your wallet key hash (${myKeyHash}) is not in this transaction's required signers.`,
     );
   }
-  if (inspection.myKeyAlreadySigned) {
+  if (check.report.myKeyAlreadySigned) {
     console.log("Note: your wallet key hash has already signed this transaction.");
   }
 
@@ -634,17 +828,44 @@ async function cmdSubmit(file: string, yes: boolean): Promise<void> {
   const builder = new TxBuilder({ network, provider });
   const loaded = await builder.fromCbor(payload.cbor);
 
-  const inspection = await inspectPartialTx({
+  const check = await verifyCosignPayload({
+    env,
+    provider,
+    network,
     cbor: payload.cbor,
-    built: loaded,
-    network: payload.network,
+    loaded,
+    payloadNetwork: payload.network,
   });
-  console.log(formatPartialTxInspection(inspection));
 
-  if (inspection.missingSigners.length > 0) {
-    throw new Error(
-      `Cannot submit: transaction is missing ${inspection.missingSigners.length} required signature(s): ${inspection.missingSigners.join(", ")}.`,
+  if (check.mode === "cosign") {
+    console.log(
+      formatCosignInspection(check.report, {
+        campaignId: check.live.id,
+        title: check.live.campaign.terms.title,
+        network: payload.network,
+      }),
     );
+    if (!check.report.ok) {
+      throw new Error(
+        `Refusing to submit: cosign verification failed (${check.report.issues.join("; ")}).`,
+      );
+    }
+    if (!check.report.quorumMet || loaded.missing.length > 0) {
+      const missingList =
+        loaded.missing.length > 0
+          ? loaded.missing.map((m) => m.keyHash)
+          : check.report.missingApprovers;
+      throw new Error(
+        `Cannot submit: transaction is missing ${missingList.length} required signature(s): ${missingList.join(", ")}.`,
+      );
+    }
+  } else {
+    console.log(formatPartialTxInspection(check.report));
+    if (check.report.missingSigners.length > 0) {
+      throw new Error(
+        `Cannot submit: transaction is missing ${check.report.missingSigners.length} required signature(s): ${check.report.missingSigners.join(", ")}.`,
+      );
+    }
   }
 
   if (!(await confirmOrAbort(yes, "Submit this signed transaction to the chain?"))) {
@@ -653,7 +874,7 @@ async function cmdSubmit(file: string, yes: boolean): Promise<void> {
 
   const txHash = await submitSignedTx({ tx: loaded, submitter: provider });
   console.log(`Submitted ${txHash}. Waiting for confirmation...`);
-  await waitForTx(provider, txHash);
+  await waitForTx(provider, txHash, loaded.outputs[0]?.address);
   console.log(`Transaction confirmed: ${txHash}`);
 }
 
@@ -781,10 +1002,7 @@ async function cmdDeploy(opts: {
   const network = await resolveNetwork(env, provider);
   const walletAddress = await wallet.getChangeAddress();
 
-  if (provider instanceof YaciProvider && (await wallet.getUtxos()).length === 0) {
-    await topupOnDevnet(provider, walletAddress, "10000");
-    console.log(`Funded ${walletAddress.slice(0, 20)}... from the devnet faucet.`);
-  }
+  await ensureDevnetFunded(provider, walletAddress);
 
   const baseRules = defaultRules(opts.feeTo ?? walletAddress);
   const requestedRules: Rules = {
@@ -832,7 +1050,7 @@ async function cmdDeploy(opts: {
         throw new Error("Deployment aborted by user.");
       }
       await built.sign();
-      await built.submit();
+      await built.submit({ submitter: wallet });
       console.log(`Submitted ${built.txHash}. Waiting for confirmation...`);
       await waitForTx(provider, built.txHash, waitAddress);
       return built.txHash;
@@ -908,9 +1126,7 @@ async function settingsInit(applyDelay: number): Promise<void> {
   const { wallet, provider } = await createWalletFromEnv(env);
 
   const address = await wallet.getChangeAddress();
-  if (await topupOnDevnet(provider, address, "10000")) {
-    console.log(`Funded ${address.slice(0, 20)}... from the devnet faucet.`);
-  }
+  await ensureDevnetFunded(provider, address);
 
   const initialRules = defaultRules(address);
   const { built, deployment, rules } = await launchSettings({

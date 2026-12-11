@@ -21,6 +21,12 @@ import {
   unitsLeft,
   unitsSold,
 } from "./campaign.js";
+import {
+  type CosignInspection,
+  type CosignNetwork,
+  decodeCosignEnvelope,
+  encodeCosignEnvelope,
+} from "./cosign.js";
 import { isHash28, parseAddress } from "./datum.js";
 import type { ReferenceScriptLocation } from "./deployments.js";
 import { type Network, type ProviderConfig, redactSecrets } from "./node.js";
@@ -696,14 +702,30 @@ export type ParsedTxPayload = {
   cbor: string;
 };
 
+const COSIGN_NETWORKS = new Set<string>(["preprod", "mainnet", "devnet"]);
+
+function isCosignNetworkName(value: string): value is CosignNetwork {
+  return COSIGN_NETWORKS.has(value);
+}
+
 /** Serialize a partial or signed transaction payload in the `{ v: 1, network, cbor }` format. */
 export function serializeTxPayload(payload: TxExchangePayload): string {
-  return `${JSON.stringify({ v: 1, network: payload.network, cbor: payload.cbor.toLowerCase() }, null, 2)}\n`;
+  const cbor = payload.cbor.toLowerCase();
+  if (isCosignNetworkName(payload.network)) {
+    const encoded = encodeCosignEnvelope({
+      v: 1,
+      network: payload.network,
+      cbor,
+    });
+    return `${JSON.stringify(JSON.parse(encoded), null, 2)}\n`;
+  }
+  return `${JSON.stringify({ v: 1, network: payload.network, cbor }, null, 2)}\n`;
 }
 
 /**
  * Parse a `{ v: 1, network, cbor }` exchange JSON file (or bare CBOR hex) and
- * verify that the CBOR decodes cleanly with `is_valid === true`.
+ * verify that the CBOR decodes cleanly with `is_valid === true`. Uses
+ * `decodeCosignEnvelope` for strict key and size validation on cosign networks.
  */
 export function parseTxPayload(raw: string): ParsedTxPayload {
   const trimmed = raw.trim();
@@ -733,11 +755,17 @@ export function parseTxPayload(raw: string): ParsedTxPayload {
     if (typeof obj.network !== "string" || obj.network.trim().length === 0) {
       throw new Error('Transaction payload must include a non-empty "network" string.');
     }
-    if (typeof obj.cbor !== "string" || obj.cbor.trim().length === 0) {
-      throw new Error('Transaction payload must include a non-empty "cbor" hex string.');
+    if (isCosignNetworkName(obj.network.trim())) {
+      const env = decodeCosignEnvelope(trimmed);
+      network = env.network;
+      cbor = env.cbor;
+    } else {
+      if (typeof obj.cbor !== "string" || obj.cbor.trim().length === 0) {
+        throw new Error('Transaction payload must include a non-empty "cbor" hex string.');
+      }
+      network = obj.network.trim();
+      cbor = obj.cbor.trim().toLowerCase();
     }
-    network = obj.network.trim();
-    cbor = obj.cbor.trim().toLowerCase();
   } else {
     cbor = trimmed.toLowerCase();
   }
@@ -1161,6 +1189,87 @@ export function formatPartialTxInspection(info: PartialTxInspection): string {
   );
   if (info.spendsMyWalletUtxo) {
     lines.push("  Warning:          This transaction spends an input or collateral from your wallet.");
+  }
+  return lines.join("\n");
+}
+
+/** Format an independent raw-CBOR `inspectCosignTx` report in plain English. */
+export function formatCosignInspection(
+  info: CosignInspection,
+  options: { campaignId?: string; title?: string; network?: string } = {},
+): string {
+  const actionLabel =
+    info.action === "pay"
+      ? `Pay milestone ${info.milestoneIndex !== null ? info.milestoneIndex + 1 : "?"}`
+      : info.action === "early-refund"
+        ? "Early refund and close campaign"
+        : "Unknown action";
+
+  const lines: string[] = [
+    `Cosign verification: ${info.txHash ?? "unknown"}`,
+    ...(options.campaignId !== undefined ? [`  Campaign ID:      ${options.campaignId}`] : []),
+    ...(options.title !== undefined ? [`  Title:            ${options.title}`] : []),
+    ...(options.network !== undefined ? [`  Payload network:  ${options.network}`] : []),
+    `  Action:           ${actionLabel}`,
+    ...(info.evidence !== null ? [`  Evidence:         "${info.evidence}"`] : []),
+    `  Verification:     ${info.ok ? "PASSED (raw CBOR, live UTxO, and spec checks verified)" : `FAILED (${info.issues.length} issue(s))`}`,
+    ...(info.fee !== null ? [`  Network fee:      ${formatAda(info.fee)}`] : []),
+    `  Closes campaign:  ${info.closesCampaign ? "yes (campaign token burned)" : "no (campaign continues)"}`,
+  ];
+
+  lines.push("  Verified payouts:");
+  let hasPayout = false;
+  if (info.payouts.sponsorReserve !== null) {
+    lines.push(
+      `    Sponsor reserve: ${formatAda(info.payouts.sponsorReserve.lovelace)} -> ${info.payouts.sponsorReserve.address}`,
+    );
+    hasPayout = true;
+  }
+  if (info.payouts.developer !== null) {
+    lines.push(
+      `    Developer:       ${formatAda(info.payouts.developer.lovelace)} -> ${info.payouts.developer.address}`,
+    );
+    hasPayout = true;
+  }
+  if (info.payouts.protocolFee !== null) {
+    lines.push(
+      `    Protocol fee:    ${formatAda(info.payouts.protocolFee.lovelace)} -> ${info.payouts.protocolFee.address}`,
+    );
+    hasPayout = true;
+  }
+  info.payouts.refunds.forEach((r, idx) => {
+    lines.push(
+      `    Refund #${idx + 1}:       ${formatAda(r.lovelace)} -> ${r.address}`,
+    );
+    hasPayout = true;
+  });
+  if (!hasPayout) {
+    lines.push("    (none decoded)");
+  }
+
+  if (info.validFrom !== null) {
+    lines.push(`  Valid from:       ${formatUtc(info.validFrom)}`);
+  }
+  if (info.validUntil !== null) {
+    lines.push(`  Valid until:      ${formatUtc(info.validUntil)}`);
+  }
+  lines.push(
+    `  Signed approvers (${info.signedApprovers.length}/${info.requiredApprovers.length}): ${info.signedApprovers.length > 0 ? info.signedApprovers.join(", ") : "none"}`,
+  );
+  lines.push(
+    `  Missing approvers (${info.missingApprovers.length}):      ${info.missingApprovers.length > 0 ? info.missingApprovers.join(", ") : "none"}`,
+  );
+  lines.push(`  Quorum:           ${info.quorumMet ? "MET" : "NOT YET MET"}`);
+  if (info.spendsApproverInputs) {
+    lines.push(
+      "  Warning:          This transaction spends an input or collateral belonging to your wallet.",
+    );
+  }
+  if (info.issues.length > 0) {
+    lines.push("  Issues:");
+    for (const issue of info.issues) {
+      lines.push(`    - ${issue}`);
+    }
   }
   return lines.join("\n");
 }

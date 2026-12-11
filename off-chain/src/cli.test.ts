@@ -36,6 +36,7 @@ import {
   formatCampaignDetail,
   formatCampaignList,
   formatCliError,
+  formatCosignInspection,
   formatDeployOutputs,
   formatPartialTxInspection,
   formatProviderLabel,
@@ -582,6 +583,77 @@ describe("partial-tx JSON exchange payload and inspection", () => {
     const rendered = formatPartialTxInspection(inspection);
     expect(rendered).toContain("is_valid flag:    true (safe)");
     expect(rendered).toContain("spends an input or collateral from your wallet");
+
+    // Strict cosign envelope rejects unexpected extra keys on preprod/devnet
+    expect(() =>
+      parseTxPayload(
+        JSON.stringify({ v: 1, network: "preprod", cbor: built.tx, extra: true }),
+      ),
+    ).toThrow(/exact keys v, network, and cbor/);
+  });
+
+  it("formats independent inspectCosignTx reports for passing and failing payloads", () => {
+    const passingText = formatCosignInspection(
+      {
+        ok: true,
+        issues: [],
+        action: "pay",
+        txHash: "ab".repeat(32),
+        fee: 267_737n,
+        validFrom: null,
+        validUntil: Date.UTC(2026, 11, 27, 18, 0, 0),
+        closesCampaign: false,
+        milestoneIndex: 0,
+        evidence: "milestone-1-report",
+        payouts: {
+          developer: { address: DEV_ADDR, lovelace: 294_000_000n },
+          protocolFee: { address: FEE_ADDR, lovelace: 6_000_000n },
+          sponsorReserve: null,
+          refunds: [],
+        },
+        requiredApprovers: [APPROVER_1, APPROVER_2],
+        signedApprovers: [APPROVER_1],
+        missingApprovers: [APPROVER_2],
+        verifiedSigners: [APPROVER_1],
+        quorumMet: false,
+        spendsApproverInputs: false,
+      },
+      { campaignId: DUMMY_CAMPAIGN_ID, title: "Epoch Reports", network: "devnet" },
+    );
+    expect(passingText).toContain("Verification:     PASSED");
+    expect(passingText).toContain("Pay milestone 1");
+    expect(passingText).toContain('Evidence:         "milestone-1-report"');
+    expect(passingText).toContain(`Developer:       294 ADA -> ${DEV_ADDR}`);
+    expect(passingText).toContain(`Protocol fee:    6 ADA -> ${FEE_ADDR}`);
+    expect(passingText).toContain("Quorum:           NOT YET MET");
+
+    const failingText = formatCosignInspection({
+      ok: false,
+      issues: ["Output 1 (developer payout) pays wrong address."],
+      action: "pay",
+      txHash: "cd".repeat(32),
+      fee: 250_000n,
+      validFrom: null,
+      validUntil: null,
+      closesCampaign: false,
+      milestoneIndex: 0,
+      evidence: "bad",
+      payouts: {
+        developer: null,
+        protocolFee: null,
+        sponsorReserve: null,
+        refunds: [],
+      },
+      requiredApprovers: [APPROVER_1, APPROVER_2],
+      signedApprovers: [],
+      missingApprovers: [APPROVER_1, APPROVER_2],
+      verifiedSigners: [],
+      quorumMet: false,
+      spendsApproverInputs: true,
+    });
+    expect(failingText).toContain("Verification:     FAILED (1 issue(s))");
+    expect(failingText).toContain("Output 1 (developer payout) pays wrong address.");
+    expect(failingText).toContain("spends an input or collateral belonging to your wallet");
   });
 });
 
