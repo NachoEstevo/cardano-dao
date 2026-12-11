@@ -11,3 +11,4 @@ export * from "./campaign.js";
 export * from "./deployments.js";
 export * from "./protocol.js";
 export * from "./settings.js";
+export * from "./transactions.js";
