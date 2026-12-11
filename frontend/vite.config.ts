@@ -32,6 +32,7 @@ const KOIOS_POST_PATHS = [
   /^\/address_info$/,
   /^\/utxo_info$/,
   /^\/tx_info$/,
+  /^\/tx_cbor$/,
   /^\/tx_status$/,
   /^\/submittx$/,
   /^\/tx\/submit$/,
@@ -44,9 +45,15 @@ const BLOCKFROST_GET_PATHS = [
   /^\/epochs\/(?:latest|\d+)\/parameters$/,
   /^\/addresses\/[A-Za-z0-9_]{20,160}\/utxos(?:\/[0-9a-fA-F]{56,120})?(?:\?(?:page=\d+|count=\d+|order=(?:asc|desc))(?:&(?:page=\d+|count=\d+|order=(?:asc|desc)))*)?$/,
   /^\/addresses\/[A-Za-z0-9_]{20,160}\/transactions(?:\?(?:page=\d+|count=\d+|order=(?:asc|desc))(?:&(?:page=\d+|count=\d+|order=(?:asc|desc)))*)?$/,
-  /^\/txs\/[0-9a-fA-F]{64}(?:\/utxos)?$/,
+  /^\/txs\/[0-9a-fA-F]{64}(?:\/(?:utxos|cbor))?$/,
   /^\/scripts\/[0-9a-fA-F]{56}(?:\/cbor)?$/,
   /^\/assets\/[0-9a-fA-F]{56,120}\/addresses(?:\?(?:page=\d+|count=\d+|order=(?:asc|desc))(?:&(?:page=\d+|count=\d+|order=(?:asc|desc)))*)?$/,
+];
+
+const DEVNET_GET_PATHS = [
+  ...BLOCKFROST_GET_PATHS,
+  /^\/blocks\/\d+$/,
+  /^\/blocks\/[0-9a-fA-F]{64}\/cbor\/hex$/,
 ];
 
 const BLOCKFROST_POST_PATHS = [/^\/tx\/submit$/, /^\/utils\/txs\/evaluate(?:\/utxos)?$/];
@@ -219,7 +226,7 @@ export function validateChainProxyRequest(
         ? KOIOS_GET_PATHS
         : KOIOS_POST_PATHS
       : method === "GET"
-        ? BLOCKFROST_GET_PATHS
+        ? proxyMode === "devnet" ? DEVNET_GET_PATHS : BLOCKFROST_GET_PATHS
         : BLOCKFROST_POST_PATHS;
 
   const matched = patterns.some((re) => re.test(subPath));
@@ -260,6 +267,15 @@ function createChainProxyGuardPlugin(proxyMode: ProxyMode): Plugin {
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.end(JSON.stringify({ error: decision.reason ?? "Forbidden" }));
       return;
+    }
+    // Strip browser headers before forwarding, even when the proxy reuses a socket.
+    delete req.headers.cookie;
+    delete req.headers["x-forwarded-for"];
+    delete req.headers["x-forwarded-host"];
+    delete req.headers["x-forwarded-proto"];
+    if (proxyMode === "koios-proxy") {
+      // Mesh sends an empty Bearer header for custom Koios URLs.
+      delete req.headers.authorization;
     }
     if ((req.method ?? "GET").toUpperCase() === "POST" && decision.maxBodyBytes !== undefined) {
       let seen = 0;
@@ -340,7 +356,6 @@ export default defineConfig(({ mode }) => {
 
   let proxyTarget: string;
   let proxyMode: ProxyMode;
-  let stripAuthHeader = false;
   let blockfrostHeaderKey: string | null = null;
 
   if (indexerUrl) {
@@ -356,7 +371,6 @@ export default defineConfig(({ mode }) => {
   } else {
     proxyTarget = KOIOS_URLS[network];
     proxyMode = "koios-proxy";
-    stripAuthHeader = true;
   }
 
   const proxy: Record<string, ProxyOptions> = {
@@ -364,22 +378,7 @@ export default defineConfig(({ mode }) => {
       target: proxyTarget,
       changeOrigin: true,
       rewrite: (path) => path.replace(/^\/chain/, ""),
-      configure: (proxyServer) => {
-        proxyServer.on("proxyReq", (req) => {
-          req.removeHeader("cookie");
-          req.removeHeader("x-forwarded-for");
-          req.removeHeader("x-forwarded-host");
-          req.removeHeader("x-forwarded-proto");
-          if (blockfrostHeaderKey) {
-            req.setHeader("project_id", blockfrostHeaderKey);
-          }
-          if (stripAuthHeader) {
-            // Mesh's KoiosProvider attaches an empty Bearer header when given a base URL,
-            // which Koios rejects with 403 unless removed.
-            req.removeHeader("authorization");
-          }
-        });
-      },
+      headers: blockfrostHeaderKey === null ? undefined : { project_id: blockfrostHeaderKey },
     },
   };
 

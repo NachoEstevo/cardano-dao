@@ -516,6 +516,23 @@ describe("Local CBOR pre-sign and post-sign verification (anti-blind-signing)", 
 });
 
 describe("/chain proxy guard, UTxO HTTP errors, and production dist CSP", () => {
+  it("forwards read-only transaction CBOR over each supported proxy", () => {
+    const hash = "a".repeat(64);
+    const headers = { host: "localhost:5173", "sec-fetch-site": "same-origin" };
+    for (const mode of ["devnet", "blockfrost-proxy", "demeter-proxy"] as const) {
+      expect(validateChainProxyRequest({ method: "GET", url: "/chain/txs/" + hash + "/cbor", headers }, mode)
+        .allowed).toBe(true);
+    }
+    expect(validateChainProxyRequest({ method: "POST", url: "/chain/tx_cbor", headers }, "koios-proxy")
+      .allowed).toBe(true);
+    expect(validateChainProxyRequest({ method: "GET", url: "/chain/blocks/42", headers }, "devnet")
+      .allowed).toBe(true);
+    const blockCbor = { method: "GET", url: "/chain/blocks/" + hash + "/cbor/hex", headers };
+    expect(validateChainProxyRequest(blockCbor, "devnet").allowed).toBe(true);
+    expect(validateChainProxyRequest(blockCbor, "blockfrost-proxy").allowed).toBe(false);
+    expect(validateChainProxyRequest({ ...blockCbor, method: "POST" }, "devnet").allowed).toBe(false);
+  });
+
   it("enforces same-origin, method/path allowlists (Koios & Blockfrost), traversal rejection, and body caps", () => {
     expect(
       validateChainProxyRequest(

@@ -52,22 +52,10 @@ describe("frontend bundle secret isolation", () => {
       expect(serializedBfDefines).not.toContain(bfVal);
       expect(serializedBfDefines).toContain("blockfrostProxy");
 
-      const bfProxy = configWithBlockfrost.server?.proxy?.["/chain"] as
-        | { target?: string; configure?: (server: { on: (e: string, cb: (req: unknown) => void) => void }) => void }
-        | undefined;
-      expect(bfProxy?.target).toBe("https://cardano-preprod.blockfrost.io/api/v0");
-
-      // Confirm proxy injects project_id header server-side.
-      const setHeaders = new Map<string, string>();
-      bfProxy?.configure?.({
-        on: (_event, cb) => {
-          cb({
-            removeHeader: () => {},
-            setHeader: (name: string, val: string) => setHeaders.set(name, val),
-          });
-        },
+      expect(configWithBlockfrost.server?.proxy?.["/chain"]).toMatchObject({
+        target: "https://cardano-preprod.blockfrost.io/api/v0",
+        headers: { project_id: bfVal },
       });
-      expect(setHeaders.get("project_id")).toBe(bfVal);
     } finally {
       if (prevDemeter === undefined) delete process.env.DEMETER_API_KEY;
       else process.env.DEMETER_API_KEY = prevDemeter;
