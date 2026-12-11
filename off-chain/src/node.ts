@@ -10,6 +10,7 @@ import {
 } from "@meshsdk/core";
 import { DEFAULT_PROPOSE_TTL_MS } from "@contracts-library/meshjs";
 
+import { getDeployment, type NetworkDeployment } from "./deployments.js";
 import {
   chainTime,
   PROPOSE_TTL_MS,
@@ -43,10 +44,17 @@ export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
   | { kind: "blockfrost"; url: string };
 
-export type OffChainEnv = {
+export type ReadOnlyEnv = {
   network: Network;
   networkId: 0 | 1;
   provider: ProviderConfig;
+};
+
+export type ReadOnlyEnvResult =
+  | { ok: true; env: ReadOnlyEnv }
+  | { ok: false; missing: string[] };
+
+export type OffChainEnv = ReadOnlyEnv & {
   mnemonic: string[];
 };
 
@@ -54,26 +62,41 @@ export type EnvResult =
   | { ok: true; env: OffChainEnv }
   | { ok: false; missing: string[] };
 
-/**
- * Load configuration from the environment. Reads the given dotenv files (the
- * shared `../.env` for CARDANO_NETWORK + local endpoints, and gitignored
- * `.env.local` files for secrets) without overriding anything already set in
- * `process.env`.
- */
-export function loadEnv(
-  envFiles = ["../.env.local", "../.env", ".env.local", ".env"],
-): EnvResult {
+const DEMETER_HOST_SECRET_RE =
+  /(https?:\/\/)?([^\s/:@]+)(\.cardano-(?:preview|preprod|mainnet)\.blockfrost-m1\.demeter\.run)/gi;
+
+/** Redact Demeter API keys embedded in URLs or bare hostnames before printing logs or errors. */
+export function redactSecrets(text: string): string {
+  return text.replace(
+    DEMETER_HOST_SECRET_RE,
+    (_match, proto: string | undefined, _key: string, host: string) =>
+      `${proto ?? ""}<REDACTED>${host}`,
+  );
+}
+
+function loadEnvFiles(envFiles: readonly string[]): void {
   for (const path of envFiles) {
     if (existsSync(path)) loadDotenv({ path, override: false });
   }
+}
+
+/**
+ * Load read-only chain configuration from the environment. Does not require
+ * `MNEMONIC`, so read-only commands (`status`, `campaigns`, `campaign`) work
+ * without a wallet seed phrase.
+ */
+export function loadReadOnlyEnv(
+  envFiles = ["../.env.local", "../.env", ".env.local", ".env"],
+): ReadOnlyEnvResult {
+  loadEnvFiles(envFiles);
 
   const network = (process.env.CARDANO_NETWORK ?? "preview") as Network;
-  const mnemonicRaw = process.env.MNEMONIC ?? "";
   const indexerUrl = (process.env.INDEXER_URL ?? "").trim();
 
   const missing: string[] = [];
-  if (!(network in NETWORK_IDS))
+  if (!(network in NETWORK_IDS)) {
     missing.push("CARDANO_NETWORK (one of preview|preprod|mainnet)");
+  }
 
   let provider: ProviderConfig;
   if (indexerUrl) {
@@ -88,7 +111,6 @@ export function loadEnv(
     };
   }
 
-  if (!mnemonicRaw.trim()) missing.push("MNEMONIC");
   if (missing.length > 0) return { ok: false, missing };
 
   return {
@@ -97,7 +119,28 @@ export function loadEnv(
       network,
       networkId: NETWORK_IDS[network],
       provider,
-      mnemonic: mnemonicRaw.trim().split(/\s+/),
+    },
+  };
+}
+
+/**
+ * Load full signing configuration from the environment, requiring `MNEMONIC`
+ * in addition to network and provider settings.
+ */
+export function loadEnv(
+  envFiles = ["../.env.local", "../.env", ".env.local", ".env"],
+): EnvResult {
+  const base = loadReadOnlyEnv(envFiles);
+  const mnemonicRaw = (process.env.MNEMONIC ?? "").trim();
+  const missing = base.ok ? [] : [...base.missing];
+  if (!mnemonicRaw) missing.push("MNEMONIC");
+  if (missing.length > 0 || !base.ok) return { ok: false, missing };
+
+  return {
+    ok: true,
+    env: {
+      ...base.env,
+      mnemonic: mnemonicRaw.split(/\s+/),
     },
   };
 }
@@ -118,7 +161,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
  * indexer's `/genesis` (or 1 s slots) and the latest block.
  */
 export async function resolveNetwork(
-  env: OffChainEnv,
+  env: ReadOnlyEnv,
   provider: ChainProvider,
 ): Promise<NetworkInput> {
   if (env.provider.kind !== "yaci") return env.network;
@@ -166,6 +209,34 @@ export function saveDeployment(
   path = DEPLOYMENT_FILE,
 ): void {
   writeFileSync(path, `${JSON.stringify(deployment, null, 2)}\n`);
+}
+
+export type ResolvedDeployment = {
+  deployment: SettingsDeployment;
+  source: "file" | "registry";
+  registry: NetworkDeployment | null;
+};
+
+/**
+ * Resolve the active Settings deployment for `env`:
+ * - Local devnet (`yaci`): reads local `settings.json` only.
+ * - Public network (`blockfrost`): prefers the versioned `DEPLOYMENTS` entry
+ *   when recorded, falling back to local `settings.json`.
+ */
+export function resolveSettingsDeployment(
+  env: ReadOnlyEnv,
+  path = DEPLOYMENT_FILE,
+): ResolvedDeployment | null {
+  if (env.provider.kind === "yaci") {
+    const file = loadDeployment(path);
+    return file === null ? null : { deployment: file, source: "file", registry: null };
+  }
+  const registry = getDeployment(env.network);
+  if (registry !== null) {
+    return { deployment: registry.settings, source: "registry", registry };
+  }
+  const file = loadDeployment(path);
+  return file === null ? null : { deployment: file, source: "file", registry: null };
 }
 
 /**

@@ -1,0 +1,24 @@
+{
+  "title": "Epoch Reports - Community CSV Exporter",
+  "brief": "Build an open-source epoch CSV exporter for Cardano stake pool communities. Milestone 1 delivers a CLI producing per-pool epoch CSV with unit tests. Milestone 2 delivers a multi-pool summary report verified on a closed Preprod epoch. Replace developer, sponsor, and approvers with your Preprod testnet addresses and 28-byte payment key hashes before creating.",
+  "developer": "addr_test1vqg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygxrcya6",
+  "approvers": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  ],
+  "quorum": 2,
+  "goal": 100,
+  "minimum": 2,
+  "fundingDeadline": "2026-12-20T18:00:00Z",
+  "milestones": [
+    {
+      "unitPriceLovelace": "3000000",
+      "deadline": "2026-12-27T18:00:00Z"
+    },
+    {
+      "unitPriceLovelace": "7000000",
+      "deadline": "2027-01-03T18:00:00Z"
+    }
+  ]
+}

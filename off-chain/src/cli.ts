@@ -1,36 +1,859 @@
-import { bundledBlueprint } from "./blueprint.js";
-import type { Rules } from "./campaign.js";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline/promises";
+
 import {
+  type BuiltTx,
+  deserializeAddress,
+  TxBuilder,
+  YaciProvider,
+} from "@meshsdk/core";
+
+import { bundledBlueprint } from "./blueprint.js";
+import {
+  campaignPrice,
+  remainingRate,
+  type Rules,
+} from "./campaign.js";
+import {
+  formatAda,
+  formatCampaignDetail,
+  formatCampaignList,
+  formatCliError,
+  formatPartialTxInspection,
+  formatProviderLabel,
+  formatRules,
+  formatTxSummary,
+  formatUsage,
+  inspectPartialTx,
+  parseCliArgs,
+  parseTermsFileContent,
+  parseTxPayload,
+  runDeploy,
+  serializeTxPayload,
+} from "./cli-format.js";
+import { verifyDeploymentScriptHash } from "./deployments.js";
+import {
+  createProvider,
   createSettingsFromEnv,
   createWalletFromEnv,
   DEPLOYMENT_FILE,
   loadDeployment,
   loadEnv,
+  loadReadOnlyEnv,
   type OffChainEnv,
   proposeTtlMs,
+  type ReadOnlyEnv,
   resolveNetwork,
+  resolveSettingsDeployment,
   saveDeployment,
   topupOnDevnet,
   waitForTx,
   waitUntil,
 } from "./node.js";
-import { defaultRules, launchSettings, rulesEqual } from "./settings.js";
+import {
+  type CampaignProtocol,
+  findReferenceScript,
+  getCampaign,
+  hasCampaignValidator,
+  listCampaigns,
+  resolveCampaignProtocol,
+} from "./protocol.js";
+import {
+  chainTime,
+  decodeSettings,
+  defaultRules,
+  findSettingsUtxo,
+  launchSettings,
+  rulesEqual,
+  settingsRefFor,
+} from "./settings.js";
+import {
+  addCosignature,
+  buildContributeTx,
+  buildCreateCampaignTx,
+  buildPayTx,
+  buildPublishScriptTx,
+  buildRefundTx,
+  missingApprovers,
+  submitSignedTx,
+} from "./transactions.js";
 
-// Runnable entry point for `just dev` / `npm start` and the Settings commands.
-// Degrades gracefully when the blueprint or environment variables are absent.
-//
-//   npm start                                    # status: blueprint + env + settings
-//   npm start -- settings-init [delayMs]         # launch Settings with default Rules
-//   npm start -- settings-propose [flags...]     # propose updated Rules
-//   npm start -- settings-apply                  # wait if needed and apply pending Rules
-//   npm start -- settings-set [flags...]         # propose, wait, and apply updated Rules
+// Runnable entry point for Cardao Build CLI. Read-only commands (`status`,
+// `campaigns`/`list`, `campaign`/`show`) do not require `MNEMONIC`. Every
+// transaction command prints a plain-English summary before confirmation.
 
-function formatRules(rules: Rules): string {
-  return (
-    `open=${rules.open} minQuorum=${rules.minQuorum} ` +
-    `maxContributors=${rules.maxContributors} fee=${rules.fee}bps feeTo=${rules.feeTo}`
+const HASH32_RE = /^[0-9a-f]{64}$/i;
+
+function payloadNetworkName(env: ReadOnlyEnv): string {
+  return env.provider.kind === "yaci" ? "devnet" : env.network;
+}
+
+function paymentKeyHashOf(address: string): string {
+  const { pubKeyHash } = deserializeAddress(address);
+  if (!pubKeyHash) {
+    throw new Error("Wallet change address has no payment key hash.");
+  }
+  return pubKeyHash.toLowerCase();
+}
+
+function requireReadOnlyEnv(): ReadOnlyEnv {
+  const env = loadReadOnlyEnv();
+  if (!env.ok) {
+    throw new Error(
+      `Missing required configuration: ${env.missing.join(", ")}. See .env.example.`,
+    );
+  }
+  return env.env;
+}
+
+function requireEnv(): OffChainEnv {
+  const env = loadEnv();
+  if (!env.ok) {
+    throw new Error(
+      `Missing required configuration: ${env.missing.join(", ")}. See .env.example.`,
+    );
+  }
+  return env.env;
+}
+
+function requireCampaignProtocol(env: ReadOnlyEnv): {
+  protocol: CampaignProtocol;
+  referenceHint?: { txHash: string; outputIndex: number };
+} {
+  if (!hasCampaignValidator()) {
+    throw new Error(
+      "Campaign validator is not in the bundled blueprint. Build on-chain first (`just build`).",
+    );
+  }
+  const resolved = resolveSettingsDeployment(env);
+  if (resolved === null) {
+    throw new Error(
+      `No Settings deployment found for ${payloadNetworkName(env)} (${DEPLOYMENT_FILE} missing and no entry in deployments.ts). Run: npm run --silent start -- deploy`,
+    );
+  }
+  const settingsRef = settingsRefFor(resolved.deployment, env.networkId);
+  const protocol = resolveCampaignProtocol({
+    settings: settingsRef,
+    networkId: env.networkId,
+  });
+  return {
+    protocol,
+    referenceHint: resolved.registry?.referenceScript,
+  };
+}
+
+async function confirmOrAbort(yes: boolean, question: string): Promise<boolean> {
+  if (yes) return true;
+  if (!process.stdin.isTTY) {
+    throw new Error(
+      "Confirmation required: pass --yes to proceed when stdin is not interactive.",
+    );
+  }
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question(`${question} [y/N] `);
+    const normalized = answer.trim().toLowerCase();
+    if (normalized === "y" || normalized === "yes") return true;
+    console.log("Cancelled.");
+    return false;
+  } finally {
+    rl.close();
+  }
+}
+
+function selectApproversForAction(
+  requested: readonly string[] | undefined,
+  campaignApprovers: readonly string[],
+  quorum: number,
+  walletKeyHash: string,
+): string[] {
+  if (requested !== undefined) return [...requested];
+  if (quorum === 1 && campaignApprovers.includes(walletKeyHash)) {
+    return [walletKeyHash];
+  }
+  throw new Error(
+    `Select ${quorum} approver(s) with --approvers <h1,h2,...>. Campaign approvers: ${campaignApprovers.join(", ")}`,
   );
 }
+
+// --------------------------- Read-only commands ------------------------------
+
+async function printStatus(): Promise<void> {
+  if (bundledBlueprint === null) {
+    console.log("Blueprint:        not built (run `just build` to compile on-chain validators)");
+  } else {
+    const names = bundledBlueprint.validators.map((v) => v.title).join(", ");
+    console.log(`Blueprint:        loaded (${names})`);
+  }
+
+  const ro = loadReadOnlyEnv();
+  if (!ro.ok) {
+    console.log("");
+    console.log("Chain configuration incomplete (see .env.example):");
+    for (const key of ro.missing) console.log(`  - ${key}`);
+    return;
+  }
+
+  const env = ro.env;
+  console.log(`Network:          ${payloadNetworkName(env)} (networkId=${env.networkId})`);
+  console.log(`Provider:         ${formatProviderLabel(env.provider, env.network)}`);
+  console.log(
+    process.env.MNEMONIC?.trim()
+      ? "Wallet:           configured (ready to sign transactions)"
+      : "Wallet:           not configured (read-only mode; set MNEMONIC in off-chain/.env.local to sign)",
+  );
+
+  const resolved = resolveSettingsDeployment(env);
+  if (resolved === null) {
+    console.log("Settings:         not deployed yet (run `npm run --silent start -- deploy`)");
+    return;
+  }
+
+  const settingsRef = settingsRefFor(resolved.deployment, env.networkId);
+  console.log(
+    `Settings source:  ${resolved.source === "registry" ? "off-chain/src/deployments.ts" : DEPLOYMENT_FILE}`,
+  );
+  console.log(`Settings address: ${settingsRef.address}`);
+  console.log(`Settings policy:  ${settingsRef.policyId}`);
+
+  let protocol: CampaignProtocol | null = null;
+  if (hasCampaignValidator()) {
+    protocol = resolveCampaignProtocol({
+      settings: settingsRef,
+      networkId: env.networkId,
+    });
+    console.log(`Campaign hash:    ${protocol.scriptHash}`);
+    console.log(`Campaign address: ${protocol.address}`);
+    if (resolved.registry !== null) {
+      const check = verifyDeploymentScriptHash(resolved.registry, protocol.scriptHash);
+      console.log(
+        check.ok
+          ? "Script hash:      OK (matches deployments.ts)"
+          : `WARNING:          ${check.message}`,
+      );
+    }
+  } else {
+    console.log("Campaign script:  campaign.spend not present in bundled blueprint");
+  }
+
+  const provider = createProvider(env.provider);
+  const tipMs = await chainTime(provider);
+  console.log(`Chain tip:        ${new Date(tipMs).toISOString()}`);
+
+  const settingsUtxo = await findSettingsUtxo(provider, settingsRef);
+  if (settingsUtxo === undefined || settingsUtxo.output.plutusData === undefined) {
+    console.log(`Settings UTxO:    NOT FOUND on chain at ${settingsRef.address}`);
+  } else {
+    const { state } = decodeSettings(settingsUtxo.output.plutusData, env.networkId);
+    console.log(`Settings rules:   ${formatRules(state.rules)}`);
+    if (state.pending !== null) {
+      console.log(
+        `Pending rules:    ${formatRules(state.pending.rules)} (apply after ${new Date(state.pending.applyAfter).toISOString()})`,
+      );
+    } else {
+      console.log("Pending rules:    none");
+    }
+  }
+
+  if (protocol !== null) {
+    const refUtxo = await findReferenceScript(
+      provider,
+      protocol,
+      resolved.registry?.referenceScript,
+    );
+    console.log(
+      refUtxo !== null
+        ? `Reference script: published at ${refUtxo.input.txHash}#${refUtxo.input.outputIndex}`
+        : "Reference script: not published yet (run `npm run --silent start -- deploy`)",
+    );
+  }
+}
+
+async function cmdListCampaigns(): Promise<void> {
+  const env = requireReadOnlyEnv();
+  const { protocol } = requireCampaignProtocol(env);
+  const provider = createProvider(env.provider);
+  const [nowMs, campaigns] = await Promise.all([
+    chainTime(provider),
+    listCampaigns(provider, protocol),
+  ]);
+  console.log(formatCampaignList(campaigns, nowMs));
+}
+
+async function cmdShowCampaign(id: string): Promise<void> {
+  if (!HASH32_RE.test(id)) {
+    throw new Error(
+      `Invalid campaign ID "${id}": expected a 64-character hex token name.`,
+    );
+  }
+  const env = requireReadOnlyEnv();
+  const { protocol } = requireCampaignProtocol(env);
+  const provider = createProvider(env.provider);
+  const [nowMs, live] = await Promise.all([
+    chainTime(provider),
+    getCampaign(provider, protocol, id),
+  ]);
+  if (live === null) {
+    throw new Error(
+      `Campaign ${id.toLowerCase()} not found (it does not exist on ${payloadNetworkName(env)} or has already closed).`,
+    );
+  }
+  console.log(formatCampaignDetail(live, nowMs));
+}
+
+// --------------------------- Campaign transactions ---------------------------
+
+async function cmdCreate(file: string, yes: boolean): Promise<void> {
+  if (!existsSync(file)) {
+    throw new Error(`Terms file not found: ${file}`);
+  }
+  const raw = readFileSync(file, "utf-8");
+
+  const env = requireEnv();
+  const { protocol, referenceHint } = requireCampaignProtocol(env);
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const walletAddress = await wallet.getChangeAddress();
+
+  if (provider instanceof YaciProvider && (await wallet.getUtxos()).length === 0) {
+    await topupOnDevnet(provider, walletAddress, "10000");
+    console.log(`Funded ${walletAddress.slice(0, 20)}... from the devnet faucet.`);
+  }
+
+  const terms = parseTermsFileContent(raw, { defaultSponsor: walletAddress });
+  const builtTx = await buildCreateCampaignTx({
+    provider,
+    network,
+    protocol,
+    payer: wallet,
+    terms,
+    referenceScriptHint: referenceHint,
+  });
+
+  console.log(formatTxSummary(builtTx.summary, { title: terms.title }));
+  if (!(await confirmOrAbort(yes, "Sign and submit this Create transaction?"))) {
+    return;
+  }
+
+  await builtTx.built.sign();
+  const txHash = await submitSignedTx({ tx: builtTx.built });
+  console.log(`Submitted ${txHash}. Waiting for confirmation...`);
+  await waitForTx(provider, txHash, protocol.address);
+  console.log(`Campaign created!`);
+  console.log(`  ID: ${builtTx.summary.campaignId}`);
+  console.log(`  tx: ${txHash}`);
+}
+
+async function cmdContribute(
+  id: string,
+  units: number,
+  refundToArg: string | undefined,
+  yes: boolean,
+): Promise<void> {
+  if (!HASH32_RE.test(id)) {
+    throw new Error(
+      `Invalid campaign ID "${id}": expected a 64-character hex token name.`,
+    );
+  }
+  const env = requireEnv();
+  const { protocol, referenceHint } = requireCampaignProtocol(env);
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const walletAddress = await wallet.getChangeAddress();
+
+  const live = await getCampaign(provider, protocol, id);
+  if (live === null) {
+    throw new Error(
+      `Campaign ${id.toLowerCase()} not found (it may not exist on ${payloadNetworkName(env)} or may have already closed).`,
+    );
+  }
+
+  const refundTo = refundToArg ?? walletAddress;
+  const builtTx = await buildContributeTx({
+    provider,
+    network,
+    protocol,
+    payer: wallet,
+    live,
+    units,
+    refundTo,
+    referenceScriptHint: referenceHint,
+  });
+
+  const cost = BigInt(units) * campaignPrice(live.campaign.terms);
+  const nextCampaign = builtTx.summary.nextCampaign!;
+  const pos = nextCampaign.positions.find((p) => p.refundTo === refundTo);
+  const resultingUnits = pos?.units ?? units;
+  const refundOutcome = BigInt(resultingUnits) * remainingRate(nextCampaign);
+
+  console.log(
+    formatTxSummary(builtTx.summary, {
+      title: live.campaign.terms.title,
+      units,
+      contributionCost: cost,
+      resultingUnits,
+      callerNote: `Refund outcome if cancelled before any milestone pays: ${formatAda(refundOutcome)} -> ${refundTo}.`,
+    }),
+  );
+  if (!(await confirmOrAbort(yes, "Sign and submit this Contribute transaction?"))) {
+    return;
+  }
+
+  await builtTx.built.sign();
+  const txHash = await submitSignedTx({ tx: builtTx.built });
+  console.log(`Submitted ${txHash}. Waiting for confirmation...`);
+  await waitForTx(provider, txHash, protocol.address);
+  console.log(`Contribution confirmed!`);
+  console.log(`  Campaign: ${live.id}`);
+  console.log(`  tx:       ${txHash}`);
+}
+
+async function finishMultisigAction(options: {
+  env: ReadOnlyEnv;
+  provider: ReturnType<typeof createProvider>;
+  wallet: Awaited<ReturnType<typeof createWalletFromEnv>>["wallet"];
+  walletAddress: string;
+  built: BuiltTx;
+  approvers: readonly string[];
+  quorum: number;
+  outPath?: string;
+  actionName: string;
+}): Promise<void> {
+  const cosigned = await addCosignature({ tx: options.built, signer: options.wallet });
+  const status = await missingApprovers({
+    tx: cosigned.built,
+    approvers: options.approvers,
+  });
+
+  const shouldExport =
+    options.outPath !== undefined || !cosigned.complete || options.quorum > 1;
+
+  if (shouldExport) {
+    const payloadJson = serializeTxPayload({
+      v: 1,
+      network: payloadNetworkName(options.env),
+      cbor: cosigned.cbor,
+    });
+    const writeInfo = options.outPath !== undefined ? console.log : console.error;
+    if (options.outPath !== undefined) {
+      writeFileSync(options.outPath, payloadJson);
+      writeInfo(`Saved ${options.actionName} transaction payload to ${options.outPath}`);
+    } else {
+      process.stdout.write(payloadJson);
+    }
+    writeInfo(`  txHash:           ${cosigned.txHash}`);
+    writeInfo(
+      `  Signed approvers: ${status.signed.length > 0 ? status.signed.join(", ") : "none"} (${status.signed.length}/${options.quorum})`,
+    );
+    writeInfo(
+      `  Missing approvers: ${status.missing.length > 0 ? status.missing.join(", ") : "none"}`,
+    );
+    if (cosigned.complete) {
+      writeInfo(
+        `  Ready to submit:  npm run --silent start -- submit ${options.outPath ?? "<tx-file>"}`,
+      );
+    } else {
+      writeInfo(
+        `  Next signer:      npm run --silent start -- sign ${options.outPath ?? "<tx-file>"} --out ${options.outPath ?? "<tx-file>"}`,
+      );
+    }
+    return;
+  }
+
+  const txHash = await submitSignedTx({ tx: cosigned.built });
+  console.log(`Submitted ${txHash}. Waiting for confirmation...`);
+  await waitForTx(options.provider, txHash, options.walletAddress);
+  console.log(`${options.actionName} confirmed!`);
+  console.log(`  tx: ${txHash}`);
+}
+
+async function cmdPay(
+  id: string,
+  evidence: string,
+  approversArg: readonly string[] | undefined,
+  outPath: string | undefined,
+  yes: boolean,
+): Promise<void> {
+  if (!HASH32_RE.test(id)) {
+    throw new Error(
+      `Invalid campaign ID "${id}": expected a 64-character hex token name.`,
+    );
+  }
+  const env = requireEnv();
+  const { protocol, referenceHint } = requireCampaignProtocol(env);
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const walletAddress = await wallet.getChangeAddress();
+  const myKeyHash = paymentKeyHashOf(walletAddress);
+
+  const live = await getCampaign(provider, protocol, id);
+  if (live === null) {
+    throw new Error(
+      `Campaign ${id.toLowerCase()} not found (it may not exist on ${payloadNetworkName(env)} or may have already closed).`,
+    );
+  }
+
+  const { terms } = live.campaign;
+  const selectedApprovers = selectApproversForAction(
+    approversArg,
+    terms.approvers,
+    terms.quorum,
+    myKeyHash,
+  );
+
+  const builtTx = await buildPayTx({
+    provider,
+    network,
+    protocol,
+    payer: wallet,
+    live,
+    evidence,
+    approvers: selectedApprovers,
+    referenceScriptHint: referenceHint,
+  });
+
+  const willExport =
+    outPath !== undefined ||
+    terms.quorum > 1 ||
+    !selectedApprovers.includes(myKeyHash);
+  console.log(
+    formatTxSummary(builtTx.summary, {
+      title: terms.title,
+      evidence,
+      callerNote: willExport
+        ? `Quorum is ${terms.quorum} of ${terms.approvers.length}; this step signs with your wallet and exports the exchange payload.`
+        : undefined,
+    }),
+  );
+
+  const question = willExport
+    ? "Sign this Pay transaction and export the payload?"
+    : "Sign and submit this Pay transaction?";
+  if (!(await confirmOrAbort(yes, question))) return;
+
+  await finishMultisigAction({
+    env,
+    provider,
+    wallet,
+    walletAddress,
+    built: builtTx.built,
+    approvers: terms.approvers,
+    quorum: terms.quorum,
+    outPath,
+    actionName: "Pay",
+  });
+}
+
+async function cmdSign(
+  file: string,
+  outPath: string | undefined,
+  yes: boolean,
+): Promise<void> {
+  if (!existsSync(file)) {
+    throw new Error(`Transaction file not found: ${file}`);
+  }
+  const payload = parseTxPayload(readFileSync(file, "utf-8"));
+
+  const env = requireEnv();
+  const expectedNetwork = payloadNetworkName(env);
+  if (payload.network !== undefined && payload.network !== expectedNetwork) {
+    throw new Error(
+      `Network mismatch: payload is for "${payload.network}", but current environment is "${expectedNetwork}".`,
+    );
+  }
+
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const walletAddress = await wallet.getChangeAddress();
+  const myKeyHash = paymentKeyHashOf(walletAddress);
+  const builder = new TxBuilder({ network, provider });
+  const loaded = await builder.fromCbor(payload.cbor);
+
+  const inspection = await inspectPartialTx({
+    cbor: payload.cbor,
+    built: loaded,
+    network: payload.network,
+    myKeyHash,
+  });
+  console.log(formatPartialTxInspection(inspection));
+
+  if (!inspection.myKeyIsRequired) {
+    console.log(
+      `Warning: your wallet key hash (${myKeyHash}) is not in this transaction's required signers.`,
+    );
+  }
+  if (inspection.myKeyAlreadySigned) {
+    console.log("Note: your wallet key hash has already signed this transaction.");
+  }
+
+  if (!(await confirmOrAbort(yes, "Add your signature to this transaction?"))) {
+    return;
+  }
+
+  const cosigned = await addCosignature({ tx: loaded, signer: wallet });
+  const targetPath = outPath ?? file;
+  writeFileSync(
+    targetPath,
+    serializeTxPayload({
+      v: 1,
+      network: payload.network ?? expectedNetwork,
+      cbor: cosigned.cbor,
+    }),
+  );
+
+  console.log(`Updated transaction written to ${targetPath}`);
+  console.log(`  txHash:  ${cosigned.txHash}`);
+  console.log(
+    `  Signed:  ${cosigned.signedKeyHashes.length > 0 ? cosigned.signedKeyHashes.join(", ") : "none"}`,
+  );
+  if (cosigned.complete) {
+    console.log("  Quorum:  MET (all required signatures present)");
+    console.log(`  Submit:  npm run --silent start -- submit ${targetPath}`);
+  } else {
+    const missing = cosigned.missing.map((m) => m.keyHash).join(", ");
+    console.log(`  Quorum:  NOT YET MET (still missing: ${missing})`);
+  }
+}
+
+async function cmdSubmit(file: string, yes: boolean): Promise<void> {
+  if (!existsSync(file)) {
+    throw new Error(`Transaction file not found: ${file}`);
+  }
+  const payload = parseTxPayload(readFileSync(file, "utf-8"));
+
+  const env = requireReadOnlyEnv();
+  const expectedNetwork = payloadNetworkName(env);
+  if (payload.network !== undefined && payload.network !== expectedNetwork) {
+    throw new Error(
+      `Network mismatch: payload is for "${payload.network}", but current environment is "${expectedNetwork}".`,
+    );
+  }
+
+  const provider = createProvider(env.provider);
+  const network = await resolveNetwork(env, provider);
+  const builder = new TxBuilder({ network, provider });
+  const loaded = await builder.fromCbor(payload.cbor);
+
+  const inspection = await inspectPartialTx({
+    cbor: payload.cbor,
+    built: loaded,
+    network: payload.network,
+  });
+  console.log(formatPartialTxInspection(inspection));
+
+  if (inspection.missingSigners.length > 0) {
+    throw new Error(
+      `Cannot submit: transaction is missing ${inspection.missingSigners.length} required signature(s): ${inspection.missingSigners.join(", ")}.`,
+    );
+  }
+
+  if (!(await confirmOrAbort(yes, "Submit this signed transaction to the chain?"))) {
+    return;
+  }
+
+  const txHash = await submitSignedTx({ tx: loaded, submitter: provider });
+  console.log(`Submitted ${txHash}. Waiting for confirmation...`);
+  await waitForTx(provider, txHash);
+  console.log(`Transaction confirmed: ${txHash}`);
+}
+
+async function cmdRefund(
+  id: string,
+  early: boolean,
+  approversArg: readonly string[] | undefined,
+  outPath: string | undefined,
+  yes: boolean,
+): Promise<void> {
+  if (!HASH32_RE.test(id)) {
+    throw new Error(
+      `Invalid campaign ID "${id}": expected a 64-character hex token name.`,
+    );
+  }
+  const env = requireEnv();
+  const { protocol, referenceHint } = requireCampaignProtocol(env);
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const walletAddress = await wallet.getChangeAddress();
+
+  const live = await getCampaign(provider, protocol, id);
+  if (live === null) {
+    throw new Error(
+      `Campaign ${id.toLowerCase()} not found (it may not exist on ${payloadNetworkName(env)} or may have already closed).`,
+    );
+  }
+
+  const { terms } = live.campaign;
+  if (!early) {
+    const builtTx = await buildRefundTx({
+      provider,
+      network,
+      protocol,
+      payer: wallet,
+      live,
+      referenceScriptHint: referenceHint,
+    });
+    console.log(
+      formatTxSummary(builtTx.summary, {
+        title: terms.title,
+        earlyRefund: false,
+        callerNote:
+          "You pay only the network fee. Every contributor receives their exact unspent ADA and the sponsor receives the reserve.",
+      }),
+    );
+    if (!(await confirmOrAbort(yes, "Sign and submit this Refund transaction?"))) {
+      return;
+    }
+    await builtTx.built.sign();
+    const txHash = await submitSignedTx({ tx: builtTx.built });
+    console.log(`Submitted ${txHash}. Waiting for confirmation...`);
+    await waitForTx(provider, txHash, walletAddress);
+    console.log(`Refund confirmed! Campaign ${live.id} is now closed.`);
+    console.log(`  tx: ${txHash}`);
+    return;
+  }
+
+  const myKeyHash = paymentKeyHashOf(walletAddress);
+  const selectedApprovers = selectApproversForAction(
+    approversArg,
+    terms.approvers,
+    terms.quorum,
+    myKeyHash,
+  );
+
+  const builtTx = await buildRefundTx({
+    provider,
+    network,
+    protocol,
+    payer: wallet,
+    live,
+    approvers: selectedApprovers,
+    referenceScriptHint: referenceHint,
+  });
+
+  const willExport =
+    outPath !== undefined ||
+    terms.quorum > 1 ||
+    !selectedApprovers.includes(myKeyHash);
+  console.log(
+    formatTxSummary(builtTx.summary, {
+      title: terms.title,
+      earlyRefund: true,
+      callerNote: "No protocol fee is charged on refunds.",
+    }),
+  );
+
+  const question = willExport
+    ? "Sign this early Refund transaction and export the payload?"
+    : "Sign and submit this early Refund transaction?";
+  if (!(await confirmOrAbort(yes, question))) return;
+
+  await finishMultisigAction({
+    env,
+    provider,
+    wallet,
+    walletAddress,
+    built: builtTx.built,
+    approvers: terms.approvers,
+    quorum: terms.quorum,
+    outPath,
+    actionName: "Early Refund",
+  });
+}
+
+// --------------------------- Idempotent Deploy -------------------------------
+
+async function cmdDeploy(opts: {
+  fee?: number;
+  minQuorum?: number;
+  maxContributors?: number;
+  feeTo?: string;
+  delay: number;
+  yes: boolean;
+}): Promise<void> {
+  if (!hasCampaignValidator()) {
+    throw new Error(
+      "Campaign validator is not in the bundled blueprint. Build on-chain first (`just build`).",
+    );
+  }
+
+  const env = requireEnv();
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const walletAddress = await wallet.getChangeAddress();
+
+  if (provider instanceof YaciProvider && (await wallet.getUtxos()).length === 0) {
+    await topupOnDevnet(provider, walletAddress, "10000");
+    console.log(`Funded ${walletAddress.slice(0, 20)}... from the devnet faucet.`);
+  }
+
+  const baseRules = defaultRules(opts.feeTo ?? walletAddress);
+  const requestedRules: Rules = {
+    open: true,
+    minQuorum: opts.minQuorum ?? baseRules.minQuorum,
+    maxContributors: opts.maxContributors ?? baseRules.maxContributors,
+    fee: opts.fee ?? baseRules.fee,
+    feeTo: opts.feeTo ?? baseRules.feeTo,
+  };
+
+  const resolved = resolveSettingsDeployment(env);
+
+  const result = await runDeploy({
+    network: env.network,
+    networkId: env.networkId,
+    walletAddress,
+    requestedRules,
+    applyDelay: opts.delay,
+    existingDeployment: resolved?.deployment ?? null,
+    existingReferenceHint: resolved?.registry?.referenceScript,
+    findSettingsUtxo: (ref) => findSettingsUtxo(provider, ref),
+    launchSettings: (rules, applyDelay) =>
+      launchSettings({ provider, wallet, network, rules, applyDelay }),
+    saveDeployment: (deployment) => saveDeployment(deployment),
+    resolveProtocol: (settings) =>
+      resolveCampaignProtocol({ settings, networkId: env.networkId }),
+    findReferenceScript: (protocol, hint) =>
+      findReferenceScript(provider, protocol, hint),
+    buildPublishScript: (protocol) =>
+      buildPublishScriptTx({
+        provider,
+        network,
+        protocol,
+        payer: wallet,
+        referenceScriptUtxo: null,
+      }),
+    confirmAndSubmit: async (step, summaryText, built, waitAddress) => {
+      console.log(summaryText);
+      const label =
+        step === "settings"
+          ? "Sign and submit Settings launch transaction?"
+          : "Sign and submit reference script publish transaction?";
+      const ok = await confirmOrAbort(opts.yes, label);
+      if (!ok) {
+        throw new Error("Deployment aborted by user.");
+      }
+      await built.sign();
+      await built.submit();
+      console.log(`Submitted ${built.txHash}. Waiting for confirmation...`);
+      await waitForTx(provider, built.txHash, waitAddress);
+      return built.txHash;
+    },
+    log: (line) => console.log(line),
+  });
+
+  console.log("");
+  console.log(
+    `Deploy complete (${result.settingsReused ? "Settings reused" : "Settings launched"}, ` +
+      `${result.referenceScriptReused ? "reference script reused" : "reference script published"}).`,
+  );
+  console.log("");
+  console.log("Paste into off-chain/src/deployments.ts (inside DEPLOYMENTS):");
+  console.log(result.tsBlock);
+  console.log("");
+  console.log("Paste into README.md (Deployed on Preprod table):");
+  console.log(result.readmeRows);
+}
+
+// --------------------------- Legacy Settings commands ------------------------
 
 function parseRuleFlags(args: string[], base: Rules): Rules {
   const next: Rules = { ...base };
@@ -68,64 +891,13 @@ function parseRuleFlags(args: string[], base: Rules): Rules {
   return next;
 }
 
-async function printStatus(): Promise<void> {
-  if (bundledBlueprint === null) {
-    console.log("No blueprint bundled.");
-    console.log(
-      "Build the on-chain component first:  just -f ../on-chain/Justfile build",
-    );
-  } else {
-    console.log("Bundled on-chain blueprint:");
-    for (const v of bundledBlueprint.validators) {
-      console.log(`  ${v.title}: ${v.compiledCode.length} hex chars`);
-    }
-  }
-  console.log("");
-
-  const env = loadEnv();
-  if (!env.ok) {
-    console.log("To submit transactions, set the following (see .env.example):");
-    for (const key of env.missing) console.log(`  - ${key}`);
-    return;
-  }
-
-  const deployment = loadDeployment();
-  if (deployment === null) {
-    console.log("Environment ready. No Settings instance yet; launch one with:");
-    console.log("  npm start -- settings-init");
-    return;
-  }
-  const { settings } = await createSettingsFromEnv({ env: env.env, deployment });
-  try {
-    const state = await settings.read();
-    console.log(`Settings: ${formatRules(state.rules)}`);
-    if (state.pending) {
-      const at = new Date(state.pending.applyAfter).toISOString();
-      console.log(`  pending: ${formatRules(state.pending.rules)} (apply after ${at})`);
-    }
-  } catch (err) {
-    console.log(err instanceof Error ? err.message : String(err));
-  }
-}
-
-function requireEnv(): OffChainEnv {
-  const env = loadEnv();
-  if (!env.ok) {
-    throw new Error(
-      `Missing required configuration: ${env.missing.join(", ")}. ` +
-        "See .env.example.",
-    );
-  }
-  return env.env;
-}
-
-async function connect() {
+async function connectSettings() {
   const env = requireEnv();
-  const deployment = loadDeployment();
+  const deployment =
+    resolveSettingsDeployment(env)?.deployment ?? loadDeployment();
   if (deployment === null) {
     throw new Error(
-      `No Settings instance (${DEPLOYMENT_FILE} missing). Launch one first: ` +
-        "npm start -- settings-init",
+      `No Settings instance (${DEPLOYMENT_FILE} missing). Launch one first: npm run --silent start -- settings-init`,
     );
   }
   return createSettingsFromEnv({ env, deployment });
@@ -160,7 +932,7 @@ async function settingsInit(applyDelay: number): Promise<void> {
 }
 
 async function settingsPropose(args: string[]): Promise<number | null> {
-  const { settings, provider, wallet } = await connect();
+  const { settings, provider, wallet } = await connectSettings();
   const address = await wallet.getChangeAddress();
   const state = await settings.read();
   const nextRules = parseRuleFlags(args, state.rules);
@@ -188,7 +960,7 @@ async function settingsPropose(args: string[]): Promise<number | null> {
 }
 
 async function settingsApply(): Promise<void> {
-  const { settings, provider, wallet } = await connect();
+  const { settings, provider, wallet } = await connectSettings();
   const address = await wallet.getChangeAddress();
   const state = await settings.read();
   if (state.pending === null) {
@@ -213,40 +985,65 @@ async function settingsSet(args: string[]): Promise<void> {
   if (applyAfter !== null) await settingsApply();
 }
 
-async function main(): Promise<void> {
-  const [command, ...args] = process.argv.slice(2);
+// --------------------------- Entry point -------------------------------------
 
-  switch (command) {
-    case undefined:
+async function main(): Promise<void> {
+  const cmd = parseCliArgs(process.argv.slice(2));
+
+  switch (cmd.kind) {
+    case "help":
+      console.log(formatUsage());
+      return;
     case "status":
       await printStatus();
-      break;
-    case "settings-init": {
-      const delay = Number(args[0] ?? "0");
-      if (!Number.isSafeInteger(delay) || delay < 0) {
-        throw new Error("usage: settings-init [applyDelayMs]");
-      }
-      await settingsInit(delay);
-      break;
-    }
+      return;
+    case "list":
+      await cmdListCampaigns();
+      return;
+    case "show":
+      await cmdShowCampaign(cmd.id);
+      return;
+    case "create":
+      await cmdCreate(cmd.file, cmd.yes);
+      return;
+    case "contribute":
+      await cmdContribute(cmd.id, cmd.units, cmd.refundTo, cmd.yes);
+      return;
+    case "pay":
+      await cmdPay(cmd.id, cmd.evidence, cmd.approvers, cmd.out, cmd.yes);
+      return;
+    case "sign":
+      await cmdSign(cmd.file, cmd.out, cmd.yes);
+      return;
+    case "submit":
+      await cmdSubmit(cmd.file, cmd.yes);
+      return;
+    case "refund":
+      await cmdRefund(cmd.id, cmd.early, cmd.approvers, cmd.out, cmd.yes);
+      return;
+    case "deploy":
+      await cmdDeploy(cmd);
+      return;
+    case "settings-init":
+      await settingsInit(cmd.delay);
+      return;
     case "settings-propose":
-      await settingsPropose(args);
-      break;
+      await settingsPropose(cmd.args);
+      return;
     case "settings-apply":
       await settingsApply();
-      break;
+      return;
     case "settings-set":
-      await settingsSet(args);
-      break;
-    default:
-      throw new Error(
-        `Unknown command "${command}". ` +
-          "Use: status | settings-init | settings-propose | settings-apply | settings-set",
-      );
+      await settingsSet(cmd.args);
+      return;
+    default: {
+      const _exhaustive: never = cmd;
+      throw new Error(`Unhandled command: ${String(_exhaustive)}`);
+    }
   }
 }
 
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
+  console.error(formatCliError(err));
   process.exit(1);
 });
