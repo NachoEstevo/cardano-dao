@@ -6,4 +6,4 @@ export { Field, type FieldProps } from "./Field";
 export { Notice, type NoticeProps, type NoticeTone } from "./Notice";
 export { Progress, type ProgressProps, type ProgressSegment } from "./Progress";
 export { Table, type TableColumn, type TableProps } from "./Table";
-export { TxStatus, type TxLifecycleState, type TxStatusProps } from "./TxStatus";
+export { TxStatus, type TxLifecycleState, type TxReceipt, type TxStatusProps } from "./TxStatus";

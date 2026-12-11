@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { UTxO } from "@meshsdk/core";
 import type { Rules, SettingsState } from "cardao-build-off-chain";
 
@@ -12,11 +12,13 @@ import {
   toUtcDateTimeLocalValue,
 } from "../chain/format";
 import {
+  confirmCampaignTx,
   fetchProtocolRules,
+  loadCampaignChain,
   type ResolvedProtocolState,
   type SessionProtocolOverride,
 } from "../chain/protocol";
-import { createMeshProvider } from "../chain/provider";
+import { useChainRead } from "../chain/useChainRead";
 import {
   computeSyncDraftMetrics,
   createDefaultDraft,
@@ -34,9 +36,8 @@ import {
 } from "../components/create/createFormModel";
 import { ProtocolConfigPanel } from "../components/ProtocolConfigPanel";
 import { Badge, Button, Card, Field, Notice, TxStatus, type TxLifecycleState } from "../ui";
-import { loadOffChainLibrary } from "../lib/offchain";
 import { verifyWalletIdentityBeforeSign } from "../wallet/cip30";
-import { mapChainError, type MappedError } from "../wallet/errors";
+import { mapChainError } from "../wallet/errors";
 import type { UseWalletResult } from "../wallet/useWallet";
 
 export interface CreateCampaignViewProps {
@@ -71,14 +72,14 @@ export function CreateCampaignView({
   const unit = adaUnitForNetwork(providerPlan.network);
   const [clockMs] = useState(() => nowMs ?? Date.now());
 
-  const [settingsUtxo, setSettingsUtxo] = useState<UTxO | undefined>(initialSettings?.utxo);
-  const [settingsState, setSettingsState] = useState<SettingsState | null>(
-    initialSettings?.state ?? null,
-  );
-  const [settingsLoading, setSettingsLoading] = useState(
-    initialSettings === undefined && protocolState.status === "ready",
-  );
-  const [settingsError, setSettingsError] = useState<MappedError | null>(null);
+  const readSettings = useMemo(() => {
+    if (initialSettings !== undefined || protocolState.status !== "ready") return null;
+    const protocol = protocolState.protocol;
+    return () => fetchProtocolRules(providerPlan, protocol);
+  }, [initialSettings, providerPlan, protocolState]);
+  const { result, loading: settingsLoading, refresh: loadRules } = useChainRead(readSettings);
+  const settings = initialSettings ?? (result?.status === "ready" ? result.data : null);
+  const settingsError = result?.status === "error" ? result.error : null;
 
   const [draft, setDraft] = useState<CreateFormDraft>(() =>
     createDefaultDraft(clockMs, wallet.session?.address),
@@ -98,46 +99,8 @@ export function CreateCampaignView({
     }
   }, [wallet.session?.address]);
 
-  const loadRules = useCallback(async () => {
-    if (protocolState.status !== "ready") return;
-    setSettingsLoading(true);
-    setSettingsError(null);
-    try {
-      const result = await fetchProtocolRules(providerPlan, protocolState.protocol);
-      if (result) {
-        setSettingsUtxo(result.utxo);
-        setSettingsState(result.state);
-      } else {
-        setSettingsUtxo(undefined);
-        setSettingsState(null);
-      }
-    } catch (err) {
-      setSettingsError(mapChainError(err));
-    } finally {
-      setSettingsLoading(false);
-    }
-  }, [providerPlan, protocolState]);
-
-  useEffect(() => {
-    if (initialSettings !== undefined) {
-      setSettingsUtxo(initialSettings?.utxo);
-      setSettingsState(initialSettings?.state ?? null);
-      setSettingsLoading(false);
-      setSettingsError(null);
-      return;
-    }
-    if (protocolState.status === "ready") {
-      void loadRules();
-    } else {
-      setSettingsUtxo(undefined);
-      setSettingsState(null);
-      setSettingsLoading(false);
-      setSettingsError(null);
-    }
-  }, [initialSettings, protocolState, loadRules]);
-
-  const activeRules: Rules = settingsState?.rules ?? PREVIEW_DEFAULT_RULES;
-  const usingLiveRules = settingsState !== null;
+  const activeRules: Rules = settings?.state.rules ?? PREVIEW_DEFAULT_RULES;
+  const usingLiveRules = settings !== null;
   const syncMetrics = useMemo(
     () => computeSyncDraftMetrics(draft, activeRules),
     [draft, activeRules],
@@ -162,12 +125,15 @@ export function CreateCampaignView({
   const isBusy =
     txState.phase === "building" ||
     txState.phase === "awaiting-signature" ||
-    txState.phase === "submitting";
+    txState.phase === "submitting" ||
+    txState.phase === "confirming";
 
   const protocolClosed = usingLiveRules && !activeRules.open;
   const canSubmitOnChain =
     protocolState.status === "ready" &&
     usingLiveRules &&
+    !settingsLoading &&
+    settingsError === null &&
     !protocolClosed &&
     evaluation !== null &&
     evaluation.errors.length === 0;
@@ -257,7 +223,7 @@ export function CreateCampaignView({
       return;
     }
 
-    if (protocolState.status !== "ready" || !usingLiveRules || protocolClosed) {
+    if (protocolState.status !== "ready" || !usingLiveRules || settingsLoading || settingsError || protocolClosed) {
       return;
     }
 
@@ -287,17 +253,14 @@ export function CreateCampaignView({
     });
 
     try {
-      const [provider, offchain] = await Promise.all([
-        createMeshProvider(providerPlan),
-        loadOffChainLibrary(),
-      ]);
+      const { provider, offchain, network } = await loadCampaignChain(providerPlan, session);
 
       const built = await offchain.buildCreateCampaignTx({
         provider,
-        network: providerPlan.network,
+        network,
         protocol: protocolState.protocol,
         payer: session.api,
-        settingsUtxo,
+        settingsUtxo: settings?.utxo,
         referenceScriptHint: protocolState.referenceScriptHint,
         terms: {
           title: latestEval.terms.title,
@@ -315,6 +278,7 @@ export function CreateCampaignView({
 
       await verifyWalletIdentityBeforeSign(session.api, {
         expectedNetwork: providerPlan.network,
+        expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
       });
 
@@ -329,12 +293,11 @@ export function CreateCampaignView({
         tx: built.built,
         submitter: provider,
       });
-      setCreatedCampaignId(built.summary.campaignId ?? null);
-      setTxState({
-        phase: "confirmed",
-        txHash: submittedHash,
-        feeLovelace: built.summary.fee,
-      });
+      setTxState({ phase: "confirming", txHash: submittedHash });
+      const receipt = await confirmCampaignTx(built, session);
+      if (receipt.phase !== "rejected") setCreatedCampaignId(built.summary.campaignId ?? null);
+      setTxState(receipt);
+      if (receipt.phase === "confirmed" && receipt.walletSynced) void wallet.refreshSession();
     } catch (err) {
       setTxState({ phase: "failed", error: mapChainError(err) });
     }
@@ -417,6 +380,11 @@ export function CreateCampaignView({
             {settingsError ? (
               <Notice tone="danger" title={settingsError.title}>
                 <p>{settingsError.message}</p>
+              </Notice>
+            ) : null}
+            {protocolState.status === "ready" && !settingsLoading && !settingsError && !usingLiveRules ? (
+              <Notice tone="warning" title="Campaign creation needs live Settings">
+                Configure a deployment with a Settings output on the active network.
               </Notice>
             ) : null}
             {protocolClosed ? (
@@ -865,7 +833,7 @@ export function CreateCampaignView({
                 {createdCampaignId ? (
                   <Notice
                     tone="success"
-                    title="Campaign minted on chain"
+                    title={txState.phase === "confirmed" ? "Campaign minted on chain" : "Campaign transaction submitted"}
                     action={
                       <a
                         className="btn btn--primary btn--sm"

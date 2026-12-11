@@ -9,6 +9,7 @@ export type WalletErrorKind =
   | "expired-transaction"
   | "stale-utxo"
   | "wallet-missing"
+  | "wallet-sync-pending"
   | "unknown";
 
 export interface MappedError {
@@ -74,6 +75,15 @@ export function mapChainError(error: unknown): MappedError {
   const codeNum = typeof shape.code === "number" ? shape.code : null;
   const text = collectErrorText(error);
   const lower = text.toLowerCase();
+
+  if (codeStr === "WALLET_SYNC_PENDING") {
+    return {
+      kind: "wallet-sync-pending",
+      title: "Wallet is still updating",
+      message: "Your wallet still reports inputs that your last transaction spent on chain.",
+      action: "Refresh the wallet balance and try again once it updates.",
+    };
+  }
 
   // CIP-30 user declined (TxSignError.UserDeclined = 2, APIError.Refused = -3, DataSignError.UserDeclined = 3)
   if (

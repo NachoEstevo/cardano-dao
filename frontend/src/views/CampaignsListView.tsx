@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { LiveCampaign } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../chain/config";
@@ -7,10 +7,11 @@ import {
   type ResolvedProtocolState,
   type SessionProtocolOverride,
 } from "../chain/protocol";
+import { useChainRead } from "../chain/useChainRead";
 import { CampaignCard, computeCampaignOverview, type CampaignStageSummary } from "../components/CampaignCard";
 import { ProtocolConfigPanel } from "../components/ProtocolConfigPanel";
 import { Button, Notice } from "../ui";
-import { mapChainError, type MappedError } from "../wallet/errors";
+import type { MappedError } from "../wallet/errors";
 
 export interface CampaignsListViewProps {
   readonly providerPlan: ProviderPlan;
@@ -38,6 +39,7 @@ const STAGE_FILTERS: readonly { readonly id: StageFilter; readonly label: string
   { id: "refund-due", label: "Refund due" },
   { id: "completed", label: "Completed" },
 ];
+const NO_CAMPAIGNS: readonly LiveCampaign[] = [];
 
 export function CampaignsListView({
   providerPlan,
@@ -51,50 +53,19 @@ export function CampaignsListView({
   featuredCampaignIds,
   nowMs,
 }: CampaignsListViewProps) {
-  const [campaigns, setCampaigns] = useState<readonly LiveCampaign[]>(initialCampaigns ?? []);
-  const [loading, setLoading] = useState(
-    initialCampaigns === undefined && initialError === undefined && protocolState.status === "ready",
-  );
-  const [error, setError] = useState<MappedError | null>(initialError ?? null);
+  const readCampaigns = useMemo(() => {
+    if (initialCampaigns !== undefined || initialError !== undefined || protocolState.status !== "ready") {
+      return null;
+    }
+    const protocol = protocolState.protocol;
+    return () => fetchLiveCampaigns(providerPlan, protocol);
+  }, [initialCampaigns, initialError, providerPlan, protocolState]);
+  const { result, loading, refresh: loadCampaigns } = useChainRead(readCampaigns);
+  const campaigns = initialCampaigns ??
+    (result?.status === "ready" ? result.data : NO_CAMPAIGNS);
+  const error = initialError ?? (result?.status === "error" ? result.error : null);
   const [filter, setFilter] = useState<StageFilter>("all");
   const clockMs = nowMs ?? Date.now();
-
-  const loadCampaigns = useCallback(async () => {
-    if (protocolState.status !== "ready") return;
-    setLoading(true);
-    setError(null);
-    try {
-      const list = await fetchLiveCampaigns(providerPlan, protocolState.protocol);
-      setCampaigns(list);
-    } catch (err) {
-      setCampaigns([]);
-      setError(mapChainError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [providerPlan, protocolState]);
-
-  useEffect(() => {
-    if (initialError !== undefined) {
-      setCampaigns([]);
-      setLoading(false);
-      setError(initialError);
-      return;
-    }
-    if (initialCampaigns !== undefined) {
-      setCampaigns(initialCampaigns);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    if (protocolState.status === "ready") {
-      void loadCampaigns();
-    } else {
-      setCampaigns([]);
-      setLoading(false);
-      setError(null);
-    }
-  }, [initialCampaigns, initialError, protocolState, loadCampaigns]);
 
   const featuredSet = useMemo(() => {
     return new Set((featuredCampaignIds ?? []).map((id) => id.trim().toLowerCase()).filter(Boolean));

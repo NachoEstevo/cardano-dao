@@ -3,9 +3,8 @@ import type { CampaignProtocol, LiveCampaign, ReferenceScriptLocation } from "ca
 
 import type { ProviderPlan } from "../../chain/config";
 import { adaUnitForNetwork, formatAda, formatUtcDateTime } from "../../chain/format";
-import { createMeshProvider } from "../../chain/provider";
-import { loadOffChainLibrary } from "../../lib/offchain";
-import { Button, Card, Field, Notice, TxStatus, type TxLifecycleState } from "../../ui";
+import { confirmCampaignTx, loadCampaignChain } from "../../chain/protocol";
+import { Button, Card, Field, Notice, TxStatus, type TxLifecycleState, type TxReceipt } from "../../ui";
 import { verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
 import type { UseWalletResult } from "../../wallet/useWallet";
@@ -18,7 +17,7 @@ export interface ContributePanelProps {
   readonly providerPlan: ProviderPlan;
   readonly wallet: UseWalletResult;
   readonly onOpenWalletDialog: () => void;
-  readonly onCampaignUpdated: () => void;
+  readonly onCampaignUpdated: (receipt: TxReceipt) => void;
 }
 
 export function ContributePanel({
@@ -43,7 +42,8 @@ export function ContributePanel({
   const isBusy =
     txState.phase === "building" ||
     txState.phase === "awaiting-signature" ||
-    txState.phase === "submitting";
+    txState.phase === "submitting" ||
+    txState.phase === "confirming";
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -76,14 +76,11 @@ export function ContributePanel({
     });
 
     try {
-      const [provider, offchain] = await Promise.all([
-        createMeshProvider(providerPlan),
-        loadOffChainLibrary(),
-      ]);
+      const { provider, offchain, network } = await loadCampaignChain(providerPlan, session);
 
       const built = await offchain.buildContributeTx({
         provider,
-        network: providerPlan.network,
+        network,
         protocol,
         payer: session.api,
         live,
@@ -94,6 +91,7 @@ export function ContributePanel({
 
       await verifyWalletIdentityBeforeSign(session.api, {
         expectedNetwork: providerPlan.network,
+        expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
       });
 
@@ -109,12 +107,10 @@ export function ContributePanel({
         submitter: provider,
       });
 
-      setTxState({
-        phase: "confirmed",
-        txHash: submittedHash,
-        feeLovelace: built.summary.fee,
-      });
-      onCampaignUpdated();
+      setTxState({ phase: "confirming", txHash: submittedHash });
+      const receipt = await confirmCampaignTx(built, session);
+      setTxState(receipt);
+      if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
     } catch (err) {
       setTxState({ phase: "failed", error: mapChainError(err) });
     }

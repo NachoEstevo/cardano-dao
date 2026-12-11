@@ -8,8 +8,17 @@ export type TxLifecycleState =
   | { readonly phase: "awaiting-signature"; readonly label: string }
   | { readonly phase: "signed"; readonly txHash: string; readonly feeLovelace: bigint; readonly note?: string }
   | { readonly phase: "submitting"; readonly txHash: string }
-  | { readonly phase: "confirmed"; readonly txHash: string; readonly feeLovelace?: bigint }
+  | { readonly phase: "confirming"; readonly txHash: string }
+  | TxReceipt
   | { readonly phase: "failed"; readonly error: MappedError };
+
+export type TxReceipt = {
+  readonly phase: "confirmed" | "submitted" | "rejected";
+  readonly txHash: string;
+  readonly feeLovelace?: bigint;
+  readonly walletSynced?: boolean;
+  readonly closingAction?: "pay" | "refund";
+};
 
 export interface TxStatusProps {
   readonly state: TxLifecycleState;
@@ -49,13 +58,37 @@ export function TxStatus({ state }: TxStatusProps) {
           Broadcasting <span className="mono">{shortenHash(state.txHash, 12, 10)}</span> to the network.
         </Notice>
       );
+    case "confirming":
+      return (
+        <Notice tone="info" title="Waiting for chain confirmation">
+          <p>Checking the transaction and waiting for your wallet to update.</p>
+          <p className="mono">{state.txHash}</p>
+        </Notice>
+      );
+    case "submitted":
+      return (
+        <Notice tone="warning" title="Transaction submitted">
+          <p>Check this transaction hash on chain before signing again.</p>
+          <p className="mono">{state.txHash}</p>
+        </Notice>
+      );
+    case "rejected":
+      return (
+        <Notice tone="danger" title="Transaction script failed on chain">
+          <p>The chain used the transaction collateral. Refresh the campaign before trying again.</p>
+          <p className="mono">{state.txHash}</p>
+        </Notice>
+      );
     case "confirmed":
       return (
         <Notice tone="success" title="Transaction confirmed">
           <p>
-            Confirmed on chain: <span className="mono">{shortenHash(state.txHash, 12, 10)}</span>
+            Transaction hash <span className="mono">{state.txHash}</span>
             {state.feeLovelace !== undefined ? ` (fee ${formatAda(state.feeLovelace)})` : ""}
           </p>
+          {state.walletSynced === false ? (
+            <p>Your transaction confirmed. Refresh your wallet balance before signing again.</p>
+          ) : null}
         </Notice>
       );
     case "failed":

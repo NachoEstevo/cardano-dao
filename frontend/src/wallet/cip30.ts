@@ -4,6 +4,7 @@ import type { CardanoNetwork, ProviderPlan } from "../chain/config";
 import {
   corroborateWalletUtxosOnProvider,
   createMeshProvider,
+  fetchDevnetMagic,
   type WalletCorroborationResult,
 } from "../chain/provider";
 import { loadMeshCore } from "../lib/offchain";
@@ -62,6 +63,51 @@ export interface ConnectedWalletSession {
   /** True when the wallet has 0 UTxOs / 0 lovelace and can still act as a pure cosigner. */
   readonly isPureCosigner: boolean;
   readonly api: Cip30ExtendedApi;
+}
+
+const confirmedSpends = new Map<string, Set<string>>();
+
+/** Wait for the CIP-30 view to drop inputs the chain has already spent. */
+export async function waitForWalletSpend(
+  wallet: Pick<ConnectedWalletSession, "api" | "rawChangeAddressHex">,
+  spent: readonly { txHash: string; outputIndex: number }[] = [],
+): Promise<boolean> {
+  const address = wallet.rawChangeAddressHex.toLowerCase();
+  const pending = confirmedSpends.get(address) ?? new Set<string>();
+  for (const input of spent) pending.add(`${input.txHash}#${input.outputIndex}`);
+  if (pending.size === 0) return true;
+  confirmedSpends.set(address, pending);
+
+  const { core } = await loadMeshCore();
+  const deadline = Date.now() + 15_000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), deadline - Date.now());
+  });
+  try {
+    while (Date.now() < deadline) {
+      const checked = [...pending];
+      const raw = await Promise.race([wallet.api.getUtxos(), timeout]);
+      if (raw === "timeout") return false;
+      const walletInputs = new Set((raw ?? []).map((hex) => {
+        const input = core.Serialization.TransactionUnspentOutput.fromCbor(core.HexBlob(hex)).input();
+        return `${input.transactionId()}#${input.index()}`;
+      }));
+      for (const ref of checked) {
+        if (!walletInputs.has(ref)) pending.delete(ref);
+      }
+      if (pending.size === 0) {
+        confirmedSpends.delete(address);
+        return true;
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
+    }
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+  return false;
 }
 
 export interface WalletChangeSnapshot {
@@ -266,11 +312,12 @@ export function evaluateNetworkMismatch(
   networkId: number,
   expectedNetwork: CardanoNetwork,
   networkMagic?: number | null,
+  expectedNetworkMagic: number = EXPECTED_NETWORK_MAGIC[expectedNetwork],
 ): { readonly isMainnetWarning: boolean; readonly isWrongNetwork: boolean } {
   const expectsMainnet = expectedNetwork === "mainnet";
   const isMainnet = networkId === 1;
   const hasMagic = typeof networkMagic === "number" && Number.isSafeInteger(networkMagic);
-  const wrongMagic = hasMagic && networkMagic !== EXPECTED_NETWORK_MAGIC[expectedNetwork];
+  const wrongMagic = hasMagic && networkMagic !== expectedNetworkMagic;
   return {
     isMainnetWarning: !expectsMainnet && isMainnet,
     isWrongNetwork: (expectsMainnet ? !isMainnet : networkId !== 0) || wrongMagic,
@@ -285,6 +332,7 @@ export async function verifyWalletIdentityBeforeSign(
   api: Cip30ExtendedApi,
   expected: {
     readonly expectedNetwork: CardanoNetwork;
+    readonly expectedNetworkMagic?: number;
     readonly expectedChangeAddressHex: string;
   },
 ): Promise<void> {
@@ -293,7 +341,9 @@ export async function verifyWalletIdentityBeforeSign(
     readOptionalNetworkMagic(api),
     api.getChangeAddress(),
   ]);
-  if (evaluateNetworkMismatch(networkId, expected.expectedNetwork, networkMagic).isWrongNetwork) {
+  if (evaluateNetworkMismatch(
+    networkId, expected.expectedNetwork, networkMagic, expected.expectedNetworkMagic,
+  ).isWrongNetwork) {
     throw new Error(
       `NETWORK_MISMATCH: wallet network changed before signature (networkId ${networkId}${networkMagic !== null ? `, magic ${networkMagic}` : ""}).`,
     );
@@ -346,10 +396,15 @@ export async function connectCip30Wallet(params: {
       safeReadHexList(collateralFn),
     ]);
 
+  const isDevnet = params.providerPlan?.kind === "devnet";
+  const expectedNetworkMagic = params.providerPlan?.kind === "devnet" && networkMagic !== null && networkId === 0
+    ? await fetchDevnetMagic(params.providerPlan, params.fetchImpl)
+    : undefined;
   let { isMainnetWarning, isWrongNetwork } = evaluateNetworkMismatch(
     networkId,
     expectedNetwork,
     networkMagic,
+    expectedNetworkMagic,
   );
 
   // Lazy-load Mesh only when a wallet actually connects.
@@ -480,7 +535,8 @@ export async function connectCip30Wallet(params: {
           : networkMagic === 1
             ? "Preprod (magic 1)"
             : `magic ${networkMagic}`;
-      networkWarningDetail = `Wallet reports ${magicLabel}, but this app expects Cardano ${expectedNetwork}.`;
+      const target = isDevnet ? `the local devnet (magic ${expectedNetworkMagic})` : `Cardano ${expectedNetwork}`;
+      networkWarningDetail = `Wallet reports ${magicLabel}, but this app expects ${target}.`;
     }
   } else if (
     !isWrongNetwork &&

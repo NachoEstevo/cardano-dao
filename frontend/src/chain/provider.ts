@@ -192,13 +192,44 @@ export async function createMeshProvider(plan: ProviderPlan): Promise<MeshChainP
   }
 
   switch (plan.transport) {
-    case "yaci":
-      return new YaciProvider(plan.endpoint);
+    case "yaci": {
+      class YaciChainProvider extends YaciProvider {
+        override async fetchTxInfo(hash: string) {
+          const info = await super.fetchTxInfo(hash);
+          if (info.validContract !== undefined) return info;
+          // Yaci 2.0.7 exposes script validity as "invalid".
+          const record: unknown = await this.get(`txs/${hash}`);
+          if (
+            record !== null && typeof record === "object" &&
+            "hash" in record && record.hash === hash &&
+            "invalid" in record && typeof record.invalid === "boolean"
+          ) {
+            return { ...info, validContract: !record.invalid };
+          }
+          return info;
+        }
+      }
+      return new YaciChainProvider(plan.endpoint);
+    }
     case "blockfrost":
       return new BlockfrostProvider(plan.endpoint);
     case "koios":
       return new KoiosProvider(plan.endpoint);
   }
+}
+
+export async function fetchDevnetMagic(plan: ProviderPlan, fetchImpl: typeof fetch = fetch): Promise<number> {
+  const url = plan.endpoint.replace(/\/$/, "") + "/genesis";
+  const response = await fetchWithTimeout(url, { headers: buildProviderHeaders(plan) }, fetchImpl);
+  if (!response.ok) {
+    throw new Error(`Chain provider returned HTTP ${response.status} while reading the devnet genesis.`);
+  }
+  const body: unknown = await response.json();
+  const magic = body !== null && typeof body === "object" && "network_magic" in body
+    ? asNonNegativeIntOrNull(body.network_magic)
+    : null;
+  if (magic === null) throw new Error("Chain provider returned no network magic for the devnet.");
+  return magic;
 }
 
 function extractBlockfrostLovelace(rec: Record<string, unknown>): bigint {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { LiveCampaign } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../chain/config";
@@ -17,6 +17,7 @@ import {
   type ResolvedProtocolState,
   type SessionProtocolOverride,
 } from "../chain/protocol";
+import { useChainRead } from "../chain/useChainRead";
 import { computeCampaignOverview } from "../components/CampaignCard";
 import {
   computeContributorPositions,
@@ -27,8 +28,7 @@ import { ContributePanel } from "../components/campaign/ContributePanel";
 import { PayMilestonePanel } from "../components/campaign/PayMilestonePanel";
 import { RefundPanel } from "../components/campaign/RefundPanel";
 import { ProtocolConfigPanel } from "../components/ProtocolConfigPanel";
-import { Badge, Button, Card, Notice, Progress, Table, type TableColumn } from "../ui";
-import { mapChainError, type MappedError } from "../wallet/errors";
+import { Badge, Button, Card, Notice, Progress, Table, TxStatus, type TableColumn, type TxReceipt } from "../ui";
 import type { UseWalletResult } from "../wallet/useWallet";
 
 export interface CampaignDetailViewProps {
@@ -60,46 +60,24 @@ export function CampaignDetailView({
   initialLive,
   nowMs,
 }: CampaignDetailViewProps) {
-  const [live, setLive] = useState<LiveCampaign | null>(initialLive ?? null);
-  const [loading, setLoading] = useState(
-    initialLive === undefined && protocolState.status === "ready",
-  );
-  const [error, setError] = useState<MappedError | null>(null);
+  const readCampaign = useMemo(() => {
+    if (initialLive !== undefined || protocolState.status !== "ready") return null;
+    const protocol = protocolState.protocol;
+    return () => fetchSingleCampaign(providerPlan, protocol, campaignId);
+  }, [campaignId, initialLive, providerPlan, protocolState]);
+  const { result, loading, refresh: loadCampaign } = useChainRead(readCampaign);
+  const live = initialLive ?? (result?.status === "ready" ? result.data : null);
+  const error = result?.status === "error" ? result.error : null;
+  const [receipt, setReceipt] = useState<TxReceipt | null>(null);
+  const closingAction = receipt?.phase === "confirmed" ? receipt.closingAction : undefined;
   const clockMs = nowMs ?? Date.now();
   const unit = adaUnitForNetwork(providerPlan.network);
 
-  const loadCampaign = useCallback(async () => {
-    if (protocolState.status !== "ready") return;
-    setLoading(true);
-    setError(null);
-    try {
-      const found = await fetchSingleCampaign(providerPlan, protocolState.protocol, campaignId);
-      setLive(found);
-    } catch (err) {
-      setLive(null);
-      setError(mapChainError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [providerPlan, protocolState, campaignId]);
-
-  useEffect(() => {
-    if (initialLive !== undefined) {
-      setLive(initialLive);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    if (protocolState.status === "ready") {
-      void loadCampaign();
-    } else {
-      setLive(null);
-      setLoading(false);
-      setError(null);
-    }
-  }, [initialLive, protocolState, loadCampaign]);
-  const walletPositions = positions.filter((position) => position.isConnectedWallet);
-  const walletRefund = walletPositions.reduce((sum, position) => sum + position.recoverableLovelace, 0n);
+  const handleCampaignUpdated = (next: TxReceipt) => {
+    setReceipt(next);
+    if (next.walletSynced) void wallet.refreshSession();
+    if (!next.closingAction) void loadCampaign();
+  };
 
   const overview = useMemo(
     () => (live ? computeCampaignOverview(live.campaign, clockMs) : null),
@@ -120,6 +98,8 @@ export function CampaignDetailView({
         : [],
     [live, clockMs, wallet.session?.addresses, wallet.session?.address],
   );
+  const walletPositions = positions.filter((position) => position.isConnectedWallet);
+  const walletRefund = walletPositions.reduce((sum, position) => sum + position.recoverableLovelace, 0n);
 
   const myKeyHashes = useMemo(() => {
     const hashes = new Set<string>();
@@ -177,7 +157,11 @@ export function CampaignDetailView({
               <h1 id="campaign-detail-title" className="page-header__title">
                 {live ? <bdi>{sanitizeOnChainText(live.campaign.terms.title)}</bdi> : "Campaign detail"}
               </h1>
-              {overview ? <Badge tone={overview.stage.tone}>{overview.stage.label}</Badge> : null}
+              {closingAction ? (
+                <Badge tone="success">{closingAction === "pay" ? "Completed" : "Refunded"}</Badge>
+              ) : overview ? (
+                <Badge tone={overview.stage.tone}>{overview.stage.label}</Badge>
+              ) : null}
             </div>
             <p className="page-header__subtitle mono" title={campaignId}>
               Campaign ID: {shortenHash(campaignId, 16, 12)}
@@ -185,7 +169,7 @@ export function CampaignDetailView({
           </div>
 
           <div className="row-actions">
-            {protocolState.status === "ready" ? (
+            {protocolState.status === "ready" && !closingAction ? (
               <Button
                 variant="secondary"
                 size="sm"
@@ -198,7 +182,23 @@ export function CampaignDetailView({
           </div>
         </header>
 
-        {protocolState.status !== "ready" ? (
+        {receipt ? <TxStatus state={receipt} /> : null}
+
+        {closingAction ? (
+          <Notice
+            tone="success"
+            title={closingAction === "pay" ? "Campaign completed" : "Campaign refunded"}
+            action={
+              <a className="btn btn--secondary btn--sm" href="#/campaigns">
+                Browse live campaigns
+              </a>
+            }
+          >
+            {closingAction === "pay"
+              ? "The final milestone was paid and the sponsor’s reserve was returned."
+              : "The remaining funds went to the contributors’ refund addresses. The sponsor’s reserve was returned."}
+          </Notice>
+        ) : protocolState.status !== "ready" ? (
           <ProtocolConfigPanel
             protocolState={protocolState}
             override={protocolOverride}
@@ -449,7 +449,7 @@ export function CampaignDetailView({
                   providerPlan={providerPlan}
                   wallet={wallet}
                   onOpenWalletDialog={onOpenWalletDialog}
-                  onCampaignUpdated={() => void loadCampaign()}
+                  onCampaignUpdated={handleCampaignUpdated}
                 />
               ) : null}
 
@@ -462,7 +462,7 @@ export function CampaignDetailView({
                   wallet={wallet}
                   nowMs={clockMs}
                   onOpenWalletDialog={onOpenWalletDialog}
-                  onCampaignUpdated={() => void loadCampaign()}
+                  onCampaignUpdated={handleCampaignUpdated}
                 />
               ) : null}
 
@@ -474,7 +474,7 @@ export function CampaignDetailView({
                 wallet={wallet}
                 nowMs={clockMs}
                 onOpenWalletDialog={onOpenWalletDialog}
-                onCampaignUpdated={() => void loadCampaign()}
+                onCampaignUpdated={handleCampaignUpdated}
               />
             </div>
           </div>

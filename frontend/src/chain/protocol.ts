@@ -1,6 +1,7 @@
 import type { UTxO } from "@meshsdk/core";
 import type {
   Blueprint,
+  BuiltCampaignTx,
   CampaignProtocol,
   DeploymentVerification,
   LiveCampaign,
@@ -11,6 +12,8 @@ import type {
 } from "cardao-build-off-chain";
 
 import { loadOffChainLibrary } from "../lib/offchain";
+import type { TxReceipt } from "../ui/TxStatus";
+import { waitForWalletSpend, type ConnectedWalletSession } from "../wallet/cip30";
 import type { CardanoNetwork, ProviderPlan } from "./config";
 import { createMeshProvider } from "./provider";
 
@@ -400,6 +403,36 @@ export async function fetchLiveCampaigns(
     loadOffChainLibrary(),
   ]);
   return offchain.listCampaigns(provider, protocol);
+}
+
+export async function loadCampaignChain(plan: ProviderPlan, wallet: ConnectedWalletSession) {
+  if (!await waitForWalletSpend(wallet)) {
+    throw Object.assign(new Error("Wallet view has not caught up with the last spend."), {
+      code: "WALLET_SYNC_PENDING",
+    });
+  }
+  const [provider, offchain] = await Promise.all([createMeshProvider(plan), loadOffChainLibrary()]);
+  const network = await offchain.resolveCampaignNetwork(
+    plan.kind === "devnet" ? "devnet" : plan.network,
+    provider,
+  );
+  return { provider, offchain, network };
+}
+
+export async function confirmCampaignTx(tx: BuiltCampaignTx, wallet: ConnectedWalletSession): Promise<TxReceipt> {
+  const receipt = { txHash: tx.txHash, feeLovelace: tx.summary.fee };
+  try {
+    await tx.built.awaitInclusion();
+  } catch (error) {
+    if (isRecord(error) && error.code === "SCRIPT_FAILED") {
+      return { ...receipt, phase: "rejected" };
+    }
+    return { ...receipt, phase: "submitted" };
+  }
+  const walletSynced = await waitForWalletSpend(wallet, tx.built.inputs);
+  const { action, closed } = tx.summary;
+  const closingAction = closed && (action === "pay" || action === "refund") ? action : undefined;
+  return { ...receipt, phase: "confirmed", walletSynced, closingAction };
 }
 
 export async function fetchSingleCampaign(

@@ -100,9 +100,10 @@ export function App() {
   });
 
   const handleApplyProtocolOverride = useCallback((next: SessionProtocolOverride | null) => {
+    setProtocolState({ status: "loading", network: providerPlan.network });
     setProtocolOverride(next);
     saveSessionProtocolOverride(next);
-  }, []);
+  }, [providerPlan.network]);
 
   const loadTip = useCallback(async () => {
     tipAbortRef.current?.abort();
@@ -411,6 +412,7 @@ export function App() {
           />
         ) : route.kind === "campaign" ? (
           <CampaignDetailView
+            key={route.id}
             campaignId={route.id}
             providerPlan={providerPlan}
             protocolState={protocolState}

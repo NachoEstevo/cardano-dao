@@ -9,8 +9,7 @@ import {
   shortenAddress,
   shortenHash,
 } from "../../chain/format";
-import { createMeshProvider } from "../../chain/provider";
-import { loadOffChainLibrary } from "../../lib/offchain";
+import { confirmCampaignTx, loadCampaignChain } from "../../chain/protocol";
 import {
   Badge,
   Button,
@@ -20,6 +19,7 @@ import {
   TxStatus,
   type TableColumn,
   type TxLifecycleState,
+  type TxReceipt,
 } from "../../ui";
 import { signPartialTx, verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
@@ -40,7 +40,7 @@ export interface RefundPanelProps {
   readonly wallet: UseWalletResult;
   readonly nowMs: number;
   readonly onOpenWalletDialog: () => void;
-  readonly onCampaignUpdated: () => void;
+  readonly onCampaignUpdated: (receipt: TxReceipt) => void;
 }
 
 export function RefundPanel({
@@ -85,7 +85,8 @@ export function RefundPanel({
   const isBusy =
     txState.phase === "building" ||
     txState.phase === "awaiting-signature" ||
-    txState.phase === "submitting";
+    txState.phase === "submitting" ||
+    txState.phase === "confirming";
 
   const approverCountValid = selectedApprovers.length === terms.quorum;
   const canSubmitEarlyDirectly =
@@ -167,14 +168,11 @@ export function RefundPanel({
     });
 
     try {
-      const [provider, offchain] = await Promise.all([
-        createMeshProvider(providerPlan),
-        loadOffChainLibrary(),
-      ]);
+      const { provider, offchain, network } = await loadCampaignChain(providerPlan, session);
 
       const built = await offchain.buildRefundTx({
         provider,
-        network: providerPlan.network,
+        network,
         protocol,
         payer: session.api,
         live,
@@ -184,6 +182,7 @@ export function RefundPanel({
 
       await verifyWalletIdentityBeforeSign(session.api, {
         expectedNetwork: providerPlan.network,
+        expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
       });
 
@@ -199,12 +198,10 @@ export function RefundPanel({
           tx: built.built,
           submitter: provider,
         });
-        setTxState({
-          phase: "confirmed",
-          txHash: submittedHash,
-          feeLovelace: built.summary.fee,
-        });
-        onCampaignUpdated();
+        setTxState({ phase: "confirming", txHash: submittedHash });
+        const receipt = await confirmCampaignTx(built, session);
+        setTxState(receipt);
+        if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
         return;
       }
 

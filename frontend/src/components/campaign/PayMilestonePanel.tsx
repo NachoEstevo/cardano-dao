@@ -10,9 +10,8 @@ import {
   shortenAddress,
   shortenHash,
 } from "../../chain/format";
-import { createMeshProvider } from "../../chain/provider";
-import { loadOffChainLibrary } from "../../lib/offchain";
-import { Badge, Button, Card, TxStatus, type TxLifecycleState } from "../../ui";
+import { confirmCampaignTx, loadCampaignChain } from "../../chain/protocol";
+import { Badge, Button, Card, TxStatus, type TxLifecycleState, type TxReceipt } from "../../ui";
 import { signPartialTx, verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
 import type { UseWalletResult } from "../../wallet/useWallet";
@@ -32,7 +31,7 @@ export interface PayMilestonePanelProps {
   readonly wallet: UseWalletResult;
   readonly nowMs: number;
   readonly onOpenWalletDialog: () => void;
-  readonly onCampaignUpdated: () => void;
+  readonly onCampaignUpdated: (receipt: TxReceipt) => void;
 }
 
 function initialSelectedApprovers(
@@ -91,7 +90,8 @@ export function PayMilestonePanel({
   const isBusy =
     txState.phase === "building" ||
     txState.phase === "awaiting-signature" ||
-    txState.phase === "submitting";
+    txState.phase === "submitting" ||
+    txState.phase === "confirming";
 
   const toggleApprover = (hash: string) => {
     const lower = hash.toLowerCase();
@@ -139,14 +139,11 @@ export function PayMilestonePanel({
     });
 
     try {
-      const [provider, offchain] = await Promise.all([
-        createMeshProvider(providerPlan),
-        loadOffChainLibrary(),
-      ]);
+      const { provider, offchain, network } = await loadCampaignChain(providerPlan, session);
 
       const built = await offchain.buildPayTx({
         provider,
-        network: providerPlan.network,
+        network,
         protocol,
         payer: session.api,
         live,
@@ -157,6 +154,7 @@ export function PayMilestonePanel({
 
       await verifyWalletIdentityBeforeSign(session.api, {
         expectedNetwork: providerPlan.network,
+        expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
       });
 
@@ -172,12 +170,10 @@ export function PayMilestonePanel({
           tx: built.built,
           submitter: provider,
         });
-        setTxState({
-          phase: "confirmed",
-          txHash: submittedHash,
-          feeLovelace: built.summary.fee,
-        });
-        onCampaignUpdated();
+        setTxState({ phase: "confirming", txHash: submittedHash });
+        const receipt = await confirmCampaignTx(built, session);
+        setTxState(receipt);
+        if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
         return;
       }
 
