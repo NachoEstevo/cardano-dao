@@ -199,21 +199,21 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
       await navigator.clipboard.writeText(value); setCopied(format + " copied");
     } catch { setCopied("Could not copy the transaction. Copy the JSON envelope below."); }
   };
-  return <section className="section page-section"><div className="container stack-lg">
+  return <section className="section page-section" aria-labelledby="cosign-title"><div className="container stack-lg">
     <header className="page-header"><div className="page-header__copy">
       <a className="page-header__back" href="#/campaigns">Back to live campaigns</a>
-      <h1 className="page-header__title">Inspect a campaign transaction</h1>
+      <h1 id="cosign-title" className="page-header__title">Inspect a campaign transaction</h1>
       <p className="page-header__subtitle">Review the delivery, recipients and amounts before adding your approval.</p>
     </div></header>
     {!protocol && <ProtocolConfigPanel protocolState={protocolState} override={protocolOverride} onApplyOverride={onApplyProtocolOverride}
       providerPlan={providerPlan} runtimeProviderKey={runtimeProviderKey} onApplyProviderKey={onApplyProviderKey} />}
     <Card title="Transaction from the fee payer"><div className="stack-md">
       <label className="field__label" htmlFor="cosign-input">JSON envelope, cosign link or transaction hex</label>
-      <textarea id="cosign-input" className="input mono" rows={4} value={input}
+      <textarea id="cosign-input" className="field__input field__textarea mono" rows={4} value={input}
         onChange={e => { reset(); setInput(e.target.value); }} />
       <div className="row-actions">
         <Button variant="primary" disabled={!protocol || !input.trim() || busy} onClick={() => void inspect(input)}>Inspect transaction</Button>
-        <label className="btn btn--secondary">Upload JSON<input type="file" className="sr-only" accept=".json,application/json"
+        <label className="btn btn--secondary btn--md file-upload-btn">Upload JSON<input type="file" className="sr-only" accept=".json,application/json"
           onChange={async e => { const f = e.target.files?.[0]; if (!f) return; reset(); if (f.size > 33500) { setError("The transaction file is too large."); return; }
             const ticket = generation.current; const text = await f.text(); if (ticket === generation.current) { setInput(text); void inspect(text); } }} /></label>
       </div>
@@ -230,7 +230,7 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
         <Button disabled={busy} onClick={() => void copy("JSON")}>Copy JSON envelope</Button>
         {reviewed.fragment && <Button disabled={busy} onClick={() => void copy("link")}>Copy cosign link</Button>}
       </div>
-      <details><summary>JSON envelope</summary><textarea aria-label="Verified JSON envelope" className="input mono" readOnly
+      <details><summary>JSON envelope</summary><textarea aria-label="Verified JSON envelope" className="field__input field__textarea mono" readOnly
         value={reviewed.envelope} /></details>
       {copied && <p role="status">{copied}</p>}
     </>}

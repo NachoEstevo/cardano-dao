@@ -138,6 +138,9 @@ export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletD
                 Disconnect wallet
               </Button>
             </div>
+            <span className="sr-only" role="status">
+              {copiedKeyHash ? "Payment key hash copied to clipboard." : ""}
+            </span>
           </div>
         ) : wallets.length === 0 ? (
           <div className="stack-md">

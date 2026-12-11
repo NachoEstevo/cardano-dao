@@ -207,6 +207,11 @@ export function CampaignsListView({
                     </button>
                   ))}
                 </div>
+                <p className="sr-only" role="status">
+                  Showing {filtered.length} of {campaigns.length}{" "}
+                  {campaigns.length === 1 ? "campaign" : "campaigns"}
+                  {filter === "all" ? "." : ` in ${STAGE_FILTERS.find((item) => item.id === filter)?.label ?? filter}.`}
+                </p>
 
                 {campaigns.length === 0 ? (
                   <Notice

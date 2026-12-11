@@ -146,6 +146,11 @@ describe("CreateCampaignView and validateTerms + reserve sizing", () => {
     expect(html).toContain("Fill practice campaign");
     expect(html).toContain("Recommended sponsor reserve");
     expect(html).toContain("294 tADA dev + 6 tADA fee");
+    expect(html).toContain('aria-describedby="create-title-hint create-title-counter"');
+    expect(html).toContain('aria-describedby="create-brief-hint create-brief-counter"');
+    expect(html).toContain("<fieldset class=\"fieldset-box\">");
+    expect(html).toContain('aria-label="Remove milestone 1"');
+    expect(html).toContain('aria-label="Remove milestone 2"');
   });
 
   it("populates a valid 1-wallet 10 tADA practice campaign preset respecting Rule 1", async () => {

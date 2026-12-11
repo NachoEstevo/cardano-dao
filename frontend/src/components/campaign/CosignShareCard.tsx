@@ -134,6 +134,13 @@ export function CosignShareCard({ bundle, network }: CosignShareCardProps) {
           </a>
         ) : null}
       </div>
+      <span className="sr-only" role="status">
+        {copiedMode === "json"
+          ? "JSON envelope copied to clipboard."
+          : copiedMode === "link"
+            ? "Cosign link copied to clipboard."
+            : ""}
+      </span>
     </div>
   );
 }

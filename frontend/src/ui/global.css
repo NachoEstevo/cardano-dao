@@ -1128,9 +1128,18 @@ section[tabindex="-1"]:focus:not(:focus-visible) {
 }
 
 .page-header__back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 24px;
   font-size: 0.875rem;
   font-weight: 500;
   text-decoration: none;
+}
+
+.file-upload-btn:has(input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .page-header__title {
@@ -1249,6 +1258,8 @@ section[tabindex="-1"]:focus:not(:focus-visible) {
 }
 
 .campaign-card__link {
+  display: inline-block;
+  padding-block: 2px;
   color: var(--text);
   text-decoration: none;
 }
@@ -1340,14 +1351,23 @@ section[tabindex="-1"]:focus:not(:focus-visible) {
   border-top: var(--border-width) solid var(--border);
 }
 
+.fieldset-plain {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
 .fieldset-box {
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-sm);
+  margin: 0;
   padding: var(--space-4);
   background: var(--surface-subtle);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  min-inline-size: 0;
 }
 
 /* Approver selection & status rows */

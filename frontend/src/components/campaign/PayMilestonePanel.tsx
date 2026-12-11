@@ -240,6 +240,7 @@ export function PayMilestonePanel({
               Delivery evidence (UTF-8, recorded on chain)
             </label>
             <span
+              id="pay-evidence-counter"
               className={
                 evidenceCheck.bytes > MAX_EVIDENCE_BYTES
                   ? "field__counter field__counter--over"
@@ -256,23 +257,32 @@ export function PayMilestonePanel({
             value={evidence}
             onChange={(e) => setEvidence(e.target.value)}
             onBlur={() => setEvidenceTouched(true)}
+            aria-describedby={
+              evidenceTouched && evidenceCheck.error
+                ? "pay-evidence-error pay-evidence-counter"
+                : "pay-evidence-hint pay-evidence-counter"
+            }
             aria-invalid={evidenceTouched && Boolean(evidenceCheck.error) ? true : undefined}
             placeholder="https://github.com/org/repo/releases/tag/v1.0"
           />
           {evidenceTouched && evidenceCheck.error ? (
-            <p className="field__error" role="alert">
+            <p id="pay-evidence-error" className="field__error" role="alert">
               {evidenceCheck.error}
             </p>
           ) : (
-            <p className="field__hint">
+            <p id="pay-evidence-hint" className="field__hint">
               1 to 128 UTF-8 bytes, distinct from earlier milestone evidence.
             </p>
           )}
         </div>
 
-        <div className="stack-sm">
+        <fieldset className="fieldset-plain stack-sm">
+          <legend className="sr-only">
+            Choose exact {terms.quorum} {terms.quorum === 1 ? "approver" : "approvers"} to sign this
+            transaction
+          </legend>
           <div className="field__meta-row">
-            <span className="field__label">
+            <span className="field__label" aria-hidden="true">
               Choose exact {terms.quorum}{" "}
               {terms.quorum === 1 ? "approver" : "approvers"} to sign this transaction
             </span>
@@ -314,7 +324,7 @@ export function PayMilestonePanel({
               Select exactly {terms.quorum} approvers (currently {selectedApprovers.length}).
             </p>
           ) : null}
-        </div>
+        </fieldset>
 
         <div className="preview-box" aria-label="Milestone payout split preview">
           <p className="card__title">Before you sign (exact on-chain outputs)</p>

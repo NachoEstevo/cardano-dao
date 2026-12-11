@@ -179,6 +179,9 @@ describe("CampaignsListView", () => {
     expect(html).toContain(`#/campaign/${"11".repeat(32)}`);
     expect(html).toContain("UTC");
     expect(html).toContain("Community");
+    expect(html).toContain("<h2 class=\"card__title\">");
+    expect(html).toContain('aria-label="Open campaign: Solar Telemetry Node"');
+    expect(html).toContain('role="status">Showing 3 of 3 campaigns.</p>');
   });
 
   it("never collapses a provider outage into 0 campaigns and shows a retry banner", () => {

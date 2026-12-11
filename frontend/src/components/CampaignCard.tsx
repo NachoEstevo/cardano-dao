@@ -127,11 +127,11 @@ export function CampaignCard({ live, network, nowMs, featured = false }: Campaig
     <article className="card campaign-card">
       <header className="card__header">
         <div className="card__heading">
-          <h3 className="card__title">
+          <h2 className="card__title">
             <a href={`#/campaign/${live.id}`} className="campaign-card__link">
               <bdi>{safeTitle}</bdi>
             </a>
-          </h3>
+          </h2>
           <p className="card__subtitle mono" title={live.id}>
             ID {shortenHash(live.id, 10, 8)}
           </p>
@@ -194,7 +194,11 @@ export function CampaignCard({ live, network, nowMs, featured = false }: Campaig
       </dl>
 
       <footer className="card__footer">
-        <a className="btn btn--secondary btn--sm" href={`#/campaign/${live.id}`}>
+        <a
+          className="btn btn--secondary btn--sm"
+          href={`#/campaign/${live.id}`}
+          aria-label={`Open campaign: ${safeTitle}`}
+        >
           Open campaign
         </a>
         <span className="text-muted tabular">

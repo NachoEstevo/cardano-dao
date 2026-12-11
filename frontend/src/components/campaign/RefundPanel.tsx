@@ -261,7 +261,12 @@ export function RefundPanel({
         title="Early refund (approvers)"
         subtitle={`Available before the deadline if ${terms.quorum} of ${terms.approvers.length} approvers agree`}
         action={
-          <Button variant="secondary" size="sm" onClick={() => setEarlyOpen(true)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-expanded={false}
+            onClick={() => setEarlyOpen(true)}
+          >
             Prepare early refund
           </Button>
         }
@@ -288,7 +293,12 @@ export function RefundPanel({
       }
       action={
         !isDue ? (
-          <Button variant="ghost" size="sm" onClick={() => setEarlyOpen(false)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={true}
+            onClick={() => setEarlyOpen(false)}
+          >
             Collapse
           </Button>
         ) : undefined
@@ -303,9 +313,12 @@ export function RefundPanel({
             transaction.
           </Notice>
         ) : (
-          <div className="stack-sm">
+          <fieldset className="fieldset-plain stack-sm">
+            <legend className="sr-only">
+              Select exact {terms.quorum} approvers for early refund
+            </legend>
             <div className="field__meta-row">
-              <span className="field__label">
+              <span className="field__label" aria-hidden="true">
                 Select exact {terms.quorum} approvers for early refund
               </span>
               <span className="field__counter">
@@ -342,7 +355,7 @@ export function RefundPanel({
                 Select exactly {terms.quorum} approvers (currently {selectedApprovers.length}).
               </p>
             ) : null}
-          </div>
+          </fieldset>
         )}
 
         <div className="stack-sm">

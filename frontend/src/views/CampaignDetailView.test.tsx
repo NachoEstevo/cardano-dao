@@ -199,6 +199,9 @@ describe("CampaignDetailView and action previews", () => {
     );
     expect(fundingHtml).toContain("Contribute units");
     expect(fundingHtml).toContain("Early refund (approvers)");
+    expect(fundingHtml).toContain('aria-expanded="false"');
+    expect(fundingHtml).toContain("<h2 class=\"card__title\">What happens to my contribution?</h2>");
+    expect(fundingHtml).toContain('aria-describedby="');
     expect(fundingHtml).toContain("250 tADA");
 
     const active = buildFixture({
@@ -223,6 +226,8 @@ describe("CampaignDetailView and action previews", () => {
     );
     expect(activeHtml).toContain("Pay Milestone 1");
     expect(activeHtml).toContain("Choose exact 2 approvers");
+    expect(activeHtml).toContain("<fieldset");
+    expect(activeHtml).toContain('aria-describedby="pay-evidence-hint pay-evidence-counter"');
     expect(activeHtml).toContain("294 tADA");
     expect(activeHtml).toContain("6 tADA");
 

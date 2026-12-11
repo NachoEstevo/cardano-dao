@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseCosignInput, readCosignWallet } from "../components/cosign/cosignHelpers";
 import { loadMeshCore, loadOffChainLibrary } from "../lib/offchain";
 import type { ConnectedWalletSession } from "../wallet/cip30";
-import { CosignDetails } from "./CosignView";
+import { CosignDetails, CosignView } from "./CosignView";
 
 const NOW_MS = 1_750_000_000_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -224,5 +224,46 @@ describe("Approver wallet review", () => {
 
   it("refuses to approve when the wallet cannot report its collateral", async () => {
     await expect(readCosignWallet({ api: {} } as ConnectedWalletSession)).rejects.toThrow(/collateral/);
+  });
+
+  it("exposes accessible region landmark, styled inputs, and keyboard-focusable file upload button", () => {
+    const html = renderToStaticMarkup(
+      <CosignView
+        initialFragment={null}
+        providerPlan={{
+          kind: "koios-proxy",
+          network: "preprod",
+          transport: "koios",
+          endpoint: "http://localhost:5173/chain",
+          label: "Koios public fallback",
+          detail: "Public preprod Koios API",
+        }}
+        protocolState={{
+          status: "undeployed",
+          network: "preprod",
+          hasBlueprint: true,
+          message: "No deployment configured.",
+        }}
+        protocolOverride={null}
+        onApplyProtocolOverride={() => {}}
+        wallet={{
+          wallets: [],
+          session: null,
+          status: "idle",
+          error: null,
+          refreshWallets: () => {},
+          connect: async () => false,
+          disconnect: () => {},
+          refreshSession: async () => {},
+          clearError: () => {},
+        }}
+        onOpenWalletDialog={() => {}}
+      />,
+    );
+    expect(html).toContain('aria-labelledby="cosign-title"');
+    expect(html).toContain('id="cosign-title"');
+    expect(html).toContain("field__input field__textarea mono");
+    expect(html).toContain("file-upload-btn");
+    expect(html).toContain("<h2 class=\"card__title\">Transaction from the fee payer</h2>");
   });
 });

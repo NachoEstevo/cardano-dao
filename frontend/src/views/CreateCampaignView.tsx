@@ -420,6 +420,7 @@ export function CreateCampaignView({
                       Campaign title (required)
                     </label>
                     <span
+                      id="create-title-counter"
                       className={
                         syncMetrics.titleBytes > MAX_TITLE_BYTES
                           ? "field__counter field__counter--over"
@@ -435,6 +436,7 @@ export function CreateCampaignView({
                     type="text"
                     value={draft.title}
                     onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
+                    aria-describedby="create-title-hint create-title-counter"
                     aria-invalid={
                       (showErrors && syncMetrics.titleBytes === 0) ||
                       syncMetrics.titleBytes > MAX_TITLE_BYTES
@@ -443,7 +445,9 @@ export function CreateCampaignView({
                     }
                     placeholder="Open-source Cardano block explorer widget"
                   />
-                  <p className="field__hint">1 to 64 UTF-8 bytes.</p>
+                  <p id="create-title-hint" className="field__hint">
+                    1 to 64 UTF-8 bytes.
+                  </p>
                 </div>
 
                 <div className="field">
@@ -452,6 +456,7 @@ export function CreateCampaignView({
                       Deliverable brief and acceptance criteria (required)
                     </label>
                     <span
+                      id="create-brief-counter"
                       className={
                         syncMetrics.briefBytes > MAX_BRIEF_BYTES
                           ? "field__counter field__counter--over"
@@ -467,6 +472,7 @@ export function CreateCampaignView({
                     rows={4}
                     value={draft.brief}
                     onChange={(e) => setDraft((prev) => ({ ...prev, brief: e.target.value }))}
+                    aria-describedby="create-brief-hint create-brief-counter"
                     aria-invalid={
                       (showErrors && syncMetrics.briefBytes === 0) ||
                       syncMetrics.briefBytes > MAX_BRIEF_BYTES
@@ -475,7 +481,9 @@ export function CreateCampaignView({
                     }
                     placeholder="Describe what will be delivered for each milestone and how approvers will verify delivery."
                   />
-                  <p className="field__hint">1 to 1,000 UTF-8 bytes stored on chain.</p>
+                  <p id="create-brief-hint" className="field__hint">
+                    1 to 1,000 UTF-8 bytes stored on chain.
+                  </p>
                 </div>
               </div>
             </Card>
@@ -666,14 +674,16 @@ export function CreateCampaignView({
                   </p>
 
                   {draft.milestones.map((m, idx) => (
-                    <div key={m.id} className="fieldset-box">
+                    <fieldset key={m.id} className="fieldset-box">
+                      <legend className="sr-only">Milestone {idx + 1}</legend>
                       <div className="milestone-row__top">
-                        <strong>Milestone {idx + 1}</strong>
+                        <strong aria-hidden="true">Milestone {idx + 1}</strong>
                         {draft.milestones.length > MIN_MILESTONES ? (
                           <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => removeMilestone(idx)}
+                            aria-label={`Remove milestone ${idx + 1}`}
                           >
                             Remove
                           </Button>
@@ -695,7 +705,7 @@ export function CreateCampaignView({
                           onChange={(e) => updateMilestone(idx, "deadlineUtc", e.target.value)}
                         />
                       </div>
-                    </div>
+                    </fieldset>
                   ))}
                 </div>
               </div>

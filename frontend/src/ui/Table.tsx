@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 export interface TableColumn<T> {
   readonly key: string;
@@ -24,10 +24,16 @@ export function Table<T>({
   caption,
   ariaLabel,
 }: TableProps<T>) {
+  const captionId = useId();
+
   return (
     <div className="table-wrap">
       <div className="table-scroll">
-        <table className="data-table" aria-label={ariaLabel}>
+        <table
+          className="data-table"
+          aria-label={ariaLabel}
+          aria-describedby={caption ? captionId : undefined}
+        >
           <thead>
             <tr>
               {columns.map((col) => (
@@ -53,7 +59,11 @@ export function Table<T>({
           </tbody>
         </table>
       </div>
-      {caption ? <p className="table-caption">{caption}</p> : null}
+      {caption ? (
+        <p id={captionId} className="table-caption">
+          {caption}
+        </p>
+      ) : null}
     </div>
   );
 }
