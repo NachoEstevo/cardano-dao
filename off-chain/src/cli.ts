@@ -1,11 +1,11 @@
-import { getBundledValidators, hasBundledBlueprint } from "./contract.js";
+import { bundledBlueprint } from "./blueprint.js";
 import {
-  createGiftCardContractFromEnv,
+  createSettingsFromEnv,
   createWalletFromEnv,
   DEPLOYMENT_FILE,
-  type GiftCardEnv,
   loadDeployment,
   loadEnv,
+  type OffChainEnv,
   resolveNetwork,
   saveDeployment,
   topupOnDevnet,
@@ -14,31 +14,25 @@ import {
 } from "./node.js";
 import { launchSettings } from "./settings.js";
 
-// Runnable entry point for `just dev` / `npm start` and the Settings and gift
-// card commands. It submits real transactions when the blueprint is bundled and
-// the required environment variables are present, and degrades to guidance
-// otherwise. The blueprint is bundled from ../blueprint/plutus.json before this
-// runs (the npm "pre" hooks call scripts/bundle-blueprint.mjs).
+// Runnable entry point for `just dev` / `npm start` and the Settings commands.
+// Degrades gracefully when the blueprint or environment variables are absent.
 //
-//   npm start                                 # status: blueprint + env + settings
-//   npx tsx src/cli.ts settings-init [delayMs] # launch the Settings instance
-//   npx tsx src/cli.ts pause | unpause         # propose + apply the pause flag
-//   npx tsx src/cli.ts create <name> <lovelace>
-//   npx tsx src/cli.ts redeem <createTxHash>
+//   npm start                                  # status: blueprint + env + settings
+//   npm start -- settings-init [delayMs]       # launch the Settings instance
+//   npm start -- pause | unpause               # propose + apply the pause flag
 
 async function printStatus(): Promise<void> {
-  if (!hasBundledBlueprint()) {
+  if (bundledBlueprint === null) {
     console.log("No blueprint bundled.");
     console.log(
       "Build the on-chain component first:  just -f ../on-chain/Justfile build",
     );
-    return;
+  } else {
+    console.log("Bundled on-chain blueprint:");
+    for (const v of bundledBlueprint.validators) {
+      console.log(`  ${v.title}: ${v.compiledCode.length} hex chars`);
+    }
   }
-
-  const { giftCard, redeem } = getBundledValidators();
-  console.log("Bundled on-chain blueprint:");
-  console.log(`  gift_card (mint):  ${giftCard.length} hex chars`);
-  console.log(`  redeem    (spend): ${redeem.length} hex chars`);
   console.log("");
 
   const env = loadEnv();
@@ -51,10 +45,10 @@ async function printStatus(): Promise<void> {
   const deployment = loadDeployment();
   if (deployment === null) {
     console.log("Environment ready. No Settings instance yet; launch one with:");
-    console.log("  npx tsx src/cli.ts settings-init");
+    console.log("  npm start -- settings-init");
     return;
   }
-  const { settings } = await createGiftCardContractFromEnv({ env: env.env, deployment });
+  const { settings } = await createSettingsFromEnv({ env: env.env, deployment });
   try {
     const state = await settings.read();
     console.log(`Settings: pause_protocol = ${state.paused}`);
@@ -67,13 +61,7 @@ async function printStatus(): Promise<void> {
   }
 }
 
-function requireEnv(): GiftCardEnv {
-  if (!hasBundledBlueprint()) {
-    throw new Error(
-      "No blueprint bundled. Build on-chain first: " +
-        "just -f ../on-chain/Justfile build",
-    );
-  }
+function requireEnv(): OffChainEnv {
   const env = loadEnv();
   if (!env.ok) {
     throw new Error(
@@ -90,21 +78,19 @@ async function connect() {
   if (deployment === null) {
     throw new Error(
       `No Settings instance (${DEPLOYMENT_FILE} missing). Launch one first: ` +
-        "npx tsx src/cli.ts settings-init",
+        "npm start -- settings-init",
     );
   }
-  return createGiftCardContractFromEnv({ env, deployment });
+  return createSettingsFromEnv({ env, deployment });
 }
 
 async function settingsInit(applyDelay: number): Promise<void> {
   const env = requireEnv();
   const { wallet, provider } = await createWalletFromEnv(env);
 
-  // On a local devnet, top the wallet up from the faucet so a fresh wallet has
-  // funds + collateral. Amount is in ADA. No-op (and not needed) on Blockfrost.
   const address = await wallet.getChangeAddress();
   if (await topupOnDevnet(provider, address, "10000")) {
-    console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
+    console.log(`Funded ${address.slice(0, 20)}... from the devnet faucet.`);
   }
 
   const { built, deployment } = await launchSettings({
@@ -121,14 +107,13 @@ async function settingsInit(applyDelay: number): Promise<void> {
 
   console.log("Settings launched with pause_protocol = false.");
   console.log(`  tx: ${txHash}`);
-  console.log(`  saved to ${DEPLOYMENT_FILE}; gift cards are bound to it.`);
+  console.log(`  saved to ${DEPLOYMENT_FILE}.`);
 }
 
 async function setPaused(paused: boolean): Promise<void> {
   const { settings, provider, wallet } = await connect();
   const address = await wallet.getChangeAddress();
 
-  // The settings validator rejects a proposal that doesn't change the value.
   const state = await settings.read();
   if (state.paused === paused && state.pending === null) {
     console.log(`Already pause_protocol = ${paused}; nothing to do.`);
@@ -150,7 +135,7 @@ async function setPaused(paused: boolean): Promise<void> {
     applyAfter = proposal.applyAfter;
   }
 
-  console.log(`Waiting until ${new Date(applyAfter).toISOString()} to apply it…`);
+  console.log(`Waiting until ${new Date(applyAfter).toISOString()} to apply it...`);
   await waitUntil(provider, applyAfter);
 
   const apply = await settings.apply();
@@ -160,45 +145,6 @@ async function setPaused(paused: boolean): Promise<void> {
   await waitForTx(provider, applyTx, address);
   console.log(`Applied: pause_protocol = ${paused}.`);
   console.log(`  tx: ${applyTx}`);
-}
-
-async function create(tokenName: string, lovelace: string): Promise<void> {
-  const { contract, wallet, provider } = await connect();
-
-  const address = await wallet.getChangeAddress();
-  const topped = await topupOnDevnet(provider, address, "10000"); // 10,000 ADA
-  if (topped) console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
-
-  const built = await contract.createGiftCard(tokenName, { lovelace: BigInt(lovelace) });
-  await built.sign(); // the wallet signs
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, address);
-
-  console.log(`Gift card "${tokenName}" created.`);
-  console.log(`  tx: ${txHash}`);
-  console.log("Redeem it with:");
-  console.log(`  npx tsx src/cli.ts redeem ${txHash}`);
-}
-
-async function redeem(createTxHash: string): Promise<void> {
-  const { contract, provider, wallet } = await connect();
-
-  const giftCardUtxo = await contract.getGiftCardUtxo(createTxHash);
-  if (giftCardUtxo === undefined) {
-    throw new Error(
-      `No gift-card UTxO (output with an inline datum) found in tx ${createTxHash}.`,
-    );
-  }
-
-  const built = await contract.redeemGiftCard(giftCardUtxo);
-  await built.sign();
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, await wallet.getChangeAddress());
-
-  console.log("Gift card redeemed; assets released to your wallet.");
-  console.log(`  tx: ${txHash}`);
 }
 
 async function main(): Promise<void> {
@@ -223,22 +169,10 @@ async function main(): Promise<void> {
     case "unpause":
       await setPaused(false);
       break;
-    case "create":
-      if (args.length < 2) {
-        throw new Error("usage: create <tokenName> <lovelace>");
-      }
-      await create(args[0]!, args[1]!);
-      break;
-    case "redeem":
-      if (args.length < 1) {
-        throw new Error("usage: redeem <createTxHash>");
-      }
-      await redeem(args[0]!);
-      break;
     default:
       throw new Error(
         `Unknown command "${command}". ` +
-          "Use: status | settings-init | pause | unpause | create | redeem",
+          "Use: status | settings-init | pause | unpause",
       );
   }
 }
