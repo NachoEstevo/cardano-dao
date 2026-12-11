@@ -10,7 +10,6 @@ import {
   type SessionProtocolOverride,
 } from "./chain/protocol";
 import { fetchChainTip, type ChainTipSnapshot } from "./chain/provider";
-import { NetworkWorkbench } from "./components/NetworkWorkbench";
 import { WalletDialog } from "./components/WalletDialog";
 import { WorkedExampleSection } from "./components/WorkedExampleSection";
 import { useHashRoute } from "./router";
@@ -19,7 +18,6 @@ import { CampaignDetailView } from "./views/CampaignDetailView";
 import { CampaignsListView } from "./views/CampaignsListView";
 import { CosignView } from "./views/CosignView";
 import { CreateCampaignView } from "./views/CreateCampaignView";
-import { mapChainError, type MappedError } from "./wallet/errors";
 import { useWallet } from "./wallet/useWallet";
 
 type ThemeChoice = "system" | "light" | "dark";
@@ -94,7 +92,6 @@ export function App() {
 
   const [tip, setTip] = useState<ChainTipSnapshot | null>(null);
   const [tipLoading, setTipLoading] = useState(true);
-  const [tipError, setTipError] = useState<MappedError | null>(null);
   const tipAbortRef = useRef<AbortController | null>(null);
 
   const [protocolState, setProtocolState] = useState<ResolvedProtocolState>({
@@ -113,15 +110,13 @@ export function App() {
     tipAbortRef.current = controller;
 
     setTipLoading(true);
-    setTipError(null);
     try {
       const latest = await fetchChainTip(providerPlan, fetch, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setTip(latest);
-    } catch (err) {
+    } catch {
       if (controller.signal.aborted) return;
       setTip(null);
-      setTipError(mapChainError(err));
     } finally {
       if (!controller.signal.aborted) {
         setTipLoading(false);
@@ -403,18 +398,6 @@ export function App() {
             </section>
 
             <WorkedExampleSection />
-
-            <NetworkWorkbench
-              providerPlan={providerPlan}
-              tip={tip}
-              tipLoading={tipLoading}
-              tipError={tipError}
-              onRefreshTip={() => void loadTip()}
-              runtimeDemeterKey={runtimeDemeterKey}
-              onApplyDemeterKey={setRuntimeDemeterKey}
-              wallet={wallet}
-              onOpenWalletDialog={() => setWalletDialogOpen(true)}
-            />
           </>
         ) : route.kind === "campaigns" ? (
           <CampaignsListView

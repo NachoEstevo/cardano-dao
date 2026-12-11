@@ -1,4 +1,4 @@
-import type { IFetcher, ISubmitter, Protocol } from "@meshsdk/core";
+import type { IFetcher, ISubmitter } from "@meshsdk/core";
 
 import { loadMeshCore } from "../lib/offchain";
 import type { ProviderPlan } from "./config";
@@ -25,16 +25,6 @@ export interface ChainTipSnapshot {
 export interface FetchChainTipOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
-}
-
-export interface ProtocolReadiness {
-  readonly epoch: number;
-  readonly maxTxSize: number;
-  readonly coinsPerUtxoSize: number;
-  readonly minFeeA: number;
-  readonly minFeeB: number;
-  readonly maxTxExMem: string;
-  readonly maxTxExSteps: string;
 }
 
 export type MeshChainProvider = IFetcher & ISubmitter;
@@ -209,32 +199,6 @@ export async function createMeshProvider(plan: ProviderPlan): Promise<MeshChainP
     case "koios":
       return new KoiosProvider(plan.endpoint);
   }
-}
-
-export function summarizeProtocolParameters(params: Protocol): ProtocolReadiness {
-  return {
-    epoch: params.epoch,
-    maxTxSize: params.maxTxSize,
-    coinsPerUtxoSize: params.coinsPerUtxoSize,
-    minFeeA: params.minFeeA,
-    minFeeB: params.minFeeB,
-    maxTxExMem: params.maxTxExMem,
-    maxTxExSteps: params.maxTxExSteps,
-  };
-}
-
-/**
- * Verify full MeshJS provider read capability (tip + protocol parameters).
- */
-export async function verifyMeshProtocolRead(
-  plan: ProviderPlan,
-): Promise<{ readonly tip: ChainTipSnapshot; readonly protocol: ProtocolReadiness }> {
-  const [tip, provider] = await Promise.all([fetchChainTip(plan), createMeshProvider(plan)]);
-  const params = await provider.fetchProtocolParameters(tip.epoch ?? Number.NaN);
-  return {
-    tip,
-    protocol: summarizeProtocolParameters(params),
-  };
 }
 
 function extractBlockfrostLovelace(rec: Record<string, unknown>): bigint {

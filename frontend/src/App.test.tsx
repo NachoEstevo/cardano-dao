@@ -26,7 +26,7 @@ describe("Cardao Build landing page and UI primitives", () => {
 
     // Honest status, Preprod disclaimers, and datum-accurate 0%-5% fee copy
     expect(html).toContain("Preprod");
-    expect(html).toContain("No live campaigns deployed yet");
+    expect(html).not.toContain("Preprod connection and wallet readiness");
     expect(html).toContain("0% to 5%");
 
     // Terminology invariant: always approvers
