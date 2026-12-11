@@ -261,10 +261,21 @@ describe("CampaignDetailView and action previews", () => {
       }),
     );
     expect(html).toContain("Refund due");
-    expect(html).toContain("Refund 1,000 tADA");
+    expect(html).toContain("Review refund and fee");
+    expect(html).toContain("Network fee you pay");
+    expect(html).not.toContain("Your refund is");
     expect(html).toContain("Back to 2 contributors");
     expect(html).toContain("Reserve back to the sponsor");
     expect(html).toContain("250 tADA");
     expect(html).toContain("750 tADA");
   });
+  it("shows each backer only their own recoverable amount after a partial delivery", () => {
+    const live = buildFixture({ anaUnits: 25, brunoUnits: 75, evidence: ["first delivery"],
+      fundingDeadline: NOW_MS - 3_000, m1Deadline: NOW_MS - 2_000, m2Deadline: NOW_MS - 1_000 });
+    for (const [address, amount] of [[ANA_ADDR, "175"], [BRUNO_ADDR, "525"]]) {
+      const wallet = { ...APPROVER_WALLET, session: { ...APPROVER_WALLET.session!, address: address!, addresses: [address!] } };
+      expect(render(live, wallet)).toContain(`Your refund is ${amount} tADA.`);
+    }
+  });
+
 });

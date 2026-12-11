@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import type { CampaignProtocol, LiveCampaign, ReferenceScriptLocation } from "cardao-build-off-chain";
+import type { BuiltCampaignTx, CampaignProtocol, LiveCampaign, ReferenceScriptLocation } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../../chain/config";
 import { adaUnitForNetwork, formatAda } from "../../chain/format";
@@ -56,6 +56,9 @@ export function RefundPanel({
     initialApprovers(terms.approvers, terms.quorum, myKeyHash),
   );
 
+  const [quote, setQuote] = useState<BuiltCampaignTx | null>(null);
+  const quoted = isDue && quote && (quote.summary.validUntil == null || quote.summary.validUntil > nowMs) ? quote : null;
+
   const [shareBundle, setShareBundle] = useState<CosignShareBundle | null>(null);
 
   if (overview.stage.kind === "completed") return null;
@@ -105,7 +108,7 @@ export function RefundPanel({
     try {
       const { provider, offchain, network } = await loadCampaignChain(providerPlan, session);
 
-      const built = await offchain.buildRefundTx({
+      const built = quoted ?? await offchain.buildRefundTx({
         provider,
         network,
         protocol,
@@ -115,6 +118,12 @@ export function RefundPanel({
         referenceScriptHint,
       });
 
+      if (isDue && !quoted) {
+        setQuote(built);
+        tx.report({ phase: "idle" });
+        return;
+      }
+      setQuote(null);
       await verifyWalletIdentityBeforeSign(session.api, {
         expectedNetwork: providerPlan.network,
         expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
@@ -183,6 +192,7 @@ export function RefundPanel({
         missingApprovers: status.missing,
       });
     } catch (err) {
+      setQuote(null);
       tx.report({ phase: "failed", error: mapChainError(err), summary });
     }
   };
@@ -205,6 +215,7 @@ export function RefundPanel({
         <ReceiptRow label="Reserve back to the sponsor">
           {formatAda(refundPreview.sponsorReserveLovelace, { unit })}
         </ReceiptRow>
+        {isDue && <ReceiptRow label="Network fee you pay">{quoted ? formatAda(quoted.summary.fee, { unit }) : "Shown before signing"}</ReceiptRow>}
       </Receipt>
 
       {payouts.length > 0 ? (
@@ -236,7 +247,8 @@ export function RefundPanel({
           }
         >
           {tx.busyLabel ??
-            (isDue || canSubmitEarlyDirectly
+            (isDue ? (quoted ? `Sign refund in ${wallet.session?.walletName}` : "Review refund and fee")
+              : canSubmitEarlyDirectly
               ? `Refund ${total}`
               : "Sign and get a link for approvers")}
         </Button>

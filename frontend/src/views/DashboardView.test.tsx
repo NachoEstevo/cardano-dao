@@ -146,11 +146,13 @@ describe("DashboardView", () => {
       campaign("33", "Missed goal", 25, { contributor: ME }),
     ]);
     const tasks = html.slice(html.indexOf("Up next"));
-    const refund = tasks.indexOf("Get your 250 tADA back");
+    expect(html).toContain("A refund is available");
+    const refund = html.indexOf("Get your 250 tADA back");
     const check = tasks.indexOf("Check milestone 1");
     const backers = tasks.indexOf("Find backers for 60 units");
     expect(refund).toBeGreaterThan(-1);
-    expect(check).toBeGreaterThan(refund);
+    expect(check).toBeGreaterThan(-1);
+    expect(html.indexOf("Check milestone 1")).toBeGreaterThan(refund);
     expect(backers).toBeGreaterThan(check);
     expect(tasks).toContain("9d left");
   });

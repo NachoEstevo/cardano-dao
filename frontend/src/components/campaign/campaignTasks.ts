@@ -9,6 +9,7 @@ export interface CampaignTask {
   readonly title: string;
   /** The money can move now, or the deadline to move it has started. */
   readonly urgent: boolean;
+  readonly refundAvailable?: boolean;
   readonly deadlineMs: number | null;
 }
 
@@ -34,10 +35,10 @@ export function campaignTask(
 
   if (stage.kind === "refund-due") {
     if (roles.includes("contributor")) {
-      return task(`Get your ${formatAda(refundableLovelace, { unit })} back`, true);
+      return { ...task(`Get your ${formatAda(refundableLovelace, { unit })} back`, true), refundAvailable: true };
     }
     if (roles.includes("sponsor")) {
-      return task(`Get your ${formatAda(live.campaign.terms.reserve, { unit })} reserve back`, true);
+      return { ...task(`Get your ${formatAda(live.campaign.terms.reserve, { unit })} reserve back`, true), refundAvailable: true };
     }
     return null;
   }

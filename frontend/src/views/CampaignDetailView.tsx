@@ -439,7 +439,16 @@ function OpenCampaign({
           ) : form === "pay" ? (
             <PayMilestonePanel {...panel} nowMs={nowMs} />
           ) : form === "refund" ? (
-            <RefundPanel {...panel} nowMs={nowMs} />
+            <>
+              {stage.kind === "refund-due" && (
+                <aside className="stack-xs" aria-label="Refund available" role="status">
+                  <strong>{refundableLovelace > 0n ? `Your refund is ${amount(refundableLovelace)}.` : "This campaign can now be refunded."}</strong>
+                  {roles.includes("sponsor") && <span>Your sponsor reserve of {amount(terms.reserve)} will also be returned.</span>}
+                  <span>{overview.unitsLeft > 0 ? "The funding deadline passed before the goal was reached." : `Milestone ${nextMilestone} missed its payment deadline.`} One transaction returns the remaining funds to everyone.</span>
+                </aside>
+              )}
+              <RefundPanel key={JSON.stringify([live.utxo.input.txHash, live.utxo.input.outputIndex, wallet.session?.rawChangeAddressHex, wallet.session?.walletName, providerPlan.kind, providerPlan.endpoint])} {...panel} nowMs={nowMs} />
+            </>
           ) : (
             <>
               {form === "share" ? (

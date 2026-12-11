@@ -80,6 +80,7 @@ export function DashboardView({
   const tasks = sortTasks(
     mine.flatMap(({ live, involvement }) => campaignTask(live, involvement, now, unit) ?? []),
   );
+  const refunds = tasks.filter(task => task.refundAvailable);
   const find = (id: string) => mine.find(({ live }) => live.id === id);
 
   return (
@@ -120,6 +121,14 @@ export function DashboardView({
         />
       ) : (
         <>
+          {refunds.length > 0 && (
+            <section className="stack-xs" aria-label="Refunds available">
+              <h2 className="section-title">{refunds.length === 1 ? "A refund is available" : "Refunds are available"}</h2>
+              {refunds.map(task => <a className="link" href={`#/campaign/${task.campaignId}`} key={task.campaignId}>
+                {task.title} · {sanitizeOnChainText(find(task.campaignId)!.live.campaign.terms.title)}
+              </a>)}
+            </section>
+          )}
           <div className="scene street">
             <Sky />
             <ul className="street__row">
@@ -137,13 +146,13 @@ export function DashboardView({
             </ul>
           </div>
 
-          {tasks.length > 0 ? (
+          {tasks.some(task => !task.refundAvailable) ? (
             <section className="tasks" aria-labelledby="tasks-title">
               <h2 id="tasks-title" className="section-title">
                 Up next
               </h2>
               <ul>
-                {tasks.map((task) => {
+                {tasks.filter(task => !task.refundAvailable).map((task) => {
                   const owner = find(task.campaignId);
                   if (!owner) return null;
                   const left = task.deadlineMs === null ? 0 : task.deadlineMs - now;
