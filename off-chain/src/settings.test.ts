@@ -1,15 +1,58 @@
-import { mConStr0, serializeData } from "@meshsdk/core";
+import {
+  core,
+  deserializeDatum,
+  mConStr0,
+  mConStr1,
+  pubKeyAddress,
+  scriptAddress,
+  serializeAddressObj,
+  serializeData,
+} from "@meshsdk/core";
 import { settingsDatumToData } from "@contracts-library/meshjs";
 import { describe, expect, it } from "vitest";
 
+import type { Rules } from "./campaign.js";
+import { encodeAddressData, encodeBool } from "./datum.js";
 import {
   decodeSettings,
+  defaultRules,
   protocolSettingsData,
+  rulesEqual,
   type SettingsDeployment,
   settingsRefFor,
+  validateRules,
 } from "./settings.js";
 
-// Offline: Settings script derivation and datum encoding are pure.
+const hashOf = (byte: string) => byte.repeat(28);
+const PAY_KEY = hashOf("11");
+const PAY_SCRIPT = hashOf("22");
+const STAKE_KEY = hashOf("33");
+const STAKE_SCRIPT = hashOf("44");
+
+const ENT_KEY = serializeAddressObj(pubKeyAddress(PAY_KEY), 0);
+const BASE_KEY_KEY = serializeAddressObj(pubKeyAddress(PAY_KEY, STAKE_KEY, false), 0);
+const BASE_KEY_SCRIPT = serializeAddressObj(pubKeyAddress(PAY_KEY, STAKE_SCRIPT, true), 0);
+const ENT_SCRIPT = serializeAddressObj(scriptAddress(PAY_SCRIPT), 0);
+const BASE_SCRIPT_KEY = serializeAddressObj(scriptAddress(PAY_SCRIPT, STAKE_KEY, false), 0);
+const BASE_SCRIPT_SCRIPT = serializeAddressObj(
+  scriptAddress(PAY_SCRIPT, STAKE_SCRIPT, true),
+  0,
+);
+const MAINNET_SCRIPT = serializeAddressObj(scriptAddress(PAY_SCRIPT, STAKE_KEY, false), 1);
+const POINTER_ADDR = core.Cardano.PointerAddress.fromCredentials(
+  0,
+  { type: core.Cardano.CredentialType.KeyHash, hash: core.Crypto.Hash28ByteBase16(PAY_KEY) },
+  { slot: core.Cardano.Slot(1), txIndex: 2, certIndex: 3 },
+)
+  .toAddress()
+  .toBech32();
+const REWARD_ADDR = core.Cardano.RewardAddress.fromCredentials(
+  0,
+  { type: core.Cardano.CredentialType.KeyHash, hash: core.Crypto.Hash28ByteBase16(STAKE_KEY) },
+)
+  .toAddress()
+  .toBech32();
+
 const DEPLOYMENT: SettingsDeployment = {
   seedUtxo: {
     txHash: "0000000000000000000000000000000000000000000000000000000000000000",
@@ -25,6 +68,7 @@ describe("ProtocolSettings off-chain", () => {
     expect(ref.policyId).toMatch(/^[0-9a-f]{56}$/);
     expect(ref.tokenName).toBe("73657474696e6773"); // "settings"
     expect(ref.address.startsWith("addr_test")).toBe(true);
+    expect(settingsRefFor(DEPLOYMENT, 1).address.startsWith("addr1")).toBe(true);
   });
 
   it("binds the instance to its seed UTxO", () => {
@@ -34,38 +78,144 @@ describe("ProtocolSettings off-chain", () => {
     );
   });
 
-  it.each([true, false])("round-trips pause_protocol = %s through the datum", (paused) => {
+  it("encodes Rules inside Constr(0, [Constr(0, [Bool, Int, Int, Int, Address])])", () => {
+    const rules = defaultRules(BASE_KEY_KEY);
+    const decoded = deserializeDatum(serializeData(protocolSettingsData(rules), "Mesh"));
+    expect(decoded.constructor).toBe(0n);
+    expect(decoded.fields).toHaveLength(1);
+    expect(decoded.fields[0].constructor).toBe(0n);
+    expect(decoded.fields[0].fields).toHaveLength(5);
+  });
+
+  it.each([
+    ["enterprise key", ENT_KEY, 0 as const],
+    ["base key + key stake", BASE_KEY_KEY, 0 as const],
+    ["base key + script stake", BASE_KEY_SCRIPT, 0 as const],
+    ["enterprise script", ENT_SCRIPT, 0 as const],
+    ["base script + key stake", BASE_SCRIPT_KEY, 0 as const],
+    ["base script + script stake", BASE_SCRIPT_SCRIPT, 0 as const],
+    ["mainnet script + key stake", MAINNET_SCRIPT, 1 as const],
+  ])("round-trips Rules with %s feeTo address", (_label, feeTo, networkId) => {
+    const current: Rules = {
+      open: true,
+      minQuorum: 2,
+      maxContributors: 50,
+      fee: 200,
+      feeTo,
+    };
+    const next: Rules = {
+      open: false,
+      minQuorum: 3,
+      maxContributors: 25,
+      fee: 500,
+      feeTo,
+    };
     const cbor = serializeData(
       settingsDatumToData({
-        current: protocolSettingsData(paused),
-        next: protocolSettingsData(!paused),
-        nextApply: 1_700_000_000_000,
+        current: protocolSettingsData(current),
+        next: protocolSettingsData(next),
+        nextApply: 1_750_000_000_000,
       }),
       "Mesh",
     );
-    expect(decodeSettings(cbor).state).toEqual({
-      paused,
-      pending: { paused: !paused, applyAfter: 1_700_000_000_000 },
+    const decoded = decodeSettings(cbor, networkId);
+    expect(decoded.state).toEqual({
+      rules: current,
+      pending: { rules: next, applyAfter: 1_750_000_000_000 },
     });
+    expect(serializeData(settingsDatumToData(decoded.datum), "Mesh")).toBe(cbor);
   });
 
   it("decodes a datum with no pending proposal", () => {
+    const rules = defaultRules(ENT_KEY);
     const cbor = serializeData(
       settingsDatumToData({
-        current: protocolSettingsData(false),
+        current: protocolSettingsData(rules),
         next: null,
         nextApply: null,
       }),
       "Mesh",
     );
-    expect(decodeSettings(cbor).state).toEqual({ paused: false, pending: null });
+    expect(decodeSettings(cbor, 0).state).toEqual({ rules, pending: null });
   });
 
-  it("rejects a value that is not a ProtocolSettings record", () => {
-    const cbor = serializeData(
-      settingsDatumToData({ current: mConStr0([5]), next: null, nextApply: null }),
-      "Mesh",
+  it("validates Rules bounds and compares Rules equality", () => {
+    const base = defaultRules(BASE_KEY_KEY);
+    expect(validateRules(base)).toEqual([]);
+    expect(rulesEqual(base, { ...base })).toBe(true);
+    expect(rulesEqual(base, { ...base, open: false })).toBe(false);
+    expect(rulesEqual(base, { ...base, feeTo: ENT_KEY })).toBe(false);
+
+    expect(validateRules({ ...base, minQuorum: 0 })).toHaveLength(1);
+    expect(validateRules({ ...base, minQuorum: 6 })).toHaveLength(1);
+    expect(validateRules({ ...base, maxContributors: 0 })).toHaveLength(1);
+    expect(validateRules({ ...base, fee: -1 })).toHaveLength(1);
+    expect(validateRules({ ...base, fee: 501 })).toHaveLength(1);
+    expect(validateRules({ ...base, feeTo: POINTER_ADDR })).toHaveLength(1);
+    expect(validateRules({ ...base, feeTo: REWARD_ADDR })).toHaveLength(1);
+    expect(validateRules({ ...base, feeTo: "invalid" })).toHaveLength(1);
+    expect(() => protocolSettingsData({ ...base, fee: 501 })).toThrow(/Invalid protocol rules/);
+  });
+
+  it("rejects malformed and out-of-bounds Settings datums", () => {
+    const mkCbor = (current: unknown, next: unknown = null, nextApply: number | null = null) =>
+      serializeData(
+        settingsDatumToData({
+          current: current as never,
+          next: next as never,
+          nextApply,
+        }),
+        "Mesh",
+      );
+
+    // Wrong outer shape (old pause_protocol boolean, wrong constructor, wrong field count)
+    expect(() => decodeSettings(mkCbor(mConStr0([encodeBool(false)])), 0)).toThrow(
+      /Malformed datum/,
     );
-    expect(() => decodeSettings(cbor)).toThrow(/not a ProtocolSettings record/);
+    expect(() => decodeSettings(mkCbor(mConStr1([mConStr0([])])), 0)).toThrow(
+      /Malformed datum/,
+    );
+    expect(() =>
+      decodeSettings(
+        mkCbor(mConStr0([mConStr0([encodeBool(true), 1, 50, 200])])),
+        0,
+      ),
+    ).toThrow(/5 fields/);
+
+    // Out-of-bounds Rules fields
+    const addrData = encodeAddressData(ENT_KEY);
+    expect(() =>
+      decodeSettings(mkCbor(mConStr0([mConStr0([encodeBool(true), 0, 50, 200, addrData])])), 0),
+    ).toThrow(/positive integer/);
+    expect(() =>
+      decodeSettings(mkCbor(mConStr0([mConStr0([encodeBool(true), 6, 50, 200, addrData])])), 0),
+    ).toThrow(/minQuorum/);
+    expect(() =>
+      decodeSettings(mkCbor(mConStr0([mConStr0([encodeBool(true), 1, 0, 200, addrData])])), 0),
+    ).toThrow(/positive integer/);
+    expect(() =>
+      decodeSettings(mkCbor(mConStr0([mConStr0([encodeBool(true), 1, 50, 501, addrData])])), 0),
+    ).toThrow(/fee/);
+    expect(() =>
+      decodeSettings(mkCbor(mConStr0([mConStr0([encodeBool(true), 1, 50, -1, addrData])])), 0),
+    ).toThrow(/non-negative integer/);
+
+    // Pointer stake credential in fee_to
+    const pointerAddrData = mConStr0([mConStr0([PAY_KEY]), mConStr0([mConStr1([1, 2, 3])])]);
+    expect(() =>
+      decodeSettings(
+        mkCbor(mConStr0([mConStr0([encodeBool(true), 1, 50, 200, pointerAddrData])])),
+        0,
+      ),
+    ).toThrow(/Malformed datum/);
+
+    // Mismatched next and next_apply
+    const validCurrent = protocolSettingsData(defaultRules(ENT_KEY));
+    expect(() => decodeSettings(mkCbor(validCurrent, validCurrent, null), 0)).toThrow(
+      /next and next_apply/,
+    );
+    expect(() => decodeSettings(mkCbor(validCurrent, null, 1_750_000_000_000), 0)).toThrow(
+      /next and next_apply/,
+    );
   });
 });

@@ -19,22 +19,28 @@ build: _install
 test: _install
     @npm run --silent test
 
-# Status: the loaded blueprint, env readiness and the current Settings value.
+# Status: the loaded blueprint, env readiness and the current Settings rules.
 dev: _install
     npm run start
 
-# Launch the Settings instance, owned by your wallet's key, and save it to
-# settings.json. <delay> is the minimum ms between proposing and applying.
+# Launch the Settings instance with default campaign Rules, owned by your
+# wallet's key, and save it to settings.json. <delay> is the minimum ms
+# between proposing and applying a change.
 settings-init delay="0": _install
     npm run --silent start -- settings-init {{delay}}
 
-# Pause the protocol: propose pause_protocol = true, then apply it.
-pause: _install
-    npm run --silent start -- pause
+# Propose updated campaign Rules (flags: --open, --min-quorum,
+# --max-contributors, --fee, --fee-to).
+settings-propose *args: _install
+    npm run --silent start -- settings-propose {{args}}
 
-# Unpause the protocol: propose pause_protocol = false, then apply it.
-unpause: _install
-    npm run --silent start -- unpause
+# Wait for any pending Settings proposal's window to close, then apply it.
+settings-apply: _install
+    npm run --silent start -- settings-apply
+
+# Propose updated campaign Rules, wait for the window, and apply them.
+settings-set *args: _install
+    npm run --silent start -- settings-set {{args}}
 
 clean:
     @rm -rf node_modules dist

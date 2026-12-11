@@ -8,9 +8,11 @@ import {
   type NetworkInput,
   YaciProvider,
 } from "@meshsdk/core";
+import { DEFAULT_PROPOSE_TTL_MS } from "@contracts-library/meshjs";
 
 import {
   chainTime,
+  PROPOSE_TTL_MS,
   ProtocolSettings,
   type SettingsDeployment,
 } from "./settings.js";
@@ -251,6 +253,15 @@ export async function waitUntil(
     if (Date.now() > deadline) throw new Error("the chain did not advance in time");
     await wait(2000);
   }
+}
+
+/**
+ * How long a Settings proposal stays valid. A local Yaci devnet produces a
+ * block every second or two, so the library's 30 s default is enough there;
+ * public networks use PROPOSE_TTL_MS (3 minutes).
+ */
+export function proposeTtlMs(provider: ChainProvider): number {
+  return provider instanceof YaciProvider ? DEFAULT_PROPOSE_TTL_MS : PROPOSE_TTL_MS;
 }
 
 /**
