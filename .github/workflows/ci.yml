@@ -22,6 +22,15 @@ jobs:
       AIKEN_VERSION: v1.1.24
       AIKEN_SHA256: c378acccdaf9533f3375ea623c948d3dcb21f7e8c5ecbb741162c53653470b13
       YACI_DEVKIT_VERSION: 0.12.0
+      CARDANO_NODE_VERSION: 11.0.1
+      CARDANO_NODE_SHA256: 40e88a543564251338c4888ef79fde51d2306c18b48ac308c9eab3220e3a13f0
+      YACI_STORE_VERSION: 2.0.7
+      YACI_STORE_N2C_SHA256: 157d8d67c493ec38c839b8f88ea26e3b55ffccd6fc0420564a02cab40423a12b
+      YACI_STORE_ALL_SHA256: 14d22d07d1031042ad586e66e5c1b05a7615296a96009084815bc1d49dc554c3
+      OGMIOS_VERSION: 7.0.0
+      OGMIOS_SHA256: a4d07112dbbacf9a302970b6f6f7d35aa06c9a9edf013dff5547f6a7afee295e
+      YANO_VERSION: 0.1.0-pre17
+      YANO_SHA256: 5d511dfa47506e33c7bcd4e78fcc8b288476ac7497e5af2d09cae9b964b586de
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,12 +49,12 @@ jobs:
           $JUST_SHA256  just.tar.gz
           $AIKEN_SHA256  aiken.tar.gz
           EOF
-          tar -xzf just.tar.gz just
-          tar -xzf aiken.tar.gz --strip-components=1 --wildcards '*/aiken'
+          tar -xzf just.tar.gz --no-same-owner just
+          tar -xzf aiken.tar.gz --no-same-owner --strip-components=1 --wildcards '*/aiken'
           sudo install -m 0755 just aiken /usr/local/bin
 
       - name: Install Yaci DevKit
-        run: npm install -g --ignore-scripts "@bloxbean/yaci-devkit@$YACI_DEVKIT_VERSION"
+        run: npm install -g --ignore-scripts --no-fund --no-audit "@bloxbean/yaci-devkit@$YACI_DEVKIT_VERSION"
 
       # Binaries only: the devnet's chain data and PID file must not be cached.
       - name: Restore devnet binaries
@@ -55,16 +64,54 @@ jobs:
           path: |
             ~/.yaci-cli/cardano-node
             ~/.yaci-cli/components
-          key: yaci-devnet-${{ env.YACI_DEVKIT_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+          key: yaci-devnet-v2-${{ env.YACI_DEVKIT_VERSION }}-${{ env.CARDANO_NODE_VERSION }}-${{ env.YACI_STORE_VERSION }}-${{ env.OGMIOS_VERSION }}-${{ env.YANO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
 
-      # `just test` gives the devnet 150 s to start, downloads included, so fetch
-      # the binaries beforehand. Piping `exit` into the prompt closes yaci-cli
-      # cleanly because `yaci-devkit download` keeps its server running.
-      - name: Download devnet binaries
+      # Download and verify every devnet binary by SHA-256 directly from its
+      # release archive rather than relying on unverified runtime downloads.
+      - name: Download and verify devnet binaries
         if: steps.devnet.outputs.cache-hit != 'true'
         timeout-minutes: 10
         run: |
-          printf 'download -c node,yaci-store,ogmios,yano\nexit\n' | yaci-devkit
+          set -euo pipefail
+          mkdir -p ~/.yaci-cli/cardano-node \
+            ~/.yaci-cli/components/store \
+            ~/.yaci-cli/components/ogmios \
+            ~/.yaci-cli/components/yano
+          cd "$RUNNER_TEMP"
+
+          curl -fsSL -o cardano-node.tar.gz "https://github.com/IntersectMBO/cardano-node/releases/download/${CARDANO_NODE_VERSION}/cardano-node-${CARDANO_NODE_VERSION}-linux-amd64.tar.gz"
+          curl -fsSL -o yaci-store-n2c.zip "https://github.com/bloxbean/yaci-store/releases/download/rel-native-${YACI_STORE_VERSION}/yaci-store-${YACI_STORE_VERSION}-linux-x64-n2c.zip"
+          curl -fsSL -o yaci-store-all.zip "https://github.com/bloxbean/yaci-store/releases/download/rel-native-${YACI_STORE_VERSION}/yaci-store-${YACI_STORE_VERSION}-linux-x64-all.zip"
+          curl -fsSL -o ogmios.zip "https://github.com/CardanoSolutions/ogmios/releases/download/v${OGMIOS_VERSION}/ogmios-v${OGMIOS_VERSION}-x86_64-linux.zip"
+          curl -fsSL -o yano.zip "https://github.com/bloxbean/yano/releases/download/v${YANO_VERSION}/yano-native-${YANO_VERSION}-linux-x64.zip"
+
+          sha256sum -c <<EOF
+          $CARDANO_NODE_SHA256  cardano-node.tar.gz
+          $YACI_STORE_N2C_SHA256  yaci-store-n2c.zip
+          $YACI_STORE_ALL_SHA256  yaci-store-all.zip
+          $OGMIOS_SHA256  ogmios.zip
+          $YANO_SHA256  yano.zip
+          EOF
+
+          tar -xzf cardano-node.tar.gz -C ~/.yaci-cli/cardano-node --no-same-owner
+          chmod +x ~/.yaci-cli/cardano-node/bin/cardano-node ~/.yaci-cli/cardano-node/bin/cardano-cli ~/.yaci-cli/cardano-node/bin/cardano-submit-api
+
+          for variant in n2c all; do
+            mkdir -p "yaci-store-$variant"
+            unzip -q "yaci-store-$variant.zip" -d "yaci-store-$variant"
+            install -m 0755 "yaci-store-$variant"/yaci-store*/yaci-store "$HOME/.yaci-cli/components/store/yaci-store-$variant"
+          done
+
+          unzip -q ogmios.zip -d ~/.yaci-cli/components/ogmios
+          chmod +x ~/.yaci-cli/components/ogmios/bin/ogmios
+
+          mkdir -p yano
+          unzip -q yano.zip -d yano
+          cp -R yano/yano*/. ~/.yaci-cli/components/yano/
+          chmod +x ~/.yaci-cli/components/yano/yano
+
+      - name: Verify devnet executables
+        run: |
           cd ~/.yaci-cli
           test -x cardano-node/bin/cardano-node
           test -x components/store/yaci-store-n2c
@@ -73,7 +120,7 @@ jobs:
           test -x components/yano/yano
 
       - name: Save devnet binaries
-        if: steps.devnet.outputs.cache-hit != 'true'
+        if: steps.devnet.outputs.cache-hit != 'true' && github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
