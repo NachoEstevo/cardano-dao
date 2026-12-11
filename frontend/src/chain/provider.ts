@@ -424,7 +424,17 @@ export async function corroborateWalletUtxosOnProvider(
       if (!response.ok) return "unverified";
       const raw: unknown = await response.json();
       if (!Array.isArray(raw)) return "unverified";
-      return raw.length > 0 ? "verified" : "mismatch";
+      if (raw.length === 0) return "mismatch";
+      const match = raw.some((row: unknown) => {
+        if (
+          row === null || typeof row !== "object" ||
+          !("tx_hash" in row) || typeof row.tx_hash !== "string" ||
+          !("tx_index" in row) || ("is_spent" in row && row.is_spent === true)
+        ) return false;
+        const index = asNonNegativeIntOrNull(row.tx_index);
+        return index !== null && seenRefs.has(`${row.tx_hash.toLowerCase()}#${index}`);
+      });
+      return match ? "verified" : "unverified";
     } catch {
       return "unverified";
     }
@@ -442,15 +452,28 @@ export async function corroborateWalletUtxosOnProvider(
         fetchImpl,
       );
       if (response.ok) {
-        return "verified";
+        const raw: unknown = await response.json();
+        if (
+          raw === null || typeof raw !== "object" ||
+          !("hash" in raw) || typeof raw.hash !== "string" ||
+          raw.hash.toLowerCase() !== candidate.txHash ||
+          !("outputs" in raw) || !Array.isArray(raw.outputs)
+        ) continue;
+        const match = raw.outputs.some((output: unknown) =>
+          output !== null && typeof output === "object" &&
+          "output_index" in output && output.output_index === candidate.outputIndex &&
+          !("consumed_by_tx" in output && typeof output.consumed_by_tx === "string")
+        );
+        if (match) return "verified";
+        confirmedMissing += 1;
+        continue;
       }
       if (response.status === 404) {
         confirmedMissing += 1;
         continue;
       }
-      return "unverified";
     } catch {
-      return "unverified";
+      // Another wallet outpoint may still be confirmed by the provider.
     }
   }
 

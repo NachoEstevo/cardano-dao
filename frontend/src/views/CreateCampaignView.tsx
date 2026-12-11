@@ -281,6 +281,7 @@ export function CreateCampaignView({
         expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
       });
+        providerPlan,
 
       setTxState({
         phase: "awaiting-signature",

@@ -5,6 +5,7 @@ export type WalletErrorKind =
   | "missing-collateral"
   | "collateral-warning"
   | "wrong-network"
+  | "network-unverified"
   | "provider-unreachable"
   | "expired-transaction"
   | "stale-utxo"
@@ -82,6 +83,14 @@ export function mapChainError(error: unknown): MappedError {
       title: "Wallet is still updating",
       message: "Your wallet still reports inputs that your last transaction spent on chain.",
       action: "Refresh the wallet balance and try again once it updates.",
+    };
+  }
+  if (codeStr === "NETWORK_UNVERIFIED") {
+    return {
+      kind: "network-unverified",
+      title: "Wallet network could not be verified",
+      message: "The active provider did not confirm where your wallet funds are held.",
+      action: "Refresh your wallet or choose another provider before signing.",
     };
   }
 

@@ -67,6 +67,15 @@ export interface ConnectedWalletSession {
 
 const confirmedSpends = new Map<string, Set<string>>();
 
+async function readWalletUtxoRefs(api: Pick<Cip30ExtendedApi, "getUtxos">): Promise<string[]> {
+  const { core } = await loadMeshCore();
+  const raw = await api.getUtxos();
+  return (raw ?? []).map((hex) => {
+    const input = core.Serialization.TransactionUnspentOutput.fromCbor(core.HexBlob(hex)).input();
+    return `${input.transactionId()}#${input.index()}`;
+  });
+}
+
 /** Wait for the CIP-30 view to drop inputs the chain has already spent. */
 export async function waitForWalletSpend(
   wallet: Pick<ConnectedWalletSession, "api" | "rawChangeAddressHex">,
@@ -78,7 +87,6 @@ export async function waitForWalletSpend(
   if (pending.size === 0) return true;
   confirmedSpends.set(address, pending);
 
-  const { core } = await loadMeshCore();
   const deadline = Date.now() + 15_000;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
@@ -87,12 +95,9 @@ export async function waitForWalletSpend(
   try {
     while (Date.now() < deadline) {
       const checked = [...pending];
-      const raw = await Promise.race([wallet.api.getUtxos(), timeout]);
-      if (raw === "timeout") return false;
-      const walletInputs = new Set((raw ?? []).map((hex) => {
-        const input = core.Serialization.TransactionUnspentOutput.fromCbor(core.HexBlob(hex)).input();
-        return `${input.transactionId()}#${input.index()}`;
-      }));
+      const observed = await Promise.race([readWalletUtxoRefs(wallet.api), timeout]);
+      if (observed === "timeout") return false;
+      const walletInputs = new Set(observed);
       for (const ref of checked) {
         if (!walletInputs.has(ref)) pending.delete(ref);
       }
@@ -334,6 +339,8 @@ export async function verifyWalletIdentityBeforeSign(
     readonly expectedNetwork: CardanoNetwork;
     readonly expectedNetworkMagic?: number;
     readonly expectedChangeAddressHex: string;
+    readonly providerPlan?: ProviderPlan;
+    readonly allowEmptyWallet?: boolean;
   },
 ): Promise<void> {
   const [networkId, networkMagic, changeHex] = await Promise.all([
@@ -351,6 +358,34 @@ export async function verifyWalletIdentityBeforeSign(
   if (changeHex.trim().toLowerCase() !== expected.expectedChangeAddressHex.trim().toLowerCase()) {
     throw Object.assign(new Error("Wallet account changed before signature."), { code: -4 });
   }
+  if (networkId !== 0 || networkMagic !== null || !expected.providerPlan) return;
+
+  const refs = await readWalletUtxoRefs(api);
+  const corroboration = await corroborateWalletUtxosOnProvider(expected.providerPlan, refs);
+  if (corroboration === "verified" || (corroboration === "skipped-empty" && expected.allowEmptyWallet)) {
+    const latest = await readWalletChangeSnapshot(api);
+    if (evaluateNetworkMismatch(
+      latest.networkId, expected.expectedNetwork, latest.networkMagic, expected.expectedNetworkMagic,
+    ).isWrongNetwork) {
+      throw new Error("NETWORK_MISMATCH: wallet network changed before signature.");
+    }
+    if (
+      latest.rawChangeAddressHex.trim().toLowerCase() !==
+      expected.expectedChangeAddressHex.trim().toLowerCase()
+    ) {
+      throw Object.assign(new Error("Wallet account changed before signature."), { code: -4 });
+    }
+    return;
+  }
+  if (corroboration === "mismatch") {
+    throw new Error("NETWORK_MISMATCH: wallet outputs are missing on the active network.");
+  }
+  if (corroboration === "skipped-empty") {
+    throw new Error("INSUFFICIENT_FUNDS: the wallet has no spending outputs.");
+  }
+  throw Object.assign(new Error("The active provider could not verify the wallet's network."), {
+    code: "NETWORK_UNVERIFIED",
+  });
 }
 
 async function safeReadHexList(fn?: () => Promise<string[] | null | undefined>): Promise<string[]> {
@@ -555,6 +590,9 @@ export async function connectCip30Wallet(params: {
       if (networkCorroboration === "mismatch") {
         isWrongNetwork = true;
         networkWarningDetail = `Your wallet holds ${utxoOutpoints.length} local UTxO(s), but none exist on the active Cardano ${expectedNetwork} provider. Your wallet may be set to Preview or another testnet.`;
+      } else if (networkCorroboration === "unverified") {
+        isWrongNetwork = true;
+        networkWarningDetail = "The provider could not verify your wallet’s network. Refresh the wallet or choose another provider before signing.";
       }
     }
   }

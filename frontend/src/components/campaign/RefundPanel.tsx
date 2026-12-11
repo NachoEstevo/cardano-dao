@@ -185,6 +185,7 @@ export function RefundPanel({
         expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
       });
+        providerPlan,
 
       if (isDue || canSubmitEarlyDirectly) {
         setTxState({

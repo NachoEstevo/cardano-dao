@@ -19,6 +19,7 @@ import {
   evaluateNetworkMismatch,
   verifySignedTxMatchesUnsigned,
   verifySimpleTxBeforeSign,
+  verifyWalletIdentityBeforeSign,
 } from "./wallet/cip30";
 import { mapChainError } from "./wallet/errors";
 
@@ -155,7 +156,7 @@ describe("CIP-142 network magic, AccountChange (-4), error preservation, and sig
     const preprodFetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ hash: "aa".repeat(32), outputs: [] }),
+      json: async () => ({ hash: "aa".repeat(32), outputs: [{ output_index: 0 }] }),
     }) as unknown as typeof fetch;
 
     const preprodSession = await connectCip30Wallet({
@@ -167,6 +168,32 @@ describe("CIP-142 network magic, AccountChange (-4), error preservation, and sig
 
     expect(preprodSession.isWrongNetwork).toBe(false);
     expect(preprodSession.networkCorroboration).toBe("verified");
+
+    const unavailable = vi.fn().mockResolvedValue({ ok: false, status: 503 });
+    const uncertainSession = await connectCip30Wallet({
+      extension: { id: "eternl", name: "Eternl", enable: async () => api },
+      expectedNetwork: "preprod",
+      providerPlan: plan,
+      fetchImpl: unavailable,
+    });
+    expect(uncertainSession.isWrongNetwork).toBe(true);
+    expect(uncertainSession.networkCorroboration).toBe("unverified");
+
+    vi.stubGlobal("fetch", unavailable);
+    try {
+      const identity = {
+        expectedNetwork: "preprod",
+        expectedChangeAddressHex: `60${keyHash1}`,
+        providerPlan: plan,
+      } as const;
+      await expect(verifyWalletIdentityBeforeSign(api, identity))
+        .rejects.toMatchObject({ code: "NETWORK_UNVERIFIED" });
+      const emptySigner = { ...api, getUtxos: async () => [] };
+      await expect(verifyWalletIdentityBeforeSign(emptySigner, { ...identity, allowEmptyWallet: true }))
+        .resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   }, 20_000);
 
   it("corroborates wallet UTxOs via Koios /utxo_info", async () => {
@@ -196,6 +223,25 @@ describe("CIP-142 network magic, AccountChange (-4), error preservation, and sig
     expect(await corroborateWalletUtxosOnProvider(koiosPlan, [`${"aa".repeat(32)}#0`], hitFetch)).toBe(
       "verified",
     );
+  });
+
+  it("requires the provider to return the wallet's exact output index", async () => {
+    const hash = "a".repeat(64);
+    const endpoint = "http://localhost:5173/chain";
+    const koios = {
+      kind: "koios-proxy", network: "preprod", transport: "koios", endpoint, label: "Koios", detail: "test",
+    } as const;
+    const blockfrost = {
+      kind: "blockfrost-proxy", network: "preprod", transport: "blockfrost", endpoint, label: "Blockfrost", detail: "test",
+    } as const;
+    const koiosWrongIndex = vi.fn().mockResolvedValue({
+      ok: true, json: async () => [{ tx_hash: hash, tx_index: 1 }],
+    });
+    const blockfrostWrongIndex = vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ hash, outputs: [{ output_index: 1 }] }),
+    });
+    expect(await corroborateWalletUtxosOnProvider(koios, [hash + "#0"], koiosWrongIndex)).not.toBe("verified");
+    expect(await corroborateWalletUtxosOnProvider(blockfrost, [hash + "#0"], blockfrostWrongIndex)).not.toBe("verified");
   });
 });
 

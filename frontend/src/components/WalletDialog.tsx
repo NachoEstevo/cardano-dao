@@ -55,7 +55,9 @@ export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletD
                 title={
                   session.isMainnetWarning
                     ? "Mainnet wallet detected"
-                    : `Wrong network (expected ${expectedNetwork})`
+                    : session.networkCorroboration === "unverified"
+                      ? "Wallet network could not be verified"
+                      : `Wrong network (expected ${expectedNetwork})`
                 }
               >
                 {session.networkWarningDetail ??

@@ -272,7 +272,9 @@ export function App() {
               title={
                 wallet.session.isMainnetWarning
                   ? "Connected wallet is on Cardano Mainnet"
-                  : `Connected wallet is on the wrong network (expected ${providerPlan.network})`
+                  : wallet.session.networkCorroboration === "unverified"
+                    ? "Wallet network could not be verified"
+                    : `Connected wallet is on the wrong network (expected ${providerPlan.network})`
               }
               action={
                 <Button variant="secondary" size="sm" onClick={() => setWalletDialogOpen(true)}>
