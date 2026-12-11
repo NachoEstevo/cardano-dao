@@ -9,7 +9,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Conventions
 
-- One document per protocol or feature (e.g. `giftcard.md`). Add new ones next
+- One document per protocol or feature (e.g. `campaign.md`). Add new ones next
   to it and list them below.
 - Each document describes **actors**, **assets**, **validators** (parameters,
   datum, redeemer, and the rules they enforce), **transactions** (inputs,
@@ -23,5 +23,3 @@ against: if the code and the spec disagree, one of them is wrong.
 
 - [`campaign.md`](campaign.md): the campaign, which pays for shared work by
   milestones and refunds what was not spent.
-- [`giftcard.md`](giftcard.md): the example that the generator shipped. It goes
-  away when the campaign validator lands.

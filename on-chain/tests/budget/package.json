@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "scripts": { "test": "node check.cjs" },
+  "dependencies": { "@harmoniclabs/cbor": "1.6.0" }
+}

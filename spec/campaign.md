@@ -5,7 +5,7 @@ campaign on chain. Approvers, named before anyone pays, release it to the
 developer one milestone at a time. When a milestone is not paid by its deadline,
 anyone can send every contributor the money that was not spent.
 
-**Status.** This is the specification. The validator is not written yet.
+**Status.** Implemented by the [campaign validator](../on-chain/validators/campaign.ak).
 
 ## Actors
 
@@ -205,6 +205,11 @@ transaction spends:
 | `milestones` | There are 1 to 4, each with a `unit_price` of at least 2 ada. |
 | Deadlines | The transaction's validity range has a start and an end. The end, the funding deadline and the milestone deadlines strictly increase. The last deadline is at most 365 days after the start. |
 | `fee`, `fee_to` | They are the ones in Settings. `fee` is from 0 to 500. `fee_to` is a key address, or the same with a script hash as its payment credential. |
+
+The ledger requires more ada as the campaign datum grows, so the app picks a
+reserve that covers the longest allowed evidence at every milestone. A smaller
+reserve may require shorter evidence for a payment and still lets anyone send a
+due refund, which uses ada-only payouts without datums.
 
 The contract checks the addresses because an output to an address that the ledger
 rejects could never be made, and the money that depends on it would be stuck. It
