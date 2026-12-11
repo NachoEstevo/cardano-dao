@@ -65,6 +65,11 @@ refund id *args: _install
 deploy *args: _install
     npm run --silent start -- deploy "$@"
 
+# Prepare or verify unsigned Preprod deployment transactions for Eternl.
+prepare-eternl owner directory: _install
+    @npm run --silent bundle-blueprint
+    @node --import tsx scripts/prepare-eternl.mjs "$1" "$2"
+
 # Launch the Settings instance with default campaign Rules, owned by your
 # wallet's key, and save it to settings.json. <delay> is the minimum ms
 # between proposing and applying a change.
