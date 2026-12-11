@@ -51,7 +51,6 @@ import {
   ProtocolSettings,
 } from "./settings.js";
 import {
-  addCosignature,
   buildContributeTx,
   buildCreateCampaignTx,
   buildPayTx,
@@ -787,12 +786,11 @@ async function submitAttackExpectScriptReject(args: {
         evidence: "h1-report",
         approvers: [approver1.keyHash, approver2.keyHash],
       });
-      const step1 = await addCosignature({ tx: pay1.built, signer: approver1.wallet });
-      const step2 = await addCosignature({ tx: step1.built, signer: approver2.wallet });
-      expect(step2.complete).toBe(true);
-      await step2.built.submit();
-      await waitForTx(provider, step2.txHash, protocol.address);
-      await waitForTx(provider, step2.txHash, approver1.address);
+      await pay1.built.sign({ signers: [approver1.wallet, approver2.wallet] });
+      expect(pay1.built.missing).toHaveLength(0);
+      await pay1.built.submit();
+      await waitForTx(provider, pay1.txHash, protocol.address);
+      await waitForTx(provider, pay1.txHash, approver1.address);
 
       const liveAfterM1 = await poll(
         () => getCampaign(campaignFetcher(provider), protocol, camp1Id),

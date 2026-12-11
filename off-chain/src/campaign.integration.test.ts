@@ -24,6 +24,7 @@ import {
   type Rules,
   type Terms,
 } from "./campaign.js";
+import { inspectLiveCosignTx, submitReviewedCosign } from "./cosign-chain.js";
 import { sameAddress } from "./datum.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import {
@@ -35,7 +36,6 @@ import {
 } from "./protocol.js";
 import { chainTime, launchSettings, ProtocolSettings } from "./settings.js";
 import {
-  addCosignature,
   buildContributeTx,
   buildCreateCampaignTx,
   buildPayTx,
@@ -376,29 +376,22 @@ function expectScriptRejection(error: unknown, label: string): void {
       evidence: "milestone-1-report",
       approvers: [approver1.keyHash, approver2.keyHash],
     });
-    const signed1 = await addCosignature({
-      tx: payEx1.built,
-      signer: approver1.wallet,
-    });
-    expect(signed1.complete).toBe(false);
+    await payEx1.built.sign({ signers: [approver1.wallet], partial: true });
+    expect(payEx1.built.signedTx).toBeUndefined();
     expect(
-      (await missingApprovers({ tx: signed1.cbor, approvers: exTerms.approvers })).missing,
+      (await missingApprovers({ tx: payEx1.built.partialTx, approvers: exTerms.approvers })).missing,
     ).toEqual([approver2.keyHash]);
 
-    const signed2 = await addCosignature({
-      tx: signed1.cbor,
-      signer: approver2.wallet,
-      expectedTxHash: payEx1.txHash,
-      network,
-      provider,
+    const inspect = async (cbor: string, approver: typeof approver2) => inspectLiveCosignTx(cbor, {
+      network, provider, protocol,
+      wallet: { paymentKeys: [approver.keyHash], inputs: (await provider.fetchAddressUTxOs(approver.address)).map(u => u.input) },
     });
-    expect(signed2.complete).toBe(true);
-    expect(signed2.txHash).toBe(payEx1.txHash);
-
-    const payEx1Hash = await submitSignedTx({
-      tx: signed2.built,
-      submitter: provider,
-    });
+    const review = (await inspect(payEx1.built.partialTx, approver2)).review;
+    const signed = await review.signWith((cbor, key) => approver2.wallet.signTxWitnesses(cbor, [key]));
+    expect(signed.missing).toEqual([]);
+    expect(review.txHash).toBe(payEx1.txHash);
+    const approved = (await inspect(signed.cbor, approver2)).review;
+    const payEx1Hash = await submitReviewedCosign(approved, provider);
     await waitForTx(provider, payEx1Hash, protocol.address);
 
     // Verify exact on-chain payouts for Milestone 1: 294 ada dev, 6 ada protocol fee.
@@ -502,15 +495,10 @@ function expectScriptRejection(error: unknown, label: string): void {
       evidence: "full-m1-proof",
       approvers: [approver1.keyHash, approver3.keyHash],
     });
-    const fp1s1 = await addCosignature({ tx: fullPay1.built, signer: approver1.wallet });
-    const fp1s2 = await addCosignature({
-      tx: fp1s1.cbor,
-      signer: approver3.wallet,
-      expectedTxHash: fullPay1.txHash,
-      network,
-      provider,
-    });
-    const fullPay1Hash = await submitSignedTx({ tx: fp1s2.built, submitter: provider });
+    await fullPay1.built.sign({ signers: [approver1.wallet], partial: true });
+    const milestone1 = (await inspect(fullPay1.built.partialTx, approver3)).review;
+    const signedM1 = await milestone1.signWith((cbor, key) => approver3.wallet.signTxWitnesses(cbor, [key]));
+    const fullPay1Hash = await submitReviewedCosign((await inspect(signedM1.cbor, approver3)).review, provider);
     await waitForTx(provider, fullPay1Hash, protocol.address);
 
     // Pay Milestone 2 (closes campaign) with approvers [2, 3].
@@ -525,15 +513,10 @@ function expectScriptRejection(error: unknown, label: string): void {
       evidence: "full-m2-proof",
       approvers: [approver2.keyHash, approver3.keyHash],
     });
-    const fp2s1 = await addCosignature({ tx: fullPay2.built, signer: approver2.wallet });
-    const fp2s2 = await addCosignature({
-      tx: fp2s1.cbor,
-      signer: approver3.wallet,
-      expectedTxHash: fullPay2.txHash,
-      network,
-      provider,
-    });
-    const fullPay2Hash = await submitSignedTx({ tx: fp2s2.built, submitter: provider });
+    await fullPay2.built.sign({ signers: [approver2.wallet], partial: true });
+    const milestone2 = (await inspect(fullPay2.built.partialTx, approver3)).review;
+    const signedM2 = await milestone2.signWith((cbor, key) => approver3.wallet.signTxWitnesses(cbor, [key]));
+    const fullPay2Hash = await submitReviewedCosign((await inspect(signedM2.cbor, approver3)).review, provider);
     await waitForTx(provider, fullPay2Hash, sponsor.address);
 
     const fp1Outs = await provider.fetchUTxOs(fullPay1Hash);

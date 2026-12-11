@@ -303,7 +303,7 @@ function signatures(raw: core.HexBlob | undefined, txHash: string) {
 }
 
 /** Inspect the exact transaction from chat before showing its effects and requesting a partial signature. */
-export function inspectCosignTx(text: unknown, context: CosignContext) {
+export function inspectCosignTxStrict(text: unknown, context: CosignContext) {
   return result(async () => {
     const { readUnspent, evaluateTx, ...settings } = context;
     const ctx = { ...structuredClone(settings), readUnspent, evaluateTx };
@@ -415,6 +415,5 @@ export function inspectCosignTx(text: unknown, context: CosignContext) {
 }
 
 export type StrictCosignContext = CosignContext;
-export const inspectCosignTxStrict = inspectCosignTx;
 
 export type StrictCosignReview = Extract<Awaited<ReturnType<typeof inspectCosignTxStrict>>, { ok: true }>;

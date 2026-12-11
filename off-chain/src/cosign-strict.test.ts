@@ -5,7 +5,7 @@ import {
 } from "@meshsdk/core";
 import { expect, it } from "vitest";
 import { encodeCampaignDatum, type Campaign } from "./campaign.js";
-import { inspectCosignTxStrict as inspectCosignTx, type StrictCosignContext as CosignContext } from "./cosign-strict.js";
+import { inspectCosignTxStrict, type StrictCosignContext as CosignContext } from "./cosign-strict.js";
 import { fields, parseDatum, utf8ToHex } from "./datum.js";
 
 const ADA = 1_000_000n;
@@ -153,7 +153,7 @@ function referenceMode(f: Fixture, index = 5) {
   f.body.set(18, array([input(f.id, index)]));
 }
 async function accepted(f: Fixture, text = tx(f)) {
-  const result = await inspectCosignTx(text, f.ctx);
+  const result = await inspectCosignTxStrict(text, f.ctx);
   if (!result.ok) throw Error(result.reason);
   return result;
 }
@@ -162,7 +162,7 @@ function rejects(name: string, change: Change, reason: string, kind: Kind = "pay
   it(name, async () => {
     const f = fixture(kind);
     const changed = change(f);
-    const result = await inspectCosignTx(typeof changed === "string" ? changed : tx(f), f.ctx);
+    const result = await inspectCosignTxStrict(typeof changed === "string" ? changed : tx(f), f.ctx);
     expect(result).toEqual({ ok: false, reason: expect.stringContaining(reason) });
   });
 }
@@ -284,7 +284,7 @@ it("records the signature of a separate collateral owner", async () => {
   updateParent(f);
   f.ctx.payer.paymentKeys = [payer.key, stranger.key];
   const unsigned = map(f.body);
-  expect(await inspectCosignTx(tx(f), f.ctx)).toEqual({ ok: false, reason: expect.stringContaining("must sign") });
+  expect(await inspectCosignTxStrict(tx(f), f.ctx)).toEqual({ ok: false, reason: expect.stringContaining("must sign") });
   const reviewed = await accepted(f, tx(f, unsigned, [signature(payer, unsigned), signature(stranger, unsigned)]));
   expect(reviewed.signed).toEqual([payer.key, stranger.key]);
   expect(reviewed.missing).toEqual([me.key]);
@@ -411,15 +411,15 @@ rejects("rejects insufficient execution budgets", f => { f.ctx.evaluateTx = asyn
 rejects("fails closed if the chain cannot be reached", f => { f.ctx.evaluateTx = async () => { throw Error("provider details"); }; }, "could not verify");
 for (const [description, raw] of [["odd-length text", "abc"], ["a chat claim", '{"action":"pay"}'], ["empty text", ""], ["invalid data", "ff"]] as const) {
   it("declines " + description + " with one sentence", async () => {
-    expect(await inspectCosignTx(raw, fixture().ctx)).toEqual({ ok: false, reason: expect.stringMatching(/^[^.!?]+\.$/) });
+    expect(await inspectCosignTxStrict(raw, fixture().ctx)).toEqual({ ok: false, reason: expect.stringMatching(/^[^.!?]+\.$/) });
   });
 }
 it("bounds the pasted text before decoding", async () => {
-  expect(await inspectCosignTx("00".repeat(20_000), fixture().ctx)).toEqual({ ok: false, reason: expect.stringContaining("too long") });
+  expect(await inspectCosignTxStrict("00".repeat(20_000), fixture().ctx)).toEqual({ ok: false, reason: expect.stringContaining("too long") });
 });
 it("refuses a sender's JSON even when it contains resolved inputs", async () => {
   const f = fixture();
-  expect(await inspectCosignTx(JSON.stringify({ cbor: tx(f), inputs: [] }), f.ctx))
+  expect(await inspectCosignTxStrict(JSON.stringify({ cbor: tx(f), inputs: [] }), f.ctx))
     .toEqual({ ok: false, reason: expect.stringContaining("hexadecimal text") });
 });
 it.each(["no approval", "wrong body", "trailing byte", "extra field"] as const)("refuses a wallet response with %s", async problem => {

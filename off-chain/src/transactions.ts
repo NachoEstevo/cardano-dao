@@ -19,12 +19,9 @@ import {
   type PlutusScriptInput,
   pubKeyAddress,
   referenceInput,
-  type RequiredKey,
-  resolveTxHash,
   scriptAddress,
   serializeAddressObj,
   signedKeyHashes,
-  type Signer,
   slotAt,
   spend,
   timeAt,
@@ -52,7 +49,6 @@ import {
   type Terms,
   validateTerms,
 } from "./campaign.js";
-import type { CosignInspection } from "./cosign.js";
 import { encodeAddressData, isHash28, parseAddress, utf8ToHex } from "./datum.js";
 import type { ReferenceScriptLocation } from "./deployments.js";
 import {
@@ -231,48 +227,6 @@ export type RefundInput = CampaignTxContext & {
   cosignTtlMs?: number;
 };
 
-export type AddCosignatureInput = {
-  /** Partially signed (or unsigned) transaction CBOR hex, or an existing `BuiltTx`. */
-  tx: string | BuiltTx;
-  /** Signer (CIP-30 API, MeshWallet, or Mesh `Signer`) to produce a partial witness. */
-  signer?: Signer;
-  /** Pre-computed witness set (or full signed tx) CBOR hex to merge. */
-  witness?: string;
-  /**
-   * Verified 32-byte hex transaction hash from independent inspection. Required
-   * (or supply `inspection`) whenever signing raw CBOR via `signer` to prevent
-   * blind-signing untrusted transaction bytes.
-   */
-  expectedTxHash?: string;
-  /**
-   * Passing `inspectCosignTx` report for `tx`. When provided, `addCosignature`
-   * requires `inspection.ok === true` and `inspection.txHash === rawTxHash`.
-   */
-  inspection?: CosignInspection;
-  /** Network for `fromCbor` when `tx` is CBOR hex and `builder` is omitted. */
-  network?: NetworkInput;
-  /** Provider for `fromCbor` when `tx` is CBOR hex and `builder` is omitted. */
-  provider?: IFetcher & Partial<ISubmitter>;
-  /** Optional pre-configured `TxBuilder`. */
-  builder?: TxBuilder;
-  /** Optional known UTxOs for offline `fromCbor` resolution. */
-  knownUtxos?: readonly UTxO[];
-};
-
-export type CosignResult = {
-  built: BuiltTx;
-  /** Transaction CBOR hex with all verified witnesses collected so far. */
-  cbor: string;
-  /** Immutable transaction hash. */
-  txHash: string;
-  /** Key hashes whose signatures verified against `txHash`. */
-  signedKeyHashes: string[];
-  /** Required keys still missing a witness. */
-  missing: readonly RequiredKey[];
-  /** True once every required signer has signed (`built.signedTx !== undefined`). */
-  complete: boolean;
-};
-
 export type ApproverSignatureStatus = {
   /** Approver key hashes listed in the transaction's `required_signers`. */
   required: string[];
@@ -283,15 +237,8 @@ export type ApproverSignatureStatus = {
 };
 
 export type SubmitSignedTxInput = {
-  /** Fully signed transaction CBOR hex or `BuiltTx`. */
-  tx: string | BuiltTx;
-  /** Submitter (or Mesh provider). Optional when `tx` is a `BuiltTx` bound to a provider. */
+  tx: BuiltTx;
   submitter?: ISubmitter;
-  /** Optional builder to verify completeness before submitting raw CBOR. */
-  builder?: TxBuilder;
-  /** Optional provider + network to verify completeness before submitting raw CBOR. */
-  provider?: IFetcher & ISubmitter;
-  network?: NetworkInput;
 };
 
 // ------------------------------ Redeemers ------------------------------------
@@ -714,7 +661,7 @@ function assertUniqueCborMapKeys(bytes: Uint8Array, label: string): void {
   }
 }
 
-function assertTxIsValidFlag(txCbor: string): string {
+function assertTxIsValidFlag(txCbor: string): void {
   let items: core.TransactionItems;
   try {
     items = core.readTransactionItems(txCbor);
@@ -753,10 +700,6 @@ function assertTxIsValidFlag(txCbor: string): string {
       "Transaction has is_valid = false and cannot be signed or submitted safely.",
     );
   }
-  return core.blake2b
-    .hash(core.HexBlob.fromBytes(items.top.items[0]!), 32)
-    .toString()
-    .toLowerCase();
 }
 
 // ------------------------ Transaction builders -------------------------------
@@ -1381,95 +1324,6 @@ export async function acceptFeePayerWitness(built: BuiltTx, witness: string): Pr
 }
 
 /**
- * Add a partial cosignature (via a `Signer` or a pre-built witness set CBOR)
- * using Mesh's `BuiltTx.sign()` / `BuiltTx.addWitnesses()` (via `fromCbor`
- * when given raw CBOR). Verifies `is_valid === true` before signing and drops
- * any unpriced extra witnesses automatically.
- */
-export async function addCosignature(
-  input: AddCosignatureInput,
-): Promise<CosignResult> {
-  if (input.signer === undefined && input.witness === undefined) {
-    throw new Error("Provide either `signer` or `witness` to addCosignature.");
-  }
-
-  const rawCbor = input.tx instanceof BuiltTx ? input.tx.partialTx : input.tx;
-  const rawTxHash = assertTxIsValidFlag(rawCbor);
-
-  if (input.expectedTxHash !== undefined) {
-    if (!/^[0-9a-f]{64}$/i.test(input.expectedTxHash)) {
-      throw new Error("Invalid expectedTxHash: expected 32-byte hex string.");
-    }
-    if (input.expectedTxHash.toLowerCase() !== rawTxHash) {
-      throw new Error(
-        `Transaction body hash (${rawTxHash}) does not match expectedTxHash (${input.expectedTxHash.toLowerCase()}).`,
-      );
-    }
-  }
-  if (input.inspection !== undefined) {
-    if (!input.inspection.ok) {
-      throw new Error(
-        `Refusing to cosign failed inspection: ${input.inspection.issues.join("; ")}`,
-      );
-    }
-    if (input.inspection.txHash?.toLowerCase() !== rawTxHash) {
-      throw new Error(
-        `Transaction body hash (${rawTxHash}) does not match inspection.txHash (${input.inspection.txHash ?? "null"}).`,
-      );
-    }
-  }
-  if (
-    typeof input.tx === "string" &&
-    input.signer !== undefined &&
-    input.expectedTxHash === undefined &&
-    input.inspection === undefined
-  ) {
-    throw new Error(
-      "Refusing to blind-sign raw CBOR in addCosignature: pass a verified `inspection` or `expectedTxHash` matching the transaction body hash.",
-    );
-  }
-
-  let built: BuiltTx;
-  if (input.tx instanceof BuiltTx) {
-    built = input.tx;
-  } else {
-    const builder =
-      input.builder ??
-      (input.network !== undefined
-        ? new TxBuilder({ network: input.network, provider: input.provider })
-        : undefined);
-    if (builder === undefined) {
-      throw new Error(
-        "Provide `builder` or `network` (with `provider` or `knownUtxos`) when cosigning raw CBOR.",
-      );
-    }
-    built = await builder.fromCbor(
-      input.tx,
-      input.knownUtxos !== undefined ? { knownUtxos: input.knownUtxos } : undefined,
-    );
-  }
-
-  if (input.witness !== undefined) {
-    await built.addWitnesses(input.witness);
-  }
-  if (input.signer !== undefined) {
-    await built.sign({ signers: [input.signer], partial: true });
-  }
-
-  const verified = (await signedKeyHashes(built.partialTx)).map((h) =>
-    h.toLowerCase(),
-  );
-  return {
-    built,
-    cbor: built.partialTx,
-    txHash: built.txHash,
-    signedKeyHashes: verified,
-    missing: built.missing,
-    complete: built.signedTx !== undefined,
-  };
-}
-
-/**
  * Inspect which campaign `approvers` listed in `tx`'s `required_signers` have
  * provided verified Ed25519 signatures and which are still missing. Refuses
  * transactions with `is_valid = false`.
@@ -1497,64 +1351,14 @@ export async function missingApprovers(options: {
   return { required, signed, missing };
 }
 
-/**
- * Verify `is_valid === true` and completeness of a signed transaction, then
- * submit it and return its transaction hash.
- */
-export async function submitSignedTx(
-  input: SubmitSignedTxInput,
-): Promise<string> {
-  const cbor = input.tx instanceof BuiltTx ? input.tx.partialTx : input.tx;
-  assertTxIsValidFlag(cbor);
-
-  if (input.tx instanceof BuiltTx) {
-    if (input.tx.missing.length > 0) {
-      const missingHashes = input.tx.missing.map((m) => m.keyHash).join(", ");
-      throw new Error(
-        `Transaction is missing required signatures: ${missingHashes}`,
-      );
-    }
-    await input.tx.submit(
-      input.submitter !== undefined ? { submitter: input.submitter } : undefined,
-    );
-    return input.tx.txHash;
+/** Submit a transaction built locally. Exchanged bytes must pass through submitReviewedCosign. */
+export async function submitSignedTx(input: SubmitSignedTxInput): Promise<string> {
+  if (!(input.tx instanceof BuiltTx)) throw new Error("Submit exchanged transaction bytes through a strict review.");
+  assertTxIsValidFlag(input.tx.partialTx);
+  if (input.tx.missing.length > 0) {
+    const missing = input.tx.missing.map(key => key.keyHash).join(", ");
+    throw new Error(`Transaction is missing required signatures: ${missing}`);
   }
-
-  const builder =
-    input.builder ??
-    (input.network !== undefined && input.provider !== undefined
-      ? new TxBuilder({ network: input.network, provider: input.provider })
-      : undefined);
-  if (builder !== undefined) {
-    const loaded = await builder.fromCbor(input.tx);
-    if (loaded.missing.length > 0) {
-      const missingHashes = loaded.missing.map((m) => m.keyHash).join(", ");
-      throw new Error(
-        `Transaction is missing required signatures: ${missingHashes}`,
-      );
-    }
-    const submitter = input.submitter ?? input.provider;
-    await loaded.submit(submitter !== undefined ? { submitter } : undefined);
-    return loaded.txHash;
-  }
-
-  const submitter = input.submitter ?? input.provider;
-  if (submitter === undefined) {
-    throw new Error("Provide `submitter` or `provider` to submit raw transaction CBOR.");
-  }
-  const rawTx = core.Transaction.fromCbor(core.TxCBOR(input.tx));
-  const required = (rawTx.toCore().body.requiredExtraSignatures ?? []).map((h) =>
-    String(h).toLowerCase(),
-  );
-  const verified = new Set(
-    (await signedKeyHashes(input.tx)).map((h) => h.toLowerCase()),
-  );
-  const missing = required.filter((h) => !verified.has(h));
-  if (missing.length > 0) {
-    throw new Error(
-      `Transaction is missing required signatures: ${missing.join(", ")}`,
-    );
-  }
-  await submitter.submitTx(input.tx);
-  return resolveTxHash(input.tx);
+  await input.tx.submit(input.submitter ? { submitter: input.submitter } : undefined);
+  return input.tx.txHash;
 }

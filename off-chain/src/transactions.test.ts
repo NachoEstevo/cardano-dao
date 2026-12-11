@@ -35,7 +35,6 @@ import {
 } from "./protocol.js";
 import { protocolSettingsData, type SettingsRef } from "./settings.js";
 import {
-  addCosignature,
   acceptFeePayerWitness,
   buildContributeTx,
   buildCreateCampaignTx,
@@ -820,7 +819,7 @@ describe("minimal cosigning helpers", () => {
     expect(built.missing).toEqual([]);
   });
 
-  it("collects 2-of-3 cosignatures via fromCbor, tracks missingApprovers, and rejects is_valid = false", async () => {
+  it("tracks two signatures on a locally built payment and rejects an invalid submission", async () => {
     const w1 = await freshWallet();
     const w2 = await freshWallet();
     const w3 = await freshWallet();
@@ -853,66 +852,18 @@ describe("minimal cosigning helpers", () => {
       now: FUNDING_DEADLINE + 1_000,
     });
 
-    // Approver 1 signs partially.
-    const step1 = await addCosignature({ tx: pay.built, signer: w1.wallet });
-    expect(step1.complete).toBe(false);
-    expect(step1.txHash).toBe(pay.txHash);
-    expect(
-      await missingApprovers({ tx: step1.cbor, approvers: terms.approvers }),
-    ).toEqual({
-      required: [w1.keyHash, w2.keyHash],
-      signed: [w1.keyHash],
-      missing: [w2.keyHash],
-    });
+    await pay.built.sign({ signers: [w1.wallet], partial: true });
+    expect(pay.built.signedTx).toBeUndefined();
+    expect((await missingApprovers({ tx: pay.built.partialTx, approvers: terms.approvers })).missing).toEqual([w2.keyHash]);
+    await expect(submitSignedTx({ tx: pay.built, submitter: provider })).rejects.toThrow(/missing required signatures/i);
 
-    // Incomplete tx cannot be submitted.
-    await expect(
-      submitSignedTx({ tx: step1.built, submitter: provider }),
-    ).rejects.toThrow(/missing required signatures/i);
-
-    // Approver 2 cannot blind-sign raw CBOR without inspection or expectedTxHash.
-    const knownUtxos = [live.utxo, REF_SCRIPT_UTXO, ...payerSnapshot.utxos];
-    await expect(
-      addCosignature({
-        tx: step1.cbor,
-        signer: w2.wallet,
-        network: "preprod",
-        knownUtxos,
-      }),
-    ).rejects.toThrow(/blind-sign/i);
-
-    await expect(
-      addCosignature({
-        tx: step1.cbor,
-        signer: w2.wallet,
-        expectedTxHash: "00".repeat(32),
-        network: "preprod",
-        knownUtxos,
-      }),
-    ).rejects.toThrow(/does not match expectedTxHash/i);
-
-    // Approver 2 cosigns from raw CBOR using offline knownUtxos and verified txHash.
-    const step2 = await addCosignature({
-      tx: step1.cbor,
-      signer: w2.wallet,
-      expectedTxHash: pay.txHash,
-      network: "preprod",
-      knownUtxos,
-    });
-    expect(step2.complete).toBe(true);
-    expect(step2.txHash).toBe(pay.txHash);
-    expect(step2.missing).toEqual([]);
-    expect(
-      await missingApprovers({ tx: step2.cbor, approvers: terms.approvers }),
-    ).toEqual({
-      required: [w1.keyHash, w2.keyHash],
-      signed: [w1.keyHash, w2.keyHash],
-      missing: [],
-    });
-
+    // Both signers in this builder test own the original transaction they constructed.
+    // Imported exchange transactions cross the separate strict review boundary.
+    await pay.built.sign({ signers: [w2.wallet], partial: true });
+    expect((await missingApprovers({ tx: pay.built.partialTx, approvers: terms.approvers })).missing).toEqual([]);
     // Submitting complete tx succeeds and returns txHash.
     const submittedHash = await submitSignedTx({
-      tx: step2.built,
+      tx: pay.built,
       submitter: provider,
     });
     expect(submittedHash).toBe(pay.txHash);
@@ -920,24 +871,17 @@ describe("minimal cosigning helpers", () => {
 
     // Flip `is_valid` from true (0xf5) to false (0xf4) in the top-level CBOR
     // array `[body, witnessSet, isValid, auxiliaryData]` without touching body.
-    expect(step2.cbor.endsWith("f5f6")).toBe(true);
-    const tamperedCbor = `${step2.cbor.slice(0, -4)}f4f6`;
+    expect(pay.built.partialTx.endsWith("f5f6")).toBe(true);
+    const tamperedCbor = `${pay.built.partialTx.slice(0, -4)}f4f6`;
     expect(core.Transaction.fromCbor(core.TxCBOR(tamperedCbor)).isValid()).toBe(false);
 
     await expect(
       missingApprovers({ tx: tamperedCbor, approvers: terms.approvers }),
     ).rejects.toThrow(/is_valid = false/i);
     await expect(
-      addCosignature({
-        tx: tamperedCbor,
-        signer: w2.wallet,
-        network: "preprod",
-        knownUtxos,
-      }),
-    ).rejects.toThrow(/is_valid = false/i);
-    await expect(
-      submitSignedTx({ tx: tamperedCbor, submitter: provider }),
-    ).rejects.toThrow(/is_valid = false/i);
+      submitSignedTx({ tx: tamperedCbor as unknown as typeof pay.built, submitter: provider }),
+    ).rejects.toThrow(/strict review/i);
+    expect(provider.submitTx).toHaveBeenCalledTimes(1);
   });
 
   it("caps early-refund validity end at dueAt and rejects early refund once due", async () => {

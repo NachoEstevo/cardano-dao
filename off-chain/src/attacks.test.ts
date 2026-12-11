@@ -1,33 +1,27 @@
 import {
   BlockfrostProvider,
-  collateral,
   core,
   DEFAULT_PROTOCOL_PARAMETERS,
   DEFAULT_V1_COST_MODEL_LIST,
   DEFAULT_V2_COST_MODEL_LIST,
   DEFAULT_V3_COST_MODEL_LIST,
-  guard,
   type IFetcher,
   mConStr0,
   mConStr1,
-  output,
   pubKeyAddress,
   resolveScriptHash,
   scriptAddress,
   serializeAddressObj,
   serializeData,
   signedKeyHashes,
-  spend,
   TxBuilder,
   type UTxO,
-  validity,
 } from "@meshsdk/core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Blueprint } from "./blueprint.js";
 import {
   applyContribution,
-  applyPayment,
   type Campaign,
   campaignBalance,
   decodeCampaignDatum,
@@ -37,7 +31,7 @@ import {
   type Terms,
   validateTerms,
 } from "./campaign.js";
-import { inspectCosignTx, mergeCosignWitness } from "./cosign.js";
+import { mergeCosignWitness } from "./cosign.js";
 import { encodeAddressData, utf8ToHex } from "./datum.js";
 import {
   type CampaignProtocol,
@@ -48,7 +42,6 @@ import {
 } from "./protocol.js";
 import { protocolSettingsData, type SettingsRef } from "./settings.js";
 import {
-  addCosignature,
   buildContributeTx,
   buildCreateCampaignTx,
   buildPayTx,
@@ -63,7 +56,6 @@ import {
 const ADA = 1_000_000n;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-const BUDGET = { mem: 600_000, steps: 200_000_000 };
 
 // Minimal valid Plutus V3 compiled validators (different bodies -> different hashes).
 const CAMPAIGN_V3_CODE = "46010100222499";
@@ -998,270 +990,26 @@ describe("Part A.2: boundary & economic-edge bypasses", () => {
   });
 });
 
-// ===========================================================================
-// 3. Cosign deception attacks
-// ===========================================================================
-describe("Part A.3: cosign deception attacks", () => {
-  const tokenName = "ab".repeat(32);
-  const unit = PROTOCOL.policyId + tokenName;
-
-  async function buildCraftedPayTx(overrides: {
-    devAddress?: string;
-    devInlineDatum?: string;
-    feeLovelace?: bigint;
-    omitFeeOutput?: boolean;
-    extraApprover2Input?: UTxO;
-    collateralUtxo?: UTxO;
-    payer?: TestSigner;
-  } = {}) {
-    const camp = fundedCampaign();
-    const liveUtxo: UTxO = {
-      input: { txHash: "80".repeat(32), outputIndex: 0 },
-      output: {
-        address: PROTOCOL.address,
-        amount: [
-          { unit: "lovelace", quantity: campaignBalance(camp).toString() },
-          { unit, quantity: "1" },
-        ],
-        plutusData: encodeCampaignDatum(camp),
-      },
-    };
-    const payer = overrides.payer ?? approver1;
-    const feeUtxo = makeKeyUtxo(payer.address, 50n * ADA, "81".repeat(32), 0);
-    const colUtxo =
-      overrides.collateralUtxo ?? makeKeyUtxo(payer.address, 5n * ADA, "82".repeat(32), 0);
-    const evidence = "ipfs://QmDeliveryMilestone1";
-    const transition = applyPayment(camp, evidence);
-    const remaining = campaignBalance(camp) - transition.split.total;
-    const feeAmount = overrides.feeLovelace ?? transition.split.fee;
-
-    const parts = [
-      spend.plutus({
-        utxo: liveUtxo,
-        script: { code: PROTOCOL.scriptCbor, version: "V3" },
-        redeemer: { data: mConStr1([utf8ToHex(evidence)]), exUnits: BUDGET },
-      }),
-      ...(overrides.extraApprover2Input
-        ? [spend.pubKey({ utxo: overrides.extraApprover2Input })]
-        : []),
-      output({
-        address: PROTOCOL.address,
-        value: { lovelace: remaining, [unit]: 1n },
-        datum: {
-          type: "inline",
-          data: { type: "CBOR", content: encodeCampaignDatum(transition.campaign) },
-        },
-      }),
-      output({
-        address: overrides.devAddress ?? camp.terms.developer,
-        value: { lovelace: transition.split.developer },
-        ...(overrides.devInlineDatum
-          ? {
-              datum: {
-                type: "inline" as const,
-                data: { type: "CBOR" as const, content: overrides.devInlineDatum },
-              },
-            }
-          : {}),
-      }),
-      ...(!overrides.omitFeeOutput && feeAmount > 0n
-        ? [output({ address: camp.terms.feeTo, value: { lovelace: feeAmount } })]
-        : []),
-      guard.pubKey({ keyHash: approver1.keyHash }),
-      guard.pubKey({ keyHash: approver2.keyHash }),
-      collateral({ utxo: colUtxo }),
-      validity({ from: NOW - 60_000, until: NOW + 6 * HOUR_MS }),
-    ];
-
-    const builder = makeOfflineBuilder();
-    const built = await builder.build(parts, {
-      payer: {
-        changeAddress: payer.address,
-        utxos: overrides.extraApprover2Input
-          ? [feeUtxo, overrides.extraApprover2Input]
-          : [feeUtxo],
-      },
-    });
+describe("Exact witness serialization", () => {
+  it("preserves the non-canonical transaction body and ID across witness merges", async () => {
+    const campaign = fundedCampaign();
+    const id = "ab".repeat(32);
+    const unit = PROTOCOL.policyId + id;
+    const lovelace = campaignBalance(campaign);
     const knownUtxos = [
-      feeUtxo,
-      colUtxo,
-      ...(overrides.extraApprover2Input ? [overrides.extraApprover2Input] : []),
+      makeKeyUtxo(approver1.address, 50n * ADA, "81".repeat(32), 0),
+      makeKeyUtxo(approver1.address, 5n * ADA, "82".repeat(32), 0),
     ];
-    return { built, liveUtxo, knownUtxos };
-  }
-
-  it("catches stake-credential swap on developer payout address (same payment key, attacker stake key)", async () => {
-    const { built, liveUtxo, knownUtxos } = await buildCraftedPayTx({
-      devAddress: DEV_STOLEN_STAKE_ADDR,
+    const { built } = await buildPayTx({
+      provider: {} as IFetcher, network: "preprod", protocol: PROTOCOL, referenceScriptUtxo: null,
+      builder: new TxBuilder({ network: "preprod", params: DEFAULT_PROTOCOL_PARAMETERS,
+        costModels: [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST] }),
+      payer: { changeAddress: approver1.address, utxos: knownUtxos },
+      live: { id, unit, lovelace, campaign, utxo: { input: { txHash: "80".repeat(32), outputIndex: 0 },
+        output: { address: PROTOCOL.address, amount: [{ unit: "lovelace", quantity: String(lovelace) },
+          { unit, quantity: "1" }], plutusData: encodeCampaignDatum(campaign) } } },
+      evidence: "Delivery", approvers: [approver1.keyHash, approver2.keyHash], now: NOW,
     });
-    const partial = await mergeCosignWitness(built.tx, signWitnessSet(built.tx, approver1));
-
-    const report = await inspectCosignTx({
-      cbor: partial,
-      campaignAddress: PROTOCOL.address,
-      policyId: PROTOCOL.policyId,
-      tokenName,
-      liveCampaignUtxo: liveUtxo,
-      network: "preprod",
-      now: NOW,
-      knownUtxos,
-      approverKeyHash: approver2.keyHash,
-    });
-
-    expect(report.ok).toBe(false);
-    expect(report.issues.some((m) => /developer payout/i.test(m))).toBe(true);
-  });
-
-  it("catches is_valid = false bit flip after honest approver #1 signed (collateral burn attack)", async () => {
-    const { built, liveUtxo, knownUtxos } = await buildCraftedPayTx();
-    const honestSigned = await mergeCosignWitness(
-      built.tx,
-      signWitnessSet(built.tx, approver1),
-    );
-    const flipped = flipIsValidToFalse(honestSigned);
-
-    // Proof of why this attack is subtle: txHash and Ed25519 signature STILL verify!
-    expect(rawBodyHex(flipped)).toBe(rawBodyHex(honestSigned));
-    const stillVerified = await signedKeyHashes(flipped);
-    expect(stillVerified.map((h) => h.toLowerCase())).toContain(approver1.keyHash);
-
-    // Every cosign/submission guard must reject it.
-    const report = await inspectCosignTx({
-      cbor: flipped,
-      campaignAddress: PROTOCOL.address,
-      policyId: PROTOCOL.policyId,
-      tokenName,
-      liveCampaignUtxo: liveUtxo,
-      network: "preprod",
-      now: NOW,
-      knownUtxos,
-      approverKeyHash: approver2.keyHash,
-    });
-    expect(report.ok).toBe(false);
-    expect(report.issues.some((m) => /is_valid = false/i.test(m))).toBe(true);
-
-    await expect(
-      mergeCosignWitness(flipped, signWitnessSet(honestSigned, approver2)),
-    ).rejects.toThrow(/is_valid = false/i);
-
-    await expect(
-      addCosignature({
-        tx: flipped,
-        witness: signWitnessSet(honestSigned, approver2),
-        builder: makeOfflineBuilder(),
-        knownUtxos,
-      }),
-    ).rejects.toThrow(/is_valid = false/i);
-
-    await expect(
-      missingApprovers({ tx: flipped, approvers: [approver1.keyHash, approver2.keyHash] }),
-    ).rejects.toThrow(/is_valid = false/i);
-
-    await expect(
-      submitSignedTx({
-        tx: flipped,
-        submitter: { submitTx: vi.fn() },
-      }),
-    ).rejects.toThrow(/is_valid = false/i);
-  });
-
-  it("catches 1-lovelace protocol fee skim and omitted protocol fee output when fee >= 2 ADA", async () => {
-    // 1-lovelace skim on 6 ADA fee (5,999,999 lovelace instead of 6,000,000).
-    const skimmed = await buildCraftedPayTx({ feeLovelace: 6n * ADA - 1n });
-    const skimReport = await inspectCosignTx({
-      cbor: skimmed.built.tx,
-      campaignAddress: PROTOCOL.address,
-      policyId: PROTOCOL.policyId,
-      tokenName,
-      liveCampaignUtxo: skimmed.liveUtxo,
-      network: "preprod",
-      now: NOW,
-      knownUtxos: skimmed.knownUtxos,
-      approverKeyHash: approver2.keyHash,
-    });
-    expect(skimReport.ok).toBe(false);
-    expect(skimReport.issues.some((m) => /protocol fee payout.*5999999.*6000000/i.test(m))).toBe(
-      true,
-    );
-
-    // Completely omitted protocol fee output.
-    const omitted = await buildCraftedPayTx({ omitFeeOutput: true });
-    const omitReport = await inspectCosignTx({
-      cbor: omitted.built.tx,
-      campaignAddress: PROTOCOL.address,
-      policyId: PROTOCOL.policyId,
-      tokenName,
-      liveCampaignUtxo: omitted.liveUtxo,
-      network: "preprod",
-      now: NOW,
-      knownUtxos: omitted.knownUtxos,
-      approverKeyHash: approver2.keyHash,
-    });
-    expect(omitReport.ok).toBe(false);
-    expect(omitReport.issues.some((m) => /protocol fee payout/i.test(m))).toBe(true);
-  });
-
-  it("catches hidden extra input from approver #2's wallet (wallet-drain trap while cosigning)", async () => {
-    const victimUtxo = makeKeyUtxo(approver2.address, 250n * ADA, "88".repeat(32), 0);
-    const { built, liveUtxo, knownUtxos } = await buildCraftedPayTx({
-      extraApprover2Input: victimUtxo,
-    });
-
-    const report = await inspectCosignTx({
-      cbor: built.tx,
-      campaignAddress: PROTOCOL.address,
-      policyId: PROTOCOL.policyId,
-      tokenName,
-      liveCampaignUtxo: liveUtxo,
-      network: "preprod",
-      now: NOW,
-      knownUtxos,
-      approverKeyHash: approver2.keyHash,
-    });
-
-    expect(report.ok).toBe(false);
-    expect(report.spendsApproverInputs).toBe(true);
-    expect(report.issues.some((m) => /inspecting approver/i.test(m))).toBe(true);
-
-    // Hidden collateral input belonging to approver #2 is also caught.
-    const victimCol = makeKeyUtxo(approver2.address, 5n * ADA, "89".repeat(32), 0);
-    const colAttack = await buildCraftedPayTx({ collateralUtxo: victimCol });
-    const colReport = await inspectCosignTx({
-      cbor: colAttack.built.tx,
-      campaignAddress: PROTOCOL.address,
-      policyId: PROTOCOL.policyId,
-      tokenName,
-      liveCampaignUtxo: colAttack.liveUtxo,
-      network: "preprod",
-      now: NOW,
-      knownUtxos: colAttack.knownUtxos,
-      approverKeyHash: approver2.keyHash,
-    });
-    expect(colReport.ok).toBe(false);
-    expect(colReport.spendsApproverInputs).toBe(true);
-    expect(colReport.issues.some((m) => /collateral/i.test(m))).toBe(true);
-
-    // Inline datum smuggled onto developer payout is caught off-chain too.
-    const datumSmuggle = await buildCraftedPayTx({
-      devInlineDatum: serializeData(mConStr0([]), "Mesh"),
-    });
-    const datumReport = await inspectCosignTx({
-      cbor: datumSmuggle.built.tx,
-      campaignAddress: PROTOCOL.address,
-      policyId: PROTOCOL.policyId,
-      tokenName,
-      liveCampaignUtxo: datumSmuggle.liveUtxo,
-      network: "preprod",
-      now: NOW,
-      knownUtxos: datumSmuggle.knownUtxos,
-      approverKeyHash: approver2.keyHash,
-    });
-    expect(datumReport.ok).toBe(false);
-    expect(datumReport.issues.some((m) => /must not carry a datum/i.test(m))).toBe(true);
-  });
-
-  it("preserves exact non-canonical txBody bytes and txHash during mergeCosignWitness without re-encoding", async () => {
-    const { built, knownUtxos } = await buildCraftedPayTx();
     const nonCanonical = makeNonCanonicalBodyTx(built.tx);
     const nonCanonicalBody = rawBodyHex(nonCanonical);
     const nonCanonicalHash = core.blake2b
