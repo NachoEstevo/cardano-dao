@@ -60,6 +60,7 @@ export type ResolvedProtocolState =
       readonly source: "registry" | "session";
       readonly protocol: CampaignProtocol;
       readonly settingsDeployment: SettingsDeployment | null;
+      readonly matchesPublicDeployment?: boolean;
       readonly referenceScriptHint?: ReferenceScriptLocation;
       readonly hashVerification: Extract<DeploymentVerification, { ok: true }> | null;
     }
@@ -385,6 +386,7 @@ export async function resolveProtocolState(params: {
       settingsDeployment,
       referenceScriptHint,
       hashVerification,
+      matchesPublicDeployment: !params.devnet && offchain.getDeployment(network)?.scriptHash === protocol.scriptHash,
     };
   } catch (err) {
     return {

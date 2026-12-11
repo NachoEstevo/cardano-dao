@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { campaignLink } from "./campaignLink";
 import * as library from "../lib/offchain";
 import {
   parseManualSettingsRef,
@@ -87,6 +88,16 @@ describe("protocol configuration parsing and blueprint verification", () => {
         tokenName: "abc",
       }).ok,
     ).toBe(false);
+  });
+
+  it("shares the public URL for a saved override of the registered deployment", async () => {
+    const deployment = (await library.loadOffChainLibrary()).getDeployment("preprod")!;
+    const override = { kind: "deployment" as const, settings: deployment.settings };
+    const id = "ab".repeat(32);
+    const ready = await resolveProtocolState({ network: "preprod", override });
+    expect(campaignLink(id, ready)).toBe(`https://rally-cardano-preprod.vercel.app/#/campaign/${id}`);
+    const devnet = await resolveProtocolState({ network: "preprod", override, devnet: true });
+    expect(campaignLink(id, devnet)).toBe(`#/campaign/${id}`);
   });
 
   it("never loads the public Preprod registry for a local devnet", async () => {

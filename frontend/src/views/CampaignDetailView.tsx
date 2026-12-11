@@ -128,7 +128,7 @@ export function CampaignDetailView({
 
   const tx = useCampaignTx(live, (receipt) => {
     if (receipt.walletSynced) void wallet.refreshSession();
-    if (!receipt.closingAction) void refresh();
+    void refresh();
   });
 
   const terms = (live ?? data?.closure?.live)?.campaign.terms;
@@ -240,8 +240,8 @@ function ClosedCampaign({ live, action, children }: {
         </header>
         <p className="lede">
           {action === "pay"
-            ? "Everything was delivered and paid for."
-            : "Everyone got their share back."}
+            ? "The final milestone payment was released."
+            : "The contract returned the remaining funds to the recorded recipients."}
         </p>
         {children}
         <a className="btn btn--primary btn--lg" href="#/campaigns">

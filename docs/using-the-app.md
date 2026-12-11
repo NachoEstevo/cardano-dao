@@ -42,6 +42,8 @@ server reads the key and makes the provider requests. When the deployment loads,
    Preprod receive address. A local devnet uses funds from its own instance.
    [Cardano testnet faucet](https://docs.cardano.org/cardano-testnets/tools/faucet)
 
+A connected backer sees **A refund is available** in the dashboard when an unpaid deadline passes. Open the campaign to see the amount owed to this wallet, each payout address and the sponsor reserve. Any connected wallet can activate the whole refund. The sender pays the network fee. These notices appear inside the app.
+
 ## Contribute 10 tADA and get it back
 
 This exercise uses one wallet as sponsor, contributor, and approver. Choose a
@@ -66,8 +68,9 @@ and collateral. The reserve stays in the campaign until it closes.
    Once the displayed milestone deadline passes, look for **Refund due**. Use
    the **Refresh on-chain state** icon on the campaign picture if needed.
 5. Open **Who gets what** to check the refund address and amount. Check the
-   sponsor reserve above it. Select **Refund 10 tADA** and approve in your
-   wallet. After **Campaign refunded**, save the closing transaction ID. The
+   sponsor reserve above it. Select **Review refund and fee**. The app builds
+   the transaction and displays the exact network fee. Select **Sign refund in
+   Lace** (or the connected wallet) and approve the same transaction there. After **Campaign refunded**, save the closing transaction ID. The
    contribution address receives 10 tADA and the sponsor receives the reserve.
    On Preprod, use the explorer link to check both outputs. The submitting
    wallet pays the network fee. The campaign closes and leaves the live list.
