@@ -8,6 +8,7 @@
 // "cardao-build-off-chain/node" subpath so they never reach a browser bundle.
 export * from "./blueprint.js";
 export * from "./campaign.js";
+export * from "./cosign.js";
 export * from "./deployments.js";
 export * from "./protocol.js";
 export * from "./settings.js";
