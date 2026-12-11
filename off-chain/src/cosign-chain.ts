@@ -11,22 +11,25 @@ type Ref = UTxO["input"];
 export type CosignWallet = Omit<StrictCosignContext["wallet"], "signer">;
 export type { StrictCosignReview } from "./cosign-strict.js";
 
+/** A fixed verification message safe to display to a person inspecting the transaction. */
+export class CosignReviewError extends Error {}
+
 const id = (r: Ref) => r.txHash + "#" + r.outputIndex;
 const MAX_FEE = 2_000_000n;
 const MAX_COLLATERAL = 5_000_000n;
 
 function checkedHex(raw: unknown, maxBytes: number) {
   if (typeof raw !== "string" || raw.length > 2 * maxBytes || !/^(?:[0-9a-f]{2})+$/i.test(raw)) {
-    throw new Error("The chain provider did not return the original transaction bytes.");
+    throw new CosignReviewError("The chain provider did not return the original transaction bytes.");
   }
   return core.HexBlob(raw.toLowerCase());
 }
 
 async function yaciBody(provider: YaciProvider, hash: string) {
   const info = await provider.get(`txs/${hash}`);
-  if (info?.hash !== hash || !Number.isSafeInteger(info.block_height) || info.block_height < 0) throw new Error("The chain did not locate the input transaction.");
+  if (info?.hash !== hash || !Number.isSafeInteger(info.block_height) || info.block_height < 0) throw new CosignReviewError("The chain did not locate the input transaction.");
   const block = await provider.get(`blocks/${info.block_height}`);
-  if (typeof block?.hash !== "string" || !/^[0-9a-f]{64}$/.test(block.hash)) throw new Error("The input block could not be located.");
+  if (typeof block?.hash !== "string" || !/^[0-9a-f]{64}$/.test(block.hash)) throw new CosignReviewError("The input block could not be located.");
   const raw = await provider.get(`blocks/${block.hash}/cbor/hex`);
   const reader = new core.CborReader(checkedHex(raw?.cborHex, 1024 * 1024));
   reader.readStartArray(); // Hard-fork envelope [era, block].
@@ -38,7 +41,7 @@ async function yaciBody(provider: YaciProvider, hash: string) {
     const body = core.HexBlob.fromBytes(reader.readEncodedValue());
     if (core.blake2b.hash(body, 32).toString() === hash) return body;
   }
-  throw new Error("The original input transaction was not found in its block.");
+  throw new CosignReviewError("The original input transaction was not found in its block.");
 }
 
 async function parentBody(provider: IFetcher, hash: string) {
@@ -54,7 +57,7 @@ async function parentBody(provider: IFetcher, hash: string) {
   }
   // The hash is taken over the original bytes, including any noncanonical map ordering.
   if (core.blake2b.hash(body, 32).toString() !== hash) {
-    throw new Error("The input does not match the original transaction on this chain.");
+    throw new CosignReviewError("The input does not match the original transaction on this chain.");
   }
   return { body, tx: core.TransactionBody.fromCbor(body) };
 }
@@ -73,7 +76,7 @@ function unspentReader(provider: IFetcher) {
     const { body, tx } = await parent;
     const outputs = tx.outputs();
     const previous = ref.outputIndex === outputs.length ? tx.collateralReturn() : outputs[ref.outputIndex];
-    if (!previous) throw new Error("A transaction input has no matching original output.");
+    if (!previous) throw new CosignReviewError("A transaction input has no matching original output.");
     const address = previous.address().toBech32();
     let available = byAddress.get(address);
     if (!available) {
@@ -81,7 +84,7 @@ function unspentReader(provider: IFetcher) {
       byAddress.set(address, available);
     }
     if (!(await available).some(u => id(u.input) === id(ref))) {
-      throw new Error("A transaction input is no longer unspent on this chain.");
+      throw new CosignReviewError("A transaction input is no longer unspent on this chain.");
     }
     return { body, address: String(address) };
   }
@@ -100,9 +103,14 @@ export async function inspectLiveCosignTx(cbor: string, options: {
   provider: IFetcher; network: NetworkInput; protocol: CampaignProtocol; wallet: CosignWallet | null;
 }) {
   const { provider, network, protocol, wallet } = options;
-  if (cbor.length > 32768 || !/^(?:[0-9a-f]{2})+$/i.test(cbor)) throw new Error("Invalid transaction bytes.");
-  const transaction = core.Transaction.fromCbor(core.TxCBOR(cbor));
-  if (!transaction.isValid()) throw new Error("This transaction has is_valid = false.");
+  if (cbor.length > 32768 || !/^(?:[0-9a-f]{2})+$/i.test(cbor)) throw new CosignReviewError("Invalid transaction bytes.");
+  let transaction: core.Transaction;
+  try {
+    transaction = core.Transaction.fromCbor(core.TxCBOR(cbor));
+  } catch {
+    throw new CosignReviewError("The transaction bytes are incomplete or invalid.");
+  }
+  if (!transaction.isValid()) throw new CosignReviewError("This transaction has is_valid = false.");
   const body = transaction.body();
   const inputs = body.inputs().values().map(input => ({
     txHash: String(input.transactionId()), outputIndex: Number(input.index()),
@@ -112,15 +120,15 @@ export async function inspectLiveCosignTx(cbor: string, options: {
     listCampaigns(provider, protocol), chainTime(provider), provider.fetchProtocolParameters(Number.NaN),
   ]);
   const matches = campaigns.filter(c => spent.has(id(c.utxo.input)));
-  if (matches.length !== 1) throw new Error("The transaction must spend exactly one live campaign in this deployment.");
+  if (matches.length !== 1) throw new CosignReviewError("The transaction must spend exactly one live campaign in this deployment.");
   const live = matches[0]!;
-  if (Math.abs(Date.now() - now) > 180_000) throw new Error("The chain tip is too far from the current time to approve this transaction.");
+  if (Math.abs(Date.now() - now) > 180_000) throw new CosignReviewError("The chain tip is too far from the current time to approve this transaction.");
   const read = unspentReader(provider);
   const funding = inputs.find(ref => id(ref) !== id(live.utxo.input));
-  if (!funding) throw new Error("The fee payer must supply a funding input.");
+  if (!funding) throw new CosignReviewError("The fee payer must supply a funding input.");
   const payer = await read(funding);
   const key = parseAddress(payer.address)?.payment;
-  if (key?.kind !== "key") throw new Error("The fee payer must fund the transaction from a payment key.");
+  if (key?.kind !== "key") throw new CosignReviewError("The fee payer must fund the transaction from a payment key.");
   const required = body.requiredSigners()?.values().map(k => k.value()) ?? [];
   const keys = wallet?.paymentKeys ?? [];
   await core.Crypto.ready();
@@ -128,7 +136,7 @@ export async function inspectLiveCosignTx(cbor: string, options: {
   const requested = keys.filter(k => required.includes(k));
   const signer = requested.find(k => !present.has(k)) ?? null;
   const models = await provider.fetchCostModels();
-  if (!models[2]?.length) throw new Error("The provider did not supply a current Plutus V3 cost model.");
+  if (!models[2]?.length) throw new CosignReviewError("The provider did not supply a current Plutus V3 cost model.");
   const config = networkConfig(network);
   const evaluator = new core.OfflineEvaluatorScalus(provider, undefined, config.slotConfig, models);
   const result = await inspectCosignTxStrict(cbor, {
@@ -142,19 +150,19 @@ export async function inspectLiveCosignTx(cbor: string, options: {
     readUnspent: async ref => (await read(ref)).body,
     evaluateTx: (tx, utxos) => evaluator.evaluateTx(tx, utxos),
   });
-  if (!result.ok) throw new Error(result.reason);
+  if (!result.ok) throw new CosignReviewError(result.reason);
   const signWith: StrictCosignReview["signWith"] = sign => {
-    if (Date.now() >= result.validUntil) throw new Error("The transaction expired before the wallet could sign.");
+    if (Date.now() >= result.validUntil) throw new CosignReviewError("The transaction expired before the wallet could sign.");
     return result.signWith(sign);
   };
   return { review: Object.freeze({ ...result, signWith }), campaign: live };
 }
 
 export async function submitReviewedCosign(review: StrictCosignReview, submitter: ISubmitter) {
-  if (review.missing.length) throw new Error("This transaction still needs approver signatures.");
-  if (Date.now() >= review.validUntil) throw new Error("The transaction expired before submission.");
+  if (review.missing.length) throw new CosignReviewError("This transaction still needs approver signatures.");
+  if (Date.now() >= review.validUntil) throw new CosignReviewError("The transaction expired before submission.");
   const submitted = await submitter.submitTx(review.cbor);
-  if (submitted.toLowerCase() !== review.txHash) throw new Error("The provider returned a different transaction ID.");
+  if (submitted.toLowerCase() !== review.txHash) throw new CosignReviewError("The provider returned a different transaction ID.");
   return review.txHash;
 }
 

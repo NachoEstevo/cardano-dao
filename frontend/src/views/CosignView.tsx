@@ -30,13 +30,23 @@ function snapshot(wallet: CosignWallet) {
   return JSON.stringify([[...wallet.paymentKeys].sort(), wallet.inputs.map(i => i.txHash + "#" + i.outputIndex).sort()]);
 }
 
+async function reviewErrorMessage(error: unknown) {
+  const fallback = mapChainError(error).message;
+  try {
+    const lib = await loadOffChainLibrary();
+    return error instanceof lib.CosignReviewError ? error.message : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 async function reviewTransaction(cbor: string, protocol: CampaignProtocol, plan: ProviderPlan, session: ConnectedWalletSession | null) {
   const [lib, mesh, provider] = await Promise.all([loadOffChainLibrary(), loadMeshCore(), createMeshProvider(plan)]);
   const networkName = resolveCosignNetwork(plan.network, plan.kind === "devnet");
   const network = await lib.resolveCampaignNetwork(networkName, provider);
   const identity = session && {
     expectedNetwork: plan.network, expectedChangeAddressHex: session.rawChangeAddressHex,
-    expectedNetworkMagic: mesh.networkConfig(network).magic,
+    expectedNetworkMagic: mesh.networkConfig(network).magic, providerPlan: plan, allowEmptyWallet: true,
   };
   if (session && identity) await verifyWalletIdentityBeforeSign(session.api, identity);
   const inventory = session ? await readCosignWallet(session) : null;
@@ -111,7 +121,9 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
       setReviewed(checked); setState({ phase: "idle" });
     } catch (e) {
       if (ticket !== generation.current) return;
-      setError(mapChainError(e).message); setState({ phase: "idle" });
+      const message = await reviewErrorMessage(e);
+      if (ticket !== generation.current) return;
+      setError(message); setState({ phase: "idle" });
     }
   }, [reset, protocol, network, providerPlan, session]);
 
@@ -169,9 +181,12 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
       }
     } catch (e) {
       if (ticket !== generation.current) return;
-      if (submitted) setError(`Submitted ${submitted}. ${mapChainError(e).message}`);
+      const detail = e instanceof Error && "code" in e && e.code === "SCRIPT_FAILED"
+        ? "Script execution failed on chain. The collateral was charged." : await reviewErrorMessage(e);
+      if (ticket !== generation.current) return;
+      if (submitted) setError(`Submitted ${submitted}. ${detail}`);
       else if (attempted) setError(`The provider did not acknowledge the submission. Check transaction ID ${attempted} on chain before trying again.`);
-      else setError(mapChainError(e).message);
+      else setError(detail);
       setReviewed(null); setState({ phase: "idle" });
     }
   };

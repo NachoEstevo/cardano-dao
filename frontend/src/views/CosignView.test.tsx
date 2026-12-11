@@ -204,7 +204,10 @@ describe("Approver wallet review", () => {
       const after = await inspect(signed.cbor);
       expect(after.review.missing).toEqual([]);
       expect(after.review.txHash).toBe(f.txHash);
-      await expect(inspect(parsed.cbor.slice(0, -2))).rejects.toThrow();
+      await expect(inspect(parsed.cbor.slice(0, -2))).rejects.toBeInstanceOf(f.offchain.CosignReviewError);
+      const closed = { ...f.provider, fetchAddressUTxOs: async () => [] };
+      await expect(f.offchain.inspectLiveCosignTx(parsed.cbor, { protocol: f.protocol, network: "preprod",
+        provider: closed as never, wallet: keys })).rejects.toThrow(/live campaign/);
       await expect(f.offchain.inspectLiveCosignTx(parsed.cbor, { protocol: f.protocol, network: "preprod",
         provider: f.provider as never, wallet: { ...keys, inputs: [f.knownUtxos[0]!.input] } })).rejects.toThrow(/wallet/);
     } finally { vi.restoreAllMocks(); }
