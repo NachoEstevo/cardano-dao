@@ -36,6 +36,7 @@ import {
 import { protocolSettingsData, type SettingsRef } from "./settings.js";
 import {
   addCosignature,
+  acceptFeePayerWitness,
   buildContributeTx,
   buildCreateCampaignTx,
   buildPayTx,
@@ -767,6 +768,18 @@ describe("minimal cosigning helpers", () => {
     const keyHash = deserializeAddress(address).pubKeyHash.toLowerCase();
     return { wallet, address, keyHash };
   }
+
+  it("requires the fee payer to sign before sharing a newly built transaction", async () => {
+    const payer = await freshWallet();
+    const snapshot = makePayerSnapshot(payer.address);
+    const built = await makeOfflineBuilder().build([
+      output({ address: payer.address, value: { lovelace: 2_000_000n } }),
+    ], { payer: snapshot });
+    await expect(acceptFeePayerWitness(built, "a0")).rejects.toThrow(/fee payer/);
+    const signed = await acceptFeePayerWitness(built, await payer.wallet.signTxWitnesses(built.tx));
+    expect(core.withoutKeyWitnesses(signed)).toBe(core.withoutKeyWitnesses(built.tx));
+    expect(built.missing).toEqual([]);
+  });
 
   it("collects 2-of-3 cosignatures via fromCbor, tracks missingApprovers, and rejects is_valid = false", async () => {
     const w1 = await freshWallet();

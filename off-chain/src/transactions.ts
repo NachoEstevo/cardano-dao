@@ -1324,6 +1324,18 @@ export async function buildRefundTx(input: RefundInput): Promise<BuiltCampaignTx
 
 // ----------------------- Minimal cosigning helpers ---------------------------
 
+/** Verify the fee payer has signed every funding and collateral key of this newly built transaction. */
+export async function acceptFeePayerWitness(built: BuiltTx, witness: string): Promise<string> {
+  await built.addWitnesses(witness);
+  if (built.missing.some(key => key.roles.includes("input") || key.roles.includes("collateral"))) {
+    throw new Error("The fee payer must sign for all funding inputs and collateral before sharing.");
+  }
+  if (core.withoutKeyWitnesses(built.partialTx) !== core.withoutKeyWitnesses(built.tx)) {
+    throw new Error("The wallet changed the original transaction.");
+  }
+  return built.partialTx;
+}
+
 /**
  * Add a partial cosignature (via a `Signer` or a pre-built witness set CBOR)
  * using Mesh's `BuiltTx.sign()` / `BuiltTx.addWitnesses()` (via `fromCbor`
