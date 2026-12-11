@@ -12,9 +12,9 @@ import {
   toUtcDateTimeLocalValue,
 } from "../chain/format";
 import {
-  confirmCampaignTx,
   fetchProtocolRules,
   loadCampaignChain,
+  submitCampaignTx,
   type ResolvedProtocolState,
   type SessionProtocolOverride,
 } from "../chain/protocol";
@@ -127,6 +127,7 @@ export function CreateCampaignView({
     txState.phase === "awaiting-signature" ||
     txState.phase === "submitting" ||
     txState.phase === "confirming";
+  const submissionPending = txState.phase === "submitted" || txState.phase === "submission-uncertain";
 
   const protocolClosed = usingLiveRules && !activeRules.open;
   const canSubmitOnChain =
@@ -215,7 +216,7 @@ export function CreateCampaignView({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setShowErrors(true);
-    if (isBusy) return;
+    if (isBusy || submissionPending) return;
 
     const latestEval = await evaluateCreateDraft(draft, activeRules, Date.now());
     setEvaluation(latestEval);
@@ -280,8 +281,8 @@ export function CreateCampaignView({
         expectedNetwork: providerPlan.network,
         expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
-      });
         providerPlan,
+      });
 
       setTxState({
         phase: "awaiting-signature",
@@ -289,13 +290,7 @@ export function CreateCampaignView({
       });
       await built.built.sign({ signers: [session.api], partial: false });
 
-      setTxState({ phase: "submitting", txHash: built.txHash });
-      const submittedHash = await offchain.submitSignedTx({
-        tx: built.built,
-        submitter: provider,
-      });
-      setTxState({ phase: "confirming", txHash: submittedHash });
-      const receipt = await confirmCampaignTx(built, session);
+      const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, onProgress: setTxState });
       if (receipt.phase !== "rejected") setCreatedCampaignId(built.summary.campaignId ?? null);
       setTxState(receipt);
       if (receipt.phase === "confirmed" && receipt.walletSynced) void wallet.refreshSession();
@@ -810,6 +805,7 @@ export function CreateCampaignView({
                       loading={isBusy}
                       disabled={
                         !canSubmitOnChain ||
+                        submissionPending ||
                         wallet.session.isWrongNetwork ||
                         protocolClosed
                       }
@@ -834,7 +830,7 @@ export function CreateCampaignView({
                 {createdCampaignId ? (
                   <Notice
                     tone="success"
-                    title={txState.phase === "confirmed" ? "Campaign minted on chain" : "Campaign transaction submitted"}
+                    title={txState.phase === "confirmed" ? "Campaign minted on chain" : "Check campaign on chain"}
                     action={
                       <a
                         className="btn btn--primary btn--sm"

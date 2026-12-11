@@ -13,7 +13,7 @@ export type TxLifecycleState =
   | { readonly phase: "failed"; readonly error: MappedError };
 
 export type TxReceipt = {
-  readonly phase: "confirmed" | "submitted" | "rejected";
+  readonly phase: "confirmed" | "submitted" | "submission-uncertain" | "rejected";
   readonly txHash: string;
   readonly feeLovelace?: bigint;
   readonly walletSynced?: boolean;
@@ -66,8 +66,12 @@ export function TxStatus({ state }: TxStatusProps) {
         </Notice>
       );
     case "submitted":
+    case "submission-uncertain":
       return (
-        <Notice tone="warning" title="Transaction submitted">
+        <Notice
+          tone="warning"
+          title={state.phase === "submitted" ? "Transaction submitted" : "Submission status unknown"}
+        >
           <p>Check this transaction hash on chain before signing again.</p>
           <p className="mono">{state.txHash}</p>
         </Notice>

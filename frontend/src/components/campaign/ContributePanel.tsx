@@ -3,7 +3,7 @@ import type { CampaignProtocol, LiveCampaign, ReferenceScriptLocation } from "ca
 
 import type { ProviderPlan } from "../../chain/config";
 import { adaUnitForNetwork, formatAda, formatUtcDateTime } from "../../chain/format";
-import { confirmCampaignTx, loadCampaignChain } from "../../chain/protocol";
+import { loadCampaignChain, submitCampaignTx } from "../../chain/protocol";
 import { Button, Card, Field, Notice, TxStatus, type TxLifecycleState, type TxReceipt } from "../../ui";
 import { verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
@@ -44,11 +44,12 @@ export function ContributePanel({
     txState.phase === "awaiting-signature" ||
     txState.phase === "submitting" ||
     txState.phase === "confirming";
+  const submissionPending = txState.phase === "submitted" || txState.phase === "submission-uncertain";
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (isBusy || !check.ok) return;
+    if (isBusy || submissionPending || !check.ok) return;
 
     const session = wallet.session;
     if (!session) {
@@ -93,8 +94,8 @@ export function ContributePanel({
         expectedNetwork: providerPlan.network,
         expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
-      });
         providerPlan,
+      });
 
       setTxState({
         phase: "awaiting-signature",
@@ -102,14 +103,7 @@ export function ContributePanel({
       });
       await built.built.sign({ signers: [session.api], partial: false });
 
-      setTxState({ phase: "submitting", txHash: built.txHash });
-      const submittedHash = await offchain.submitSignedTx({
-        tx: built.built,
-        submitter: provider,
-      });
-
-      setTxState({ phase: "confirming", txHash: submittedHash });
-      const receipt = await confirmCampaignTx(built, session);
+      const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, onProgress: setTxState });
       setTxState(receipt);
       if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
     } catch (err) {
@@ -178,7 +172,7 @@ export function ContributePanel({
               type="submit"
               variant="primary"
               loading={isBusy}
-              disabled={!check.ok || wallet.session.isWrongNetwork}
+              disabled={!check.ok || submissionPending || wallet.session.isWrongNetwork}
             >
               {isBusy
                 ? "Processing..."

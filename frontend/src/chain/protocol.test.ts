@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import * as library from "../lib/offchain";
 import {
   parseManualSettingsRef,
   parseSessionProtocolJson,
   resolveProtocolState,
+  submitCampaignTx,
 } from "./protocol";
 
 const SAMPLE_TX_HASH = "aa".repeat(32);
@@ -144,5 +146,38 @@ describe("protocol configuration parsing and blueprint verification", () => {
       status: "error",
       message: expect.stringContaining(SAMPLE_SCRIPT_HASH),
     });
+  }, 20_000);
+});
+
+describe("campaign submission receipts", () => {
+  it.each([
+    ["SUBMIT_FAILED", "CONFIRM_TIMEOUT", "submission-uncertain"],
+    [null, "CONFIRM_TIMEOUT", "submitted"],
+    [null, "SCRIPT_FAILED", "rejected"],
+  ])("retains the transaction hash after %s and %s", async (submitError, inclusionError, phase) => {
+    const offchain = await library.loadOffChainLibrary();
+    const submitSignedTx = vi.fn().mockImplementation(() => {
+      if (submitError) throw Object.assign(new Error(submitError), { code: submitError });
+      return Promise.resolve(SAMPLE_TX_HASH);
+    });
+    const loader = vi.spyOn(library, "loadOffChainLibrary")
+      .mockResolvedValue({ ...offchain, submitSignedTx });
+    const tx = {
+      txHash: SAMPLE_TX_HASH,
+      summary: { fee: 180_000n },
+      built: {
+        awaitInclusion: vi.fn().mockRejectedValue(
+          Object.assign(new Error(inclusionError), { code: inclusionError }),
+        ),
+      },
+    };
+    const input = { tx, provider: {}, wallet: {}, onProgress: vi.fn() };
+    try {
+      await expect(submitCampaignTx(input as unknown as Parameters<typeof submitCampaignTx>[0]))
+        .resolves.toMatchObject({ phase, txHash: SAMPLE_TX_HASH });
+      expect(submitSignedTx).toHaveBeenCalledTimes(1);
+    } finally {
+      loader.mockRestore();
+    }
   }, 20_000);
 });

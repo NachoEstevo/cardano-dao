@@ -12,10 +12,10 @@ import type {
 } from "cardao-build-off-chain";
 
 import { loadOffChainLibrary } from "../lib/offchain";
-import type { TxReceipt } from "../ui/TxStatus";
+import type { TxLifecycleState, TxReceipt } from "../ui/TxStatus";
 import { waitForWalletSpend, type ConnectedWalletSession } from "../wallet/cip30";
 import type { CardanoNetwork, ProviderPlan } from "./config";
-import { createMeshProvider } from "./provider";
+import { createMeshProvider, type MeshChainProvider } from "./provider";
 
 const HASH28_RE = /^[0-9a-f]{56}$/i;
 const HASH32_RE = /^[0-9a-f]{64}$/i;
@@ -419,15 +419,32 @@ export async function loadCampaignChain(plan: ProviderPlan, wallet: ConnectedWal
   return { provider, offchain, network };
 }
 
-export async function confirmCampaignTx(tx: BuiltCampaignTx, wallet: ConnectedWalletSession): Promise<TxReceipt> {
+export async function submitCampaignTx(params: {
+  readonly tx: BuiltCampaignTx;
+  readonly provider: MeshChainProvider;
+  readonly wallet: ConnectedWalletSession;
+  readonly onProgress: (state: Extract<TxLifecycleState, { phase: "submitting" | "confirming" }>) => void;
+}): Promise<TxReceipt> {
+  const { tx, provider, wallet, onProgress } = params;
   const receipt = { txHash: tx.txHash, feeLovelace: tx.summary.fee };
+  const { submitSignedTx } = await loadOffChainLibrary();
+  let acknowledged = false;
+  onProgress({ phase: "submitting", txHash: tx.txHash });
+  try {
+    await submitSignedTx({ tx: tx.built, submitter: provider });
+    acknowledged = true;
+  } catch (error) {
+    if (!isRecord(error) || error.code !== "SUBMIT_FAILED") throw error;
+  }
+
+  onProgress({ phase: "confirming", txHash: tx.txHash });
   try {
     await tx.built.awaitInclusion();
   } catch (error) {
     if (isRecord(error) && error.code === "SCRIPT_FAILED") {
       return { ...receipt, phase: "rejected" };
     }
-    return { ...receipt, phase: "submitted" };
+    return { ...receipt, phase: acknowledged ? "submitted" : "submission-uncertain" };
   }
   const walletSynced = await waitForWalletSpend(wallet, tx.built.inputs);
   const { action, closed } = tx.summary;

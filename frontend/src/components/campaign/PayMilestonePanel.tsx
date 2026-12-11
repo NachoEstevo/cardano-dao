@@ -10,7 +10,7 @@ import {
   shortenAddress,
   shortenHash,
 } from "../../chain/format";
-import { confirmCampaignTx, loadCampaignChain } from "../../chain/protocol";
+import { loadCampaignChain, submitCampaignTx } from "../../chain/protocol";
 import { Badge, Button, Card, TxStatus, type TxLifecycleState, type TxReceipt } from "../../ui";
 import { signPartialTx, verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
@@ -92,6 +92,7 @@ export function PayMilestonePanel({
     txState.phase === "awaiting-signature" ||
     txState.phase === "submitting" ||
     txState.phase === "confirming";
+  const submissionPending = txState.phase === "submitted" || txState.phase === "submission-uncertain";
 
   const toggleApprover = (hash: string) => {
     const lower = hash.toLowerCase();
@@ -109,7 +110,7 @@ export function PayMilestonePanel({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setEvidenceTouched(true);
-    if (isBusy || evidenceCheck.error || !approverCountValid) return;
+    if (isBusy || submissionPending || evidenceCheck.error || !approverCountValid) return;
 
     const session = wallet.session;
     if (!session) {
@@ -156,8 +157,8 @@ export function PayMilestonePanel({
         expectedNetwork: providerPlan.network,
         expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
-      });
         providerPlan,
+      });
 
       if (canSubmitDirectly) {
         setTxState({
@@ -166,13 +167,7 @@ export function PayMilestonePanel({
         });
         await built.built.sign({ signers: [session.api], partial: false });
 
-        setTxState({ phase: "submitting", txHash: built.txHash });
-        const submittedHash = await offchain.submitSignedTx({
-          tx: built.built,
-          submitter: provider,
-        });
-        setTxState({ phase: "confirming", txHash: submittedHash });
-        const receipt = await confirmCampaignTx(built, session);
+        const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, onProgress: setTxState });
         setTxState(receipt);
         if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
         return;
@@ -364,6 +359,7 @@ export function PayMilestonePanel({
               disabled={
                 Boolean(evidenceCheck.error) ||
                 !approverCountValid ||
+                submissionPending ||
                 wallet.session.isWrongNetwork
               }
             >

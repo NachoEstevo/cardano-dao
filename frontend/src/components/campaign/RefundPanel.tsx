@@ -9,7 +9,7 @@ import {
   shortenAddress,
   shortenHash,
 } from "../../chain/format";
-import { confirmCampaignTx, loadCampaignChain } from "../../chain/protocol";
+import { loadCampaignChain, submitCampaignTx } from "../../chain/protocol";
 import {
   Badge,
   Button,
@@ -87,6 +87,7 @@ export function RefundPanel({
     txState.phase === "awaiting-signature" ||
     txState.phase === "submitting" ||
     txState.phase === "confirming";
+  const submissionPending = txState.phase === "submitted" || txState.phase === "submission-uncertain";
 
   const approverCountValid = selectedApprovers.length === terms.quorum;
   const canSubmitEarlyDirectly =
@@ -137,7 +138,7 @@ export function RefundPanel({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (isBusy) return;
+    if (isBusy || submissionPending) return;
     if (!isDue && !approverCountValid) return;
 
     const session = wallet.session;
@@ -184,8 +185,8 @@ export function RefundPanel({
         expectedNetwork: providerPlan.network,
         expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
-      });
         providerPlan,
+      });
 
       if (isDue || canSubmitEarlyDirectly) {
         setTxState({
@@ -194,13 +195,7 @@ export function RefundPanel({
         });
         await built.built.sign({ signers: [session.api], partial: false });
 
-        setTxState({ phase: "submitting", txHash: built.txHash });
-        const submittedHash = await offchain.submitSignedTx({
-          tx: built.built,
-          submitter: provider,
-        });
-        setTxState({ phase: "confirming", txHash: submittedHash });
-        const receipt = await confirmCampaignTx(built, session);
+        const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, onProgress: setTxState });
         setTxState(receipt);
         if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
         return;
@@ -367,7 +362,7 @@ export function RefundPanel({
               type="submit"
               variant={isDue ? "primary" : "danger"}
               loading={isBusy}
-              disabled={(!isDue && !approverCountValid) || wallet.session.isWrongNetwork}
+              disabled={(!isDue && !approverCountValid) || submissionPending || wallet.session.isWrongNetwork}
             >
               {isBusy
                 ? "Building..."
