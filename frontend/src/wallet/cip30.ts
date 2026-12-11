@@ -3,6 +3,7 @@ import type { Cip30WalletApi } from "@meshsdk/core";
 import type { CardanoNetwork, ProviderPlan } from "../chain/config";
 import { createMeshProvider } from "../chain/provider";
 import { loadMeshCore } from "../lib/offchain";
+import { mapChainError } from "./errors";
 
 export interface Cip30Extension {
   readonly id: string;
@@ -23,8 +24,12 @@ export interface ConnectedWalletSession {
   readonly isWrongNetwork: boolean;
   readonly address: string;
   readonly rawChangeAddressHex: string;
+  /** 28-byte lowercase hex payment key hash, or null if address is script/pointer/unparseable. */
+  readonly paymentKeyHash: string | null;
   readonly balanceLovelace: bigint;
   readonly utxoCount: number;
+  /** True when the wallet has 0 UTxOs / 0 lovelace and can still act as a pure cosigner. */
+  readonly isPureCosigner: boolean;
   readonly api: Cip30WalletApi & { getBalance?(): Promise<string> };
 }
 
@@ -41,6 +46,9 @@ export interface SimpleTxSignResult {
 
 export const LAST_WALLET_STORAGE_KEY = "cardao.build.lastWalletId";
 
+const EVEN_HEX_RE = /^[0-9a-f]+$/i;
+const HASH28_RE = /^[0-9a-f]{56}$/i;
+
 function isCip30Entry(value: unknown): value is {
   name: string;
   icon?: string;
@@ -51,6 +59,26 @@ function isCip30Entry(value: unknown): value is {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Record<string, unknown>;
   return typeof candidate.enable === "function" && typeof candidate.name === "string";
+}
+
+/**
+ * Extract the 28-byte payment key hash directly from a raw Shelley address hex
+ * string (base types 0/2 and enterprise type 6). Returns null for script,
+ * pointer, reward, Byron, or malformed hex addresses.
+ */
+export function extractPaymentKeyHashFromHex(rawAddressHex: string): string | null {
+  const clean = rawAddressHex.trim().toLowerCase();
+  if (clean.length < 58 || clean.length % 2 !== 0 || !EVEN_HEX_RE.test(clean)) {
+    return null;
+  }
+  const header = Number.parseInt(clean.slice(0, 2), 16);
+  const addressType = (header >> 4) & 0x0f;
+  // Types 0 (key/key base), 2 (key/script base), and 6 (enterprise key).
+  if (addressType !== 0 && addressType !== 2 && addressType !== 6) {
+    return null;
+  }
+  const keyHash = clean.slice(2, 58);
+  return HASH28_RE.test(keyHash) ? keyHash : null;
 }
 
 /**
@@ -129,8 +157,9 @@ export function evaluateNetworkMismatch(
 }
 
 /**
- * Connect to a CIP-30 wallet, decode its bech32 address and lovelace balance
- * by lazy-loading MeshJS, and flag Mainnet vs Preprod mismatches clearly.
+ * Connect to a CIP-30 wallet, decode its bech32 address, paymentKeyHash, and
+ * lovelace balance by lazy-loading MeshJS. Supports 0-ADA / 0-UTxO wallets in
+ * pure-cosigner mode without rejecting connection.
  */
 export async function connectCip30Wallet(params: {
   readonly extension: Cip30Extension;
@@ -146,17 +175,39 @@ export async function connectCip30Wallet(params: {
   const { isMainnetWarning, isWrongNetwork } = evaluateNetworkMismatch(networkId, expectedNetwork);
 
   // Lazy-load Mesh only when a wallet actually connects.
-  const { TxBuilder } = await loadMeshCore();
+  const { TxBuilder, core, deserializeAddress } = await loadMeshCore();
   const readerNetwork: CardanoNetwork = networkId === 1 ? "mainnet" : expectedNetwork;
 
   let address = rawChangeAddressHex;
+  let paymentKeyHash = extractPaymentKeyHashFromHex(rawChangeAddressHex);
   let balanceLovelace = 0n;
   let utxoCount = 0;
+
+  // Always decode raw hex change address to bech32 first so 0-UTxO pure-cosigner
+  // wallets still get a valid bech32 address and verified paymentKeyHash.
+  try {
+    const decodedBech32 = core.Address.fromBytes(core.HexBlob(rawChangeAddressHex)).toBech32();
+    if (decodedBech32) {
+      address = decodedBech32;
+      const deserialized = deserializeAddress(decodedBech32);
+      if (deserialized.pubKeyHash && HASH28_RE.test(deserialized.pubKeyHash)) {
+        paymentKeyHash = deserialized.pubKeyHash.toLowerCase();
+      }
+    }
+  } catch {
+    // Keep raw address and hex-extracted paymentKeyHash fallback.
+  }
 
   try {
     const builder = new TxBuilder({ network: readerNetwork });
     const payer = await builder.readPayer(api);
-    address = payer.changeAddress;
+    if (payer.changeAddress) {
+      address = payer.changeAddress;
+      const deserialized = deserializeAddress(payer.changeAddress);
+      if (deserialized.pubKeyHash && HASH28_RE.test(deserialized.pubKeyHash)) {
+        paymentKeyHash = deserialized.pubKeyHash.toLowerCase();
+      }
+    }
     utxoCount = payer.utxos.length;
     for (const utxo of payer.utxos) {
       const lovelace = utxo.value.lovelace;
@@ -165,8 +216,8 @@ export async function connectCip30Wallet(params: {
       }
     }
   } catch {
-    // If the wallet returns an unusual UTxO shape or empty payload on a mismatched network,
-    // keep the session open so the wrong-network warning and disconnect action stay visible.
+    // A 0-UTxO wallet or mismatched network may throw during UTxO decoding.
+    // Keep the session open in pure-cosigner mode so the approver can still sign.
   }
 
   return {
@@ -179,10 +230,45 @@ export async function connectCip30Wallet(params: {
     isWrongNetwork,
     address,
     rawChangeAddressHex,
+    paymentKeyHash,
     balanceLovelace,
     utxoCount,
+    isPureCosigner: utxoCount === 0 && balanceLovelace === 0n,
     api,
   };
+}
+
+/**
+ * Request a partial CIP-30 witness set (`api.signTx(txHex, true)`).
+ * Works for 0-ADA / 0-UTxO approver wallets that hold only a required-signer key.
+ * Throws human-readable errors mapped through `mapChainError`.
+ */
+export async function signPartialTx(
+  api: Pick<Cip30WalletApi, "signTx">,
+  unsignedTxHex: string,
+): Promise<string> {
+  const cleanTx = unsignedTxHex.trim();
+  if (!cleanTx || cleanTx.length % 2 !== 0 || !EVEN_HEX_RE.test(cleanTx)) {
+    throw new Error("Transaction CBOR hex is empty or malformed.");
+  }
+
+  let witnessHex: string;
+  try {
+    witnessHex = await api.signTx(cleanTx, true);
+  } catch (err) {
+    const mapped = mapChainError(err);
+    const wrapped = new Error(`${mapped.title}: ${mapped.message}`, { cause: err });
+    (wrapped as Error & { mapped?: typeof mapped }).mapped = mapped;
+    throw wrapped;
+  }
+
+  const normalized = typeof witnessHex === "string" ? witnessHex.trim().toLowerCase() : "";
+  if (!normalized || normalized.length % 2 !== 0 || !EVEN_HEX_RE.test(normalized)) {
+    throw new Error(
+      "Wallet returned an empty or malformed witness set. Confirm this wallet holds one of the required approver keys.",
+    );
+  }
+  return normalized;
 }
 
 /**

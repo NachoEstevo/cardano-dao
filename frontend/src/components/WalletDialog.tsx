@@ -1,4 +1,6 @@
-import { formatAda, shortenAddress } from "../chain/format";
+import { useState } from "react";
+
+import { formatAda, shortenAddress, shortenHash } from "../chain/format";
 import { Button, Dialog, Notice } from "../ui";
 import type { UseWalletResult } from "../wallet/useWallet";
 
@@ -11,6 +13,18 @@ export interface WalletDialogProps {
 
 export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletDialogProps) {
   const { session, wallets, status, error, connect, disconnect, refreshWallets } = wallet;
+  const [copiedKeyHash, setCopiedKeyHash] = useState(false);
+
+  const handleCopyKeyHash = async () => {
+    if (!session?.paymentKeyHash) return;
+    try {
+      await navigator.clipboard.writeText(session.paymentKeyHash);
+      setCopiedKeyHash(true);
+      window.setTimeout(() => setCopiedKeyHash(false), 1800);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts.
+    }
+  };
 
   return (
     <Dialog
@@ -42,6 +56,14 @@ export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletD
               </Notice>
             ) : null}
 
+            {session.isPureCosigner && !session.isMainnetWarning ? (
+              <Notice tone="info" title="Pure cosigner mode (0 tADA balance)">
+                This wallet has no UTxOs. You cannot fund campaigns or pay network fees from it,
+                but you can still inspect and cosign multi-approver payouts and early refunds when
+                another wallet pays the network fee and collateral.
+              </Notice>
+            ) : null}
+
             <dl className="kv-list">
               <dt>Wallet</dt>
               <dd>{session.walletName}</dd>
@@ -52,6 +74,10 @@ export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletD
               <dt>Address</dt>
               <dd className="mono" title={session.address}>
                 {shortenAddress(session.address, 16, 12)}
+              </dd>
+              <dt>Payment key hash</dt>
+              <dd className="mono" title={session.paymentKeyHash ?? undefined}>
+                {session.paymentKeyHash ? shortenHash(session.paymentKeyHash, 12, 10) : "Unavailable"}
               </dd>
               <dt>Balance</dt>
               <dd className="tabular">
@@ -64,8 +90,14 @@ export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletD
             </dl>
 
             <div className="row-actions">
+              {session.paymentKeyHash ? (
+                <Button variant="secondary" size="sm" onClick={() => void handleCopyKeyHash()}>
+                  {copiedKeyHash ? "Copied key hash" : "Copy key hash"}
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
+                size="sm"
                 onClick={() => {
                   void wallet.refreshSession();
                 }}
@@ -74,6 +106,7 @@ export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletD
               </Button>
               <Button
                 variant="danger"
+                size="sm"
                 onClick={() => {
                   disconnect();
                   onClose();

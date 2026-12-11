@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+
+import { parseRoute, routeToHash } from "./router";
+
+describe("hash router", () => {
+  it("parses overview routes and in-page anchors", () => {
+    expect(parseRoute("")).toEqual({ kind: "home", section: null });
+    expect(parseRoute("#")).toEqual({ kind: "home", section: null });
+    expect(parseRoute("#/")).toEqual({ kind: "home", section: null });
+    expect(parseRoute("#worked-example")).toEqual({ kind: "home", section: "worked-example" });
+  });
+
+  it("parses campaigns, campaign detail, create, and cosign routes", () => {
+    expect(parseRoute("#/campaigns")).toEqual({ kind: "campaigns" });
+    expect(parseRoute("#/campaigns/")).toEqual({ kind: "campaigns" });
+    expect(parseRoute("#/create")).toEqual({ kind: "create" });
+    expect(parseRoute("#/cosign")).toEqual({ kind: "cosign", fragment: null });
+
+    const id = "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789";
+    expect(parseRoute(`#/campaign/${id}`)).toEqual({
+      kind: "campaign",
+      id: id.toLowerCase(),
+    });
+  });
+
+  it("parses #cosign=<base64url> deep-links preserving exact payload casing", () => {
+    const payload = "hKoA2QEChVgghA-_AbCdEf0123456789";
+    expect(parseRoute(`#cosign=${payload}`)).toEqual({
+      kind: "cosign",
+      fragment: `#cosign=${payload}`,
+    });
+    expect(parseRoute("#cosign=")).toEqual({ kind: "cosign", fragment: null });
+  });
+
+  it("returns not-found for unknown slash routes", () => {
+    expect(parseRoute("#/unknown/path")).toEqual({ kind: "not-found", path: "/unknown/path" });
+    expect(parseRoute("#/campaign/")).toEqual({ kind: "not-found", path: "/campaign" });
+  });
+
+  it("serializes routes back to canonical hashes", () => {
+    expect(routeToHash({ kind: "home", section: null })).toBe("#/");
+    expect(routeToHash({ kind: "campaigns" })).toBe("#/campaigns");
+    expect(routeToHash({ kind: "campaign", id: "abcd" })).toBe("#/campaign/abcd");
+    expect(routeToHash({ kind: "create" })).toBe("#/create");
+    expect(routeToHash({ kind: "cosign", fragment: null })).toBe("#/cosign");
+    expect(routeToHash({ kind: "cosign", fragment: "#cosign=AbCd" })).toBe("#cosign=AbCd");
+  });
+});

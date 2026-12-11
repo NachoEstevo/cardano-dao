@@ -83,4 +83,26 @@ describe("frontend bundle secret isolation", () => {
       }
     }
   });
+
+  it("keeps MeshJS and Scalus lazy-loaded out of the initial index entry chunk", () => {
+    const distAssetsDir = resolve(frontendDir, "dist", "assets");
+    if (!existsSync(distAssetsDir)) {
+      return;
+    }
+
+    const entries = readdirSync(distAssetsDir);
+    const indexJs = entries.find((f) => /^index-.*\.js$/.test(f));
+    expect(indexJs).toBeDefined();
+
+    const indexContent = readFileSync(resolve(distAssetsDir, indexJs!), "utf8");
+    // Entry chunk must remain lightweight (React + UI shell) without eagerly bundling MeshJS/Scalus.
+    expect(Buffer.byteLength(indexContent, "utf8")).toBeLessThan(450_000);
+    expect(indexContent).not.toContain("TransactionWitnessSet");
+    expect(indexContent).not.toContain("UplcProgram");
+    expect(indexContent).not.toContain("scalus");
+
+    // Heavy MeshJS / Cardano crypto code stays in separate dynamic chunks.
+    const lazyChunks = entries.filter((f) => f.endsWith(".js") && f !== indexJs);
+    expect(lazyChunks.length).toBeGreaterThan(0);
+  });
 });

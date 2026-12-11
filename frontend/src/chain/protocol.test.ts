@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  parseManualSettingsRef,
+  parseSessionProtocolJson,
+  resolveProtocolState,
+} from "./protocol";
+
+const SAMPLE_TX_HASH = "aa".repeat(32);
+const SAMPLE_AUTH_HASH = "bb".repeat(28);
+const SAMPLE_POLICY_ID = "cc".repeat(28);
+const SAMPLE_SCRIPT_HASH = "dd".repeat(28);
+
+// Minimal valid Plutus V3 blueprint validator accepting two parameters and script context.
+const FAKE_CAMPAIGN_BLUEPRINT = {
+  validators: [
+    {
+      title: "campaign.campaign.spend",
+      compiledCode: "46010100222499",
+    },
+  ],
+};
+
+describe("protocol configuration parsing and blueprint verification", () => {
+  it("parses NetworkDeployment, SettingsDeployment, and SettingsRef JSON objects", () => {
+    const netDep = parseSessionProtocolJson(
+      JSON.stringify({
+        settings: {
+          seedUtxo: { txHash: SAMPLE_TX_HASH, outputIndex: 0 },
+          authKeyHash: SAMPLE_AUTH_HASH,
+          applyDelay: 60_000,
+        },
+        scriptHash: SAMPLE_SCRIPT_HASH,
+        referenceScript: { txHash: SAMPLE_TX_HASH, outputIndex: 1 },
+      }),
+    );
+    expect(netDep.ok).toBe(true);
+    if (netDep.ok && netDep.override.kind === "deployment") {
+      expect(netDep.override.expectedScriptHash).toBe(SAMPLE_SCRIPT_HASH);
+      expect(netDep.override.referenceScript).toEqual({
+        txHash: SAMPLE_TX_HASH,
+        outputIndex: 1,
+      });
+    }
+
+    const bareDep = parseSessionProtocolJson(
+      JSON.stringify({
+        seedUtxo: { txHash: SAMPLE_TX_HASH, outputIndex: 2 },
+        authKeyHash: SAMPLE_AUTH_HASH,
+        applyDelay: 0,
+      }),
+    );
+    expect(bareDep.ok).toBe(true);
+    if (bareDep.ok) {
+      expect(bareDep.override.kind).toBe("deployment");
+    }
+
+    const refJson = parseSessionProtocolJson(
+      JSON.stringify({
+        policyId: SAMPLE_POLICY_ID,
+        tokenName: "73657474696e6773",
+        address: "addr_test1wzexample",
+      }),
+    );
+    expect(refJson.ok).toBe(true);
+    if (refJson.ok && refJson.override.kind === "settings-ref") {
+      expect(refJson.override.settings.policyId).toBe(SAMPLE_POLICY_ID);
+      expect(refJson.override.settings.tokenName).toBe("73657474696e6773");
+    }
+  });
+
+  it("rejects malformed deployment JSON and invalid manual Settings policyId", () => {
+    expect(parseSessionProtocolJson("{bad json").ok).toBe(false);
+    expect(parseSessionProtocolJson("{}").ok).toBe(false);
+    expect(
+      parseManualSettingsRef({
+        policyId: "not-hex",
+        tokenName: "73657474696e6773",
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseManualSettingsRef({
+        policyId: SAMPLE_POLICY_ID,
+        tokenName: "abc",
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("honestly reports undeployed on Preprod when no registry or session override exists", async () => {
+    const state = await resolveProtocolState({
+      network: "preprod",
+      override: null,
+      blueprint: null,
+    });
+    expect(state.status).toBe("undeployed");
+  }, 20_000);
+
+  it("reports missing-blueprint when session config is provided without campaign validator", async () => {
+    const state = await resolveProtocolState({
+      network: "preprod",
+      override: {
+        kind: "settings-ref",
+        settings: { policyId: SAMPLE_POLICY_ID, tokenName: "73657474696e6773", address: "" },
+      },
+      blueprint: { validators: [{ title: "giftcard.gift_card.mint", compiledCode: "00" }] },
+    });
+    expect(state.status).toBe("missing-blueprint");
+  }, 20_000);
+
+  it("detects script hash mismatch between compiled blueprint and recorded deployment hash", async () => {
+    const parsed = parseSessionProtocolJson(
+      JSON.stringify({
+        settings: {
+          seedUtxo: { txHash: SAMPLE_TX_HASH, outputIndex: 0 },
+          authKeyHash: SAMPLE_AUTH_HASH,
+          applyDelay: 0,
+        },
+        scriptHash: SAMPLE_SCRIPT_HASH,
+      }),
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const state = await resolveProtocolState({
+      network: "preprod",
+      override: parsed.override,
+      blueprint: FAKE_CAMPAIGN_BLUEPRINT,
+    });
+
+    expect(state.status).toBe("ready");
+    if (state.status === "ready") {
+      expect(state.hashVerification).not.toBeNull();
+      expect(state.hashVerification?.ok).toBe(false);
+      if (state.hashVerification && !state.hashVerification.ok) {
+        expect(state.hashVerification.expectedScriptHash).toBe(SAMPLE_SCRIPT_HASH);
+        expect(state.hashVerification.compiledScriptHash).toBe(state.protocol.scriptHash);
+      }
+    }
+  }, 20_000);
+});

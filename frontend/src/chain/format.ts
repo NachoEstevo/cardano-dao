@@ -208,3 +208,81 @@ export const WORKED_EXAMPLE_OUTCOMES: readonly WorkedExampleOutcome[] = [
     paidMilestones: 2,
   }),
 ];
+
+const UTF8_ENCODER = new TextEncoder();
+
+/** Count exact UTF-8 byte length (matches on-chain ByteArray length checks). */
+export function utf8ByteLength(text: string): number {
+  return UTF8_ENCODER.encode(text).length;
+}
+
+/** Format basis points (0..500) as a clean percentage string (e.g. 200 -> "2%"). */
+export function formatFeePercent(feeBps: number): string {
+  const pct = feeBps / 100;
+  return `${Number.isInteger(pct) ? pct.toString() : pct.toFixed(2).replace(/0+$/, "")}%`;
+}
+
+/** Format a POSIX millisecond timestamp in unambiguous UTC ISO-like style. */
+export function formatUtcDateTime(posixMs: number): string {
+  if (!Number.isFinite(posixMs)) return "Invalid time";
+  const d = new Date(posixMs);
+  if (Number.isNaN(d.getTime())) return "Invalid time";
+  const iso = d.toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+}
+
+/** Convert a POSIX ms timestamp to an HTML datetime-local value in UTC ("YYYY-MM-DDTHH:MM"). */
+export function toUtcDateTimeLocalValue(posixMs: number): string {
+  if (!Number.isFinite(posixMs)) return "";
+  const d = new Date(posixMs);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toISOString().slice(0, 16);
+}
+
+/** Parse a UTC datetime-local string ("YYYY-MM-DDTHH:MM") into POSIX ms, or null. */
+export function parseUtcDateTimeLocal(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(trimmed)) return null;
+  const ms = Date.parse(`${trimmed}Z`);
+  return Number.isSafeInteger(ms) ? ms : null;
+}
+
+/** Format a short relative deadline label against `nowMs` (e.g. "in 3d 4h" or "2h ago"). */
+export function formatRelativeDeadline(targetMs: number, nowMs: number): string {
+  const diffMs = targetMs - nowMs;
+  const absSec = Math.floor(Math.abs(diffMs) / 1000);
+  if (absSec < 60) {
+    return diffMs >= 0 ? "in under 1m" : "just passed";
+  }
+  const days = Math.floor(absSec / 86_400);
+  const hours = Math.floor((absSec % 86_400) / 3_600);
+  const mins = Math.floor((absSec % 3_600) / 60);
+
+  let span: string;
+  if (days > 0) {
+    span = hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  } else if (hours > 0) {
+    span = mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  } else {
+    span = `${mins}m`;
+  }
+  return diffMs >= 0 ? `in ${span}` : `${span} ago`;
+}
+
+/**
+ * Parse a decimal ADA string (up to 6 decimal places) into exact lovelace bigint,
+ * or return null when empty or invalid.
+ */
+export function parseAdaToLovelace(raw: string): bigint | null {
+  const trimmed = raw.trim().replace(/,/g, "");
+  if (!/^\d+(\.\d{1,6})?$/.test(trimmed)) return null;
+  const [wholePart, fracPart = ""] = trimmed.split(".");
+  const whole = BigInt(wholePart ?? "0");
+  const frac = BigInt(fracPart.padEnd(6, "0"));
+  return whole * LOVELACE_PER_ADA + frac;
+}
+
+/** Return the display unit label ("ADA" for mainnet, "tADA" otherwise). */
+export function adaUnitForNetwork(network: string): "ADA" | "tADA" {
+  return network === "mainnet" ? "ADA" : "tADA";
+}

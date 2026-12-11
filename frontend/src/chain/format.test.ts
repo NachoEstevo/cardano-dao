@@ -3,9 +3,15 @@ import { describe, expect, it } from "vitest";
 import {
   computeProtocolFee,
   formatAda,
+  formatFeePercent,
+  formatUtcDateTime,
   getWorkedMilestones,
   LOVELACE_PER_ADA,
+  parseAdaToLovelace,
+  parseUtcDateTimeLocal,
   shortenAddress,
+  toUtcDateTimeLocalValue,
+  utf8ByteLength,
   WORKED_EXAMPLE_OUTCOMES,
 } from "./format";
 
@@ -86,5 +92,26 @@ describe("ADA formatting and worked example math", () => {
         outcome.brunoRefundLovelace;
       expect(distributed).toBe(outcome.totalPooledLovelace);
     }
+  });
+
+  it("formats UTC dates, fee percentages, UTF-8 byte lengths, and parses exact ADA amounts", () => {
+    expect(formatUtcDateTime(Date.UTC(2026, 11, 20, 14, 30))).toBe("2026-12-20 14:30 UTC");
+    expect(toUtcDateTimeLocalValue(Date.UTC(2026, 11, 20, 14, 30))).toBe("2026-12-20T14:30");
+    expect(parseUtcDateTimeLocal("2026-12-20T14:30")).toBe(Date.UTC(2026, 11, 20, 14, 30));
+    expect(parseUtcDateTimeLocal("not-a-date")).toBeNull();
+
+    expect(formatFeePercent(200)).toBe("2%");
+    expect(formatFeePercent(125)).toBe("1.25%");
+    expect(formatFeePercent(0)).toBe("0%");
+
+    expect(utf8ByteLength("abc")).toBe(3);
+    expect(utf8ByteLength("é")).toBe(2);
+
+    expect(parseAdaToLovelace("2")).toBe(2_000_000n);
+    expect(parseAdaToLovelace("10.5")).toBe(10_500_000n);
+    expect(parseAdaToLovelace("0.123456")).toBe(123_456n);
+    expect(parseAdaToLovelace("1.1234567")).toBeNull();
+    expect(parseAdaToLovelace("-5")).toBeNull();
+    expect(parseAdaToLovelace("")).toBeNull();
   });
 });

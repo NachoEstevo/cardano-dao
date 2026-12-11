@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { getActiveProviderPlan } from "./chain/config";
-import { formatAda, shortenAddress, shortenHash } from "./chain/format";
+import { formatAda, shortenHash } from "./chain/format";
+import {
+  loadSessionProtocolOverride,
+  resolveProtocolState,
+  saveSessionProtocolOverride,
+  type ResolvedProtocolState,
+  type SessionProtocolOverride,
+} from "./chain/protocol";
 import { fetchChainTip, type ChainTipSnapshot } from "./chain/provider";
 import { NetworkWorkbench } from "./components/NetworkWorkbench";
 import { WalletDialog } from "./components/WalletDialog";
 import { WorkedExampleSection } from "./components/WorkedExampleSection";
+import { useHashRoute } from "./router";
 import { Button, Card, Notice } from "./ui";
+import { CampaignsListView } from "./views/CampaignsListView";
 import { mapChainError, type MappedError } from "./wallet/errors";
 import { useWallet } from "./wallet/useWallet";
 
@@ -57,10 +66,21 @@ const STEPS = [
   },
 ] as const;
 
+const NAV_ITEMS = [
+  { id: "home", label: "Overview", href: "#/" },
+  { id: "campaigns", label: "Campaigns", href: "#/campaigns" },
+  { id: "create", label: "Create", href: "#/create" },
+  { id: "cosign", label: "Cosign", href: "#/cosign" },
+] as const;
+
 export function App() {
+  const { route } = useHashRoute();
   const [theme, setTheme] = useState<ThemeChoice>(() => readInitialTheme());
   const [runtimeDemeterKey, setRuntimeDemeterKey] = useState("");
   const [walletDialogOpen, setWalletDialogOpen] = useState(false);
+  const [protocolOverride, setProtocolOverride] = useState<SessionProtocolOverride | null>(() =>
+    loadSessionProtocolOverride(),
+  );
 
   const providerPlan = useMemo(
     () => getActiveProviderPlan(runtimeDemeterKey),
@@ -72,6 +92,16 @@ export function App() {
   const [tip, setTip] = useState<ChainTipSnapshot | null>(null);
   const [tipLoading, setTipLoading] = useState(true);
   const [tipError, setTipError] = useState<MappedError | null>(null);
+
+  const [protocolState, setProtocolState] = useState<ResolvedProtocolState>({
+    status: "loading",
+    network: providerPlan.network,
+  });
+
+  const handleApplyProtocolOverride = useCallback((next: SessionProtocolOverride | null) => {
+    setProtocolOverride(next);
+    saveSessionProtocolOverride(next);
+  }, []);
 
   const loadTip = useCallback(async () => {
     setTipLoading(true);
@@ -90,6 +120,41 @@ export function App() {
   useEffect(() => {
     void loadTip();
   }, [loadTip]);
+
+  // Lazy-resolve protocol only when visiting a route that inspects or submits protocol txs
+  // so the landing page never downloads MeshJS on first paint.
+  const needsProtocol =
+    route.kind === "campaigns" ||
+    route.kind === "campaign" ||
+    route.kind === "create" ||
+    route.kind === "cosign";
+
+  useEffect(() => {
+    if (!needsProtocol) return;
+    let cancelled = false;
+    setProtocolState({ status: "loading", network: providerPlan.network });
+    void resolveProtocolState({
+      network: providerPlan.network,
+      override: protocolOverride,
+    }).then((resolved) => {
+      if (!cancelled) {
+        setProtocolState(resolved);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsProtocol, providerPlan.network, protocolOverride]);
+
+  // Scroll to in-page section anchors when navigating on the Overview route.
+  useEffect(() => {
+    if (route.kind === "home" && route.section) {
+      const target = document.getElementById(route.section);
+      if (target) {
+        target.scrollIntoView();
+      }
+    }
+  }, [route]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -115,6 +180,9 @@ export function App() {
       ? `Local devnet (${providerPlan.network})`
       : `Cardano ${providerPlan.network.charAt(0).toUpperCase()}${providerPlan.network.slice(1)}`;
 
+  const activeNavId =
+    route.kind === "campaign" ? "campaigns" : route.kind === "not-found" ? "" : route.kind;
+
   return (
     <>
       <a className="skip-link" href="#main-content">
@@ -123,14 +191,20 @@ export function App() {
 
       <header className="site-header">
         <div className="container site-header__inner">
-          <a href="#top" className="site-brand">
+          <a href="#/" className="site-brand">
             Cardao Build
           </a>
 
           <nav className="site-nav" aria-label="Primary navigation">
-            <a href="#how-it-works">How it works</a>
-            <a href="#worked-example">Worked example</a>
-            <a href="#network">Network</a>
+            {NAV_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={item.href}
+                aria-current={activeNavId === item.id ? "page" : undefined}
+              >
+                {item.label}
+              </a>
+            ))}
           </nav>
 
           <div className="site-header__actions">
@@ -158,6 +232,20 @@ export function App() {
             </Button>
           </div>
         </div>
+
+        <nav className="mobile-nav" aria-label="Mobile navigation">
+          <div className="container mobile-nav__inner">
+            {NAV_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={item.href}
+                aria-current={activeNavId === item.id ? "page" : undefined}
+              >
+                {item.label}
+              </a>
+            ))}
+          </div>
+        </nav>
       </header>
 
       <main id="main-content">
@@ -178,135 +266,168 @@ export function App() {
           </div>
         ) : null}
 
-        <section id="top" className="hero" aria-labelledby="hero-title">
-          <div className="container hero__grid">
-            <div className="hero__copy">
-              <h1 id="hero-title" className="hero__title">
-                Milestone crowdfunding for Cardano communities
-              </h1>
-              <p className="hero__lede">
-                Pool ADA together to hire a developer across fixed milestones. Named approvers
-                release each delivery with their signatures, and anyone can trigger a proportional
-                refund if a deadline passes unpaid.
-              </p>
-              <div className="hero__actions">
-                <Button
-                  variant="primary"
-                  size="lg"
-                  pill
-                  onClick={() => setWalletDialogOpen(true)}
+        {route.kind === "home" ? (
+          <>
+            <section id="top" className="hero" aria-labelledby="hero-title">
+              <div className="container hero__grid">
+                <div className="hero__copy">
+                  <h1 id="hero-title" className="hero__title">
+                    Milestone crowdfunding for Cardano communities
+                  </h1>
+                  <p className="hero__lede">
+                    Pool ADA together to hire a developer across fixed milestones. Named approvers
+                    release each delivery with their signatures, and anyone can trigger a
+                    proportional refund if a deadline passes unpaid.
+                  </p>
+                  <div className="hero__actions">
+                    <a className="btn btn--primary btn--lg btn--pill" href="#/campaigns">
+                      Browse live campaigns
+                    </a>
+                    <a className="btn btn--secondary btn--lg btn--pill" href="#worked-example">
+                      See worked example
+                    </a>
+                  </div>
+                  <p className="hero__caveat">
+                    Preprod testnet only. Unaudited protocol in development. Public Preprod
+                    deployment is pending; supply a session deployment under Campaigns to test
+                    against a devnet or test instance.
+                  </p>
+                </div>
+
+                <Card
+                  title="Live chain connection"
+                  subtitle={networkDisplay}
+                  action={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void loadTip()}
+                      loading={tipLoading}
+                    >
+                      Refresh
+                    </Button>
+                  }
                 >
-                  {wallet.session
-                    ? `Wallet: ${shortenAddress(wallet.session.address, 10, 6)}`
-                    : "Connect wallet"}
-                </Button>
-                <a className="btn btn--secondary btn--lg btn--pill" href="#worked-example">
-                  See worked example
-                </a>
+                  <dl className="kv-list">
+                    <dt>Status</dt>
+                    <dd>
+                      {tipLoading ? (
+                        <span className="status-text status-text--muted">Checking endpoint...</span>
+                      ) : tip ? (
+                        <span className="status-text status-text--ok">Connected and reading</span>
+                      ) : (
+                        <span className="status-text status-text--danger">Endpoint unreachable</span>
+                      )}
+                    </dd>
+                    <dt>Provider</dt>
+                    <dd>{providerPlan.label}</dd>
+                    <dt>Latest block</dt>
+                    <dd className="tabular">
+                      {tip?.height != null
+                        ? `#${tip.height.toLocaleString("en-US")}`
+                        : tipLoading
+                          ? "Loading..."
+                          : "Unavailable"}
+                    </dd>
+                    <dt>Epoch / slot</dt>
+                    <dd className="tabular">
+                      {tip?.epoch != null && tip?.slot != null
+                        ? `Epoch ${tip.epoch}, slot ${tip.slot.toLocaleString("en-US")}`
+                        : tipLoading
+                          ? "Loading..."
+                          : "Unavailable"}
+                    </dd>
+                    <dt>Block hash</dt>
+                    <dd className="mono">
+                      {tip?.blockHash ? shortenHash(tip.blockHash, 10, 8) : "Unavailable"}
+                    </dd>
+                  </dl>
+                </Card>
               </div>
-              <p className="hero__caveat">
-                Preprod testnet only. Unaudited protocol in development. No live campaigns are
-                deployed on chain yet.
-              </p>
+            </section>
+
+            <section id="how-it-works" className="section" aria-labelledby="how-it-works-title">
+              <div className="container">
+                <header className="section__header">
+                  <h2 id="how-it-works-title" className="section__title">
+                    How a campaign moves funds
+                  </h2>
+                  <p className="section__subtitle">
+                    One validator script mints the campaign token and guards the pooled ADA. Nobody
+                    can change the terms, redirect a payout, or block a refund that is due.
+                  </p>
+                </header>
+
+                <div className="steps-grid">
+                  {STEPS.map((step) => (
+                    <article key={step.number} className="step-cell">
+                      <span className="step-cell__num">Step {step.number}</span>
+                      <h3 className="step-cell__title">{step.title}</h3>
+                      <p className="step-cell__body">{step.body}</p>
+                    </article>
+                  ))}
+                </div>
+
+                <p className="limits-note">
+                  <strong>What the contract cannot check:</strong> approvers decide whether a
+                  delivery meets the brief. The validator prevents the developer from being listed
+                  as an approver, enforces the exact payout schedule, and guarantees proportional
+                  refunds after any missed deadline.
+                </p>
+              </div>
+            </section>
+
+            <WorkedExampleSection />
+
+            <NetworkWorkbench
+              providerPlan={providerPlan}
+              tip={tip}
+              tipLoading={tipLoading}
+              tipError={tipError}
+              onRefreshTip={() => void loadTip()}
+              runtimeDemeterKey={runtimeDemeterKey}
+              onApplyDemeterKey={setRuntimeDemeterKey}
+              wallet={wallet}
+              onOpenWalletDialog={() => setWalletDialogOpen(true)}
+            />
+          </>
+        ) : route.kind === "campaigns" ? (
+          <CampaignsListView
+            providerPlan={providerPlan}
+            protocolState={protocolState}
+            protocolOverride={protocolOverride}
+            onApplyProtocolOverride={handleApplyProtocolOverride}
+          />
+        ) : (
+          <section className="section page-section">
+            <div className="container stack-md">
+              <Notice
+                tone="info"
+                title={
+                  route.kind === "not-found"
+                    ? "Route not found"
+                    : "Select a campaign or return to Overview"
+                }
+                action={
+                  <a className="btn btn--secondary btn--sm" href="#/campaigns">
+                    Go to live campaigns
+                  </a>
+                }
+              >
+                Use the navigation bar to view live campaigns or inspect the worked example on the
+                overview page.
+              </Notice>
             </div>
-
-            <Card
-              title="Live chain connection"
-              subtitle={networkDisplay}
-              action={
-                <Button variant="ghost" size="sm" onClick={() => void loadTip()} loading={tipLoading}>
-                  Refresh
-                </Button>
-              }
-            >
-              <dl className="kv-list">
-                <dt>Status</dt>
-                <dd>
-                  {tipLoading ? (
-                    <span className="status-text status-text--muted">Checking endpoint...</span>
-                  ) : tip ? (
-                    <span className="status-text status-text--ok">Connected and reading</span>
-                  ) : (
-                    <span className="status-text status-text--danger">Endpoint unreachable</span>
-                  )}
-                </dd>
-                <dt>Provider</dt>
-                <dd>{providerPlan.label}</dd>
-                <dt>Latest block</dt>
-                <dd className="tabular">
-                  {tip?.height != null
-                    ? `#${tip.height.toLocaleString("en-US")}`
-                    : tipLoading
-                      ? "Loading..."
-                      : "Unavailable"}
-                </dd>
-                <dt>Epoch / slot</dt>
-                <dd className="tabular">
-                  {tip?.epoch != null && tip?.slot != null
-                    ? `Epoch ${tip.epoch}, slot ${tip.slot.toLocaleString("en-US")}`
-                    : tipLoading
-                      ? "Loading..."
-                      : "Unavailable"}
-                </dd>
-                <dt>Block hash</dt>
-                <dd className="mono">
-                  {tip?.blockHash ? shortenHash(tip.blockHash, 10, 8) : "Unavailable"}
-                </dd>
-              </dl>
-            </Card>
-          </div>
-        </section>
-
-        <section id="how-it-works" className="section" aria-labelledby="how-it-works-title">
-          <div className="container">
-            <header className="section__header">
-              <h2 id="how-it-works-title" className="section__title">
-                How a campaign moves funds
-              </h2>
-              <p className="section__subtitle">
-                One validator script mints the campaign token and guards the pooled ADA. Nobody can
-                change the terms, redirect a payout, or block a refund that is due.
-              </p>
-            </header>
-
-            <div className="steps-grid">
-              {STEPS.map((step) => (
-                <article key={step.number} className="step-cell">
-                  <span className="step-cell__num">Step {step.number}</span>
-                  <h3 className="step-cell__title">{step.title}</h3>
-                  <p className="step-cell__body">{step.body}</p>
-                </article>
-              ))}
-            </div>
-
-            <p className="limits-note">
-              <strong>What the contract cannot check:</strong> approvers decide whether a delivery
-              meets the brief. The validator prevents the developer from being listed as an
-              approver, enforces the exact payout schedule, and guarantees proportional refunds
-              after any missed deadline.
-            </p>
-          </div>
-        </section>
-
-        <WorkedExampleSection />
-
-        <NetworkWorkbench
-          providerPlan={providerPlan}
-          tip={tip}
-          tipLoading={tipLoading}
-          tipError={tipError}
-          onRefreshTip={() => void loadTip()}
-          runtimeDemeterKey={runtimeDemeterKey}
-          onApplyDemeterKey={setRuntimeDemeterKey}
-          wallet={wallet}
-          onOpenWalletDialog={() => setWalletDialogOpen(true)}
-        />
+          </section>
+        )}
       </main>
 
       <footer className="site-footer">
         <div className="container site-footer__inner">
           <span>Cardao Build</span>
-          <span>Preprod test funds only. Unaudited contracts. Specification in spec/campaign.md.</span>
+          <span>
+            Preprod test funds only. Unaudited contracts. Specification in spec/campaign.md.
+          </span>
         </div>
       </footer>
 
