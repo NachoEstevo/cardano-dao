@@ -192,7 +192,13 @@ it("requests the wallet signature for the exact reviewed bytes", async () => {
     expect(key).toBe(me.key);
     return reply([signature(me, map(f.body))]);
   };
-  expect(await reviewed.signWith(wallet)).toMatchObject({ missing: [] });
+  const completed = await reviewed.signWith(wallet);
+  expect(completed.missing).toEqual([]);
+  const signed = await accepted(f, completed.cbor);
+  signed.missing.push(me.key);
+  let repeated = false;
+  await expect(signed.signWith(async () => { repeated = true; return ""; })).rejects.toThrow(/no missing approver/);
+  expect(repeated).toBe(false);
   f.ctx.wallet = { signer: null, paymentKeys: [], inputs: [] };
   const readOnly = await accepted(f);
   let prompted = false;

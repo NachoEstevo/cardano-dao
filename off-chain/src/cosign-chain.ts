@@ -17,6 +17,7 @@ export class CosignReviewError extends Error {}
 const id = (r: Ref) => r.txHash + "#" + r.outputIndex;
 const MAX_FEE = 2_000_000n;
 const MAX_COLLATERAL = 5_000_000n;
+const completeLiveReviews = new WeakSet<StrictCosignReview>();
 
 function checkedHex(raw: unknown, maxBytes: number) {
   if (typeof raw !== "string" || raw.length > 2 * maxBytes || !/^(?:[0-9a-f]{2})+$/i.test(raw)) {
@@ -155,11 +156,13 @@ export async function inspectLiveCosignTx(cbor: string, options: {
     if (Date.now() >= result.validUntil) throw new CosignReviewError("The transaction expired before the wallet could sign.");
     return result.signWith(sign);
   };
-  return { review: Object.freeze({ ...result, signWith }), campaign: live };
+  const review = Object.freeze({ ...result, signWith });
+  if (result.missing.length === 0) completeLiveReviews.add(review);
+  return { review, campaign: live };
 }
 
 export async function submitReviewedCosign(review: StrictCosignReview, submitter: ISubmitter) {
-  if (review.missing.length) throw new CosignReviewError("This transaction still needs approver signatures.");
+  if (!completeLiveReviews.has(review)) throw new CosignReviewError("Inspect the fully signed transaction on its live chain before submitting.");
   if (Date.now() >= review.validUntil) throw new CosignReviewError("The transaction expired before submission.");
   const submitted = await submitter.submitTx(review.cbor);
   if (submitted.toLowerCase() !== review.txHash) throw new CosignReviewError("The provider returned a different transaction ID.");

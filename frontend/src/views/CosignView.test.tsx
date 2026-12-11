@@ -197,6 +197,11 @@ describe("Approver wallet review", () => {
       expect(html).toContain("Maximum collateral loss");
       expect(html).toContain("Exact evidence bytes");
       expect(review.missing).toEqual([f.approver2.keyHash]);
+      const submitter = { submitTx: vi.fn(async (_bytes: string) => f.txHash) };
+      const publicMissing = [...review.missing];
+      review.missing.length = 0;
+      await expect(f.offchain.submitReviewedCosign(review, submitter)).rejects.toThrow(/fully signed/);
+      review.missing.push(...publicMissing);
       const signed = await review.signWith(async bytes => {
         expect(bytes).toBe(f.partialCbor);
         return f.approver2.signWitness(bytes);
@@ -204,6 +209,10 @@ describe("Approver wallet review", () => {
       const after = await inspect(signed.cbor);
       expect(after.review.missing).toEqual([]);
       expect(after.review.txHash).toBe(f.txHash);
+      await expect(f.offchain.submitReviewedCosign({ ...after.review }, submitter)).rejects.toThrow(/live chain/);
+      expect(submitter.submitTx).not.toHaveBeenCalled();
+      await expect(f.offchain.submitReviewedCosign(after.review, submitter)).resolves.toBe(f.txHash);
+      expect(submitter.submitTx).toHaveBeenCalledExactlyOnceWith(signed.cbor);
       await expect(inspect(parsed.cbor.slice(0, -2))).rejects.toBeInstanceOf(f.offchain.CosignReviewError);
       const closed = { ...f.provider, fetchAddressUTxOs: async () => [] };
       await expect(f.offchain.inspectLiveCosignTx(parsed.cbor, { protocol: f.protocol, network: "preprod",

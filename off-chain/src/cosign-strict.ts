@@ -395,8 +395,9 @@ export function inspectCosignTxStrict(text: unknown, context: CosignContext) {
       check(w, "The wallet did not return the requested approver’s signature.");
       return join(new Map([[signer, w]]));
     });
+    const maySign = signer !== null && initial.missing.includes(signer);
     const signWith = async (sign: (reviewedCbor: string, key: string) => Promise<string>) => {
-      if (signer === null || !initial.missing.includes(signer)) {
+      if (signer === null || !maySign) {
         throw new Error("This wallet has no missing approver signature to add.");
       }
       const merged = await mergeWitness(await sign(cbor, signer));
