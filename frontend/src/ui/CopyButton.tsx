@@ -1,43 +1,61 @@
 import { useState } from "react";
 
 import { Button, type ButtonProps } from "./Button";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
 export interface CopyButtonProps extends Omit<ButtonProps, "children" | "onClick" | "value"> {
   readonly value: string;
   readonly label: string;
   /** Show only the icon; the label becomes the accessible name. */
   readonly iconOnly?: boolean;
+  readonly icon?: IconName;
 }
 
-export function CopyButton({ value, label, iconOnly = false, className, ...rest }: CopyButtonProps) {
-  const [copied, setCopied] = useState(false);
+type Outcome = "copied" | "blocked";
+
+const OUTCOME_TEXT: Record<Outcome, string> = { copied: "Copied", blocked: "Could not copy" };
+const OUTCOME_ICON: Record<Outcome, IconName> = { copied: "check", blocked: "alert" };
+
+export function CopyButton({
+  value,
+  label,
+  iconOnly = false,
+  icon = "copy",
+  className,
+  ...rest
+}: CopyButtonProps) {
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      setOutcome("copied");
     } catch {
-      // The browser can block the clipboard. The text stays on the page to copy by hand.
+      setOutcome("blocked");
     }
+    window.setTimeout(() => setOutcome(null), 2000);
   };
 
-  const text = copied ? "Copied" : label;
+  const text = outcome ? OUTCOME_TEXT[outcome] : label;
   const classes = [iconOnly ? "btn--icon" : "", className ?? ""].filter(Boolean).join(" ");
 
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      {...rest}
-      className={classes || undefined}
-      onClick={() => void handleCopy()}
-      aria-label={iconOnly ? text : undefined}
-      title={iconOnly ? text : undefined}
-    >
-      <Icon icon={copied ? "check" : "copy"} size={16} />
-      {iconOnly ? null : <span>{text}</span>}
-    </Button>
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        {...rest}
+        className={classes || undefined}
+        onClick={() => void handleCopy()}
+        aria-label={iconOnly ? text : undefined}
+        title={iconOnly ? text : undefined}
+      >
+        <Icon icon={outcome ? OUTCOME_ICON[outcome] : icon} />
+        {iconOnly ? null : <span>{text}</span>}
+      </Button>
+      <span className="sr-only" role="status">
+        {outcome ? OUTCOME_TEXT[outcome] : ""}
+      </span>
+    </>
   );
 }

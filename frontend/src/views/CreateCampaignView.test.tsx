@@ -9,6 +9,7 @@ import {
   createDefaultDraft,
   createPracticeCampaignDraft,
   evaluateCreateDraft,
+  explainProblem,
   PRACTICE_DEVELOPER_FALLBACK_ADDRESS,
 } from "../components/create/createFormModel";
 import type { UseWalletResult } from "../wallet/useWallet";
@@ -144,14 +145,60 @@ describe("CreateCampaignView and validateTerms + reserve sizing", () => {
     expect(html).toContain("0 / 64 bytes");
     expect(html).toContain("0 / 1000 bytes");
     expect(html).toContain("Fill practice campaign");
-    expect(html).toContain("Recommended sponsor reserve");
-    expect(html).toContain("294 tADA dev + 6 tADA fee");
-    expect(html).toContain('aria-describedby="create-title-hint create-title-counter"');
-    expect(html).toContain('aria-describedby="create-brief-hint create-brief-counter"');
-    expect(html).toContain("<fieldset class=\"fieldset-box\">");
+    expect(html).toContain("Reserve, back at the end");
+    expect(html).toContain("980 tADA");
+    expect(html).toContain("20 tADA");
+    expect(html).toContain('aria-describedby="create-title-counter"');
+    expect(html).toContain('aria-describedby="create-brief-counter"');
+    expect(html).toContain("<fieldset class=\"floor\">");
     expect(html).toContain('aria-label="Remove milestone 1"');
     expect(html).toContain('aria-label="Remove milestone 2"');
   });
+
+  it("explains the problems of a draft in the words of the form", async () => {
+    const approver = "11".repeat(28);
+    const valid = {
+      ...createDefaultDraft(NOW_MS, VALID_ADDR),
+      title: "Community Solar Pump",
+      brief: "Build, test, and document the telemetry firmware.",
+      developer: VALID_ADDR,
+      approvers: [approver],
+    };
+    const milestone = (days: number) => [
+      { id: "m1", unitPriceAda: "3", deadlineUtc: toUtcDateTimeLocalValue(NOW_MS + days * DAY_MS) },
+    ];
+    const cases: readonly [Partial<typeof valid>, string][] = [
+      [{ title: "" }, "Give it a name."],
+      [{ title: "x".repeat(65) }, "Use a shorter name."],
+      [{ brief: "" }, "Say what you will deliver."],
+      [{ brief: "y".repeat(1_001) }, "Say what you will deliver in fewer words."],
+      [{ developer: "" }, "Check the address of the developer."],
+      [{ sponsor: "" }, "Check the address of the sponsor."],
+      [{ approvers: ["22"] }, "Check the key of each approver. It has 56 letters and numbers."],
+      [{ approvers: [approver, approver] }, "Add each approver only once."],
+      [
+        { developer: PRACTICE_DEVELOPER_FALLBACK_ADDRESS, approvers: ["de01".repeat(14)] },
+        "Choose approvers other than the developer.",
+      ],
+      [{ goal: "0" }, "Sell at least 1 unit."],
+      [{ minimum: "0" }, "The smallest purchase is 1 unit or more."],
+      [{ goal: "3" }, "The smallest purchase cannot be more than the units for sale."],
+      [{ fundingDeadlineUtc: "" }, "Say when funding closes."],
+      [
+        { fundingDeadlineUtc: toUtcDateTimeLocalValue(NOW_MS) },
+        "Choose a later time to close funding.",
+      ],
+      [{ milestones: milestone(1) }, "Milestone 1 is due after funding closes."],
+      [{ milestones: milestone(400) }, "The last milestone is due within a year."],
+    ];
+
+    const rules: Rules = { ...RULES, minQuorum: 1 };
+    expect((await evaluateCreateDraft(valid, rules, NOW_MS)).errors).toEqual([]);
+    for (const [change, explanation] of cases) {
+      const { errors } = await evaluateCreateDraft({ ...valid, ...change }, rules, NOW_MS);
+      expect(errors.map(explainProblem)).toContain(explanation);
+    }
+  }, 20_000);
 
   it("populates a valid 1-wallet 10 tADA practice campaign preset respecting Rule 1", async () => {
     const approverKeyHash = "11".repeat(28);

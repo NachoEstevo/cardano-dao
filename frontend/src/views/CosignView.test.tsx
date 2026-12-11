@@ -191,7 +191,7 @@ describe("Approver wallet review", () => {
       const inspect = (cbor: string) => f.offchain.inspectLiveCosignTx(cbor, { protocol: f.protocol, network: "preprod",
         provider: f.provider as never, wallet: keys });
       const { review } = await inspect(parsed.cbor);
-      const html = renderToStaticMarkup(<CosignDetails review={review} title="Solar Telemetry" unit="tADA" />);
+      const html = renderToStaticMarkup(<CosignDetails review={review} unit="tADA" />);
       expect(html).toContain("294 tADA");
       expect(html).toContain("6 tADA");
       expect(html).toContain("Maximum collateral loss");
@@ -264,6 +264,6 @@ describe("Approver wallet review", () => {
     expect(html).toContain('id="cosign-title"');
     expect(html).toContain("field__input field__textarea mono");
     expect(html).toContain("file-upload-btn");
-    expect(html).toContain("<h2 class=\"card__title\">Transaction from the fee payer</h2>");
+    expect(html).toContain("Paste the link you were sent.");
   });
 });

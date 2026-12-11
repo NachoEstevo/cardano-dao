@@ -109,7 +109,7 @@ describe("CampaignsListView", () => {
     );
 
     expect(html).toContain("Preprod deployment pending");
-    expect(html).toContain("Configure");
+    expect(html).toContain("Network settings");
     expect(html).not.toContain("Open campaign");
   });
 
@@ -129,7 +129,7 @@ describe("CampaignsListView", () => {
     expect(html).toContain("Create the first campaign");
   });
 
-  it("renders live campaigns with stage badges, progress, milestones, and UTC deadlines", () => {
+  it("renders live campaigns with their stage, money, milestones, and time left", () => {
     const fundingCampaign = makeLiveCampaign({
       id: "11".repeat(32),
       title: "Solar Telemetry Node",
@@ -171,16 +171,15 @@ describe("CampaignsListView", () => {
     expect(html).toContain("Indexer Snapshot Tool");
     expect(html).toContain("Expired Pilot");
     expect(html).toContain("Funding");
-    expect(html).toContain("Active");
+    expect(html).toContain("Building");
     expect(html).toContain("Refund due");
-    expect(html).toContain("40 / 100 units");
-    expect(html).toContain("1 / 2 paid");
-    expect(html).toContain("2 of 3 quorum");
-    expect(html).toContain(`#/campaign/${"11".repeat(32)}`);
-    expect(html).toContain("UTC");
-    expect(html).toContain("Community");
-    expect(html).toContain("<h2 class=\"card__title\">");
-    expect(html).toContain('aria-label="Open campaign: Solar Telemetry Node"');
+    expect(html).toContain("<strong>400 tADA</strong> of 1,000 tADA");
+    expect(html).toContain("3d left");
+    expect(html).toContain("<strong>1,000 tADA</strong> raised");
+    expect(html).toContain("1 of 2 paid");
+    expect(html).toContain("<strong>250 tADA</strong> to give back");
+    expect(html).toContain(`href="#/campaign/${"11".repeat(32)}"`);
+    expect(html).toContain("<h2 class=\"plot__title\">");
     expect(html).toContain('role="status">Showing 3 of 3 campaigns.</p>');
   });
 
@@ -239,8 +238,7 @@ describe("CampaignsListView", () => {
     );
 
     expect(html.indexOf("Featured Pilot")).toBeLessThan(html.indexOf("Community"));
-    expect(html).toContain(">Featured<");
-    expect(html).toContain(">Community<");
+    expect(html.match(/>Featured</g)).toHaveLength(1);
     expect(html).not.toContain("<img ");
     expect(html).not.toContain("\u202E");
     expect(html).toContain("<bdi>");

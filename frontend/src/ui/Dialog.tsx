@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 import { Button } from "./Button";
+import { Icon } from "./Icon";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -118,8 +119,8 @@ export function Dialog({ open, title, subtitle, onClose, children }: DialogProps
               </p>
             ) : null}
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close dialog">
-            Close
+          <Button variant="ghost" size="md" className="btn--icon" onClick={onClose} aria-label="Close dialog">
+            <Icon icon="close" size={22} />
           </Button>
         </header>
         <div>{children}</div>

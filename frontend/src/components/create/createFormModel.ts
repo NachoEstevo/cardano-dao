@@ -126,10 +126,8 @@ export function createPracticeCampaignDraft(params: {
       : PRACTICE_DEVELOPER_FALLBACK_ADDRESS;
 
   const note = usedFallbackDeveloper
-    ? "Pre-filled a 10 tADA practice campaign (+10 min funding, +20 min milestone). " +
-      "The default developer is a separate test address. To keep the test ADA, let the milestone " +
-      "deadline pass and submit a refund, or enter a different developer address you control before creating the campaign."
-    : "Pre-filled a 10 tADA practice campaign (+10 min funding, +20 min milestone) using a secondary address from your wallet with a distinct payment credential for the developer field.";
+    ? "10 tADA, 10 minutes to fund it and 20 to deliver. The developer is a test address, so wait for the deadline and refund it to keep your test ada."
+    : "10 tADA, 10 minutes to fund it and 20 to deliver. The developer is another address of your wallet.";
 
   return {
     draft: {
@@ -257,6 +255,34 @@ export function computeSyncDraftMetrics(draft: CreateFormDraft, rules: Rules): {
     goalLovelace,
     milestoneSplits,
   };
+}
+
+/** `validateTerms` names the terms of the contract. The form names its own fields. */
+const IN_FORM_WORDS: Readonly<Record<string, string>> = {
+  "Title cannot be empty.": "Give it a name.",
+  [`Title must be at most ${MAX_TITLE_BYTES} UTF-8 bytes.`]: "Use a shorter name.",
+  "Brief cannot be empty.": "Say what you will deliver.",
+  [`Brief must be at most ${MAX_BRIEF_BYTES} UTF-8 bytes.`]: "Say what you will deliver in fewer words.",
+  "Developer address must be a valid key address.": "Check the address of the developer.",
+  "Sponsor address must be a valid key address.": "Check the address of the sponsor.",
+  "Each approver must be a 28-byte hex key hash.":
+    "Check the key of each approver. It has 56 letters and numbers.",
+  "Approvers must be distinct.": "Add each approver only once.",
+  "Developer cannot be an approver.": "Choose approvers other than the developer.",
+  "Goal must be an integer of at least 1 unit.": "Sell at least 1 unit.",
+  "Minimum contribution must be an integer of at least 1 unit.": "The smallest purchase is 1 unit or more.",
+  "Minimum contribution cannot exceed the goal.":
+    "The smallest purchase cannot be more than the units for sale.",
+  "Funding deadline must be a valid UTC date and time.": "Say when funding closes.",
+  "Funding deadline must be after the transaction validity end.": "Choose a later time to close funding.",
+  "Milestone 1 deadline must be after the funding deadline.": "Milestone 1 is due after funding closes.",
+  "Last milestone deadline must be at most 365 days after validity start.":
+    "The last milestone is due within a year.",
+};
+
+/** What to change in the form to solve one of the errors of `evaluateCreateDraft`. */
+export function explainProblem(error: string): string {
+  return IN_FORM_WORDS[error] ?? error;
 }
 
 /**

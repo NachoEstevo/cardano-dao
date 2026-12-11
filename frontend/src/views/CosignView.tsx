@@ -2,14 +2,29 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { CampaignProtocol, CosignWallet, StrictCosignReview } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../chain/config";
-import { adaUnitForNetwork, formatAda, formatUtcDateTime, sanitizeOnChainText } from "../chain/format";
+import {
+  adaUnitForNetwork,
+  formatAda,
+  formatSpan,
+  formatUtcDateTime,
+  sanitizeOnChainText,
+  shortenHash,
+} from "../chain/format";
 import type { ResolvedProtocolState, SessionProtocolOverride } from "../chain/protocol";
 import { createMeshProvider } from "../chain/provider";
-import { resolveCosignNetwork } from "../components/campaign/campaignViewModel";
+import { useNow } from "../chain/useNow";
+import { Avatar } from "../components/Avatar";
+import { CampaignPicture } from "../components/campaign/CampaignPicture";
+import { walletIdentity } from "../components/campaign/campaignRoles";
+import { computeMilestoneSchedule, resolveCosignNetwork } from "../components/campaign/campaignViewModel";
+import { Evidence } from "../components/campaign/Evidence";
+import { AddressText, Receipt, ReceiptRow } from "../components/campaign/Receipt";
+import { ContractsNotice } from "../components/ChainState";
 import { parseCosignInput, readCosignWallet } from "../components/cosign/cosignHelpers";
 import { ProtocolConfigPanel } from "../components/ProtocolConfigPanel";
+import { campaignTower, type TowerSpec } from "../components/tower/towerModel";
 import { loadMeshCore, loadOffChainLibrary } from "../lib/offchain";
-import { Button, Card, Notice, TxStatus, type TxLifecycleState } from "../ui";
+import { Button, CopyButton, Icon, Notice, txBusyLabel, TxStatus, type TxLifecycleState, type TxSummary } from "../ui";
 import { signPartialTx, verifyWalletIdentityBeforeSign, type ConnectedWalletSession } from "../wallet/cip30";
 import { mapChainError } from "../wallet/errors";
 import type { UseWalletResult } from "../wallet/useWallet";
@@ -54,36 +69,114 @@ async function reviewTransaction(cbor: string, protocol: CampaignProtocol, plan:
   const envelope = lib.encodeCosignEnvelope({ v: 1, network: networkName, cbor: review.cbor });
   let fragment: string | null = null;
   try { fragment = lib.encodeCosignFragment(review.cbor); } catch { /* Large transactions travel as JSON. */ }
-  return { review, title: campaign.campaign.terms.title, provider, identity, inventory, envelope, fragment };
+  return { review, campaign, provider, identity, inventory, envelope, fragment };
 }
 
-export function CosignDetails({ review, title, unit }: {
-  review: StrictCosignReview; title: string; unit: "ADA" | "tADA";
-}) {
-  const labels = { developer: "Developer", protocol: "Protocol fee", sponsor: "Sponsor reserve", refund: "Contributor refund" };
-  return <Card title={review.action === "pay" ? `Pay milestone ${review.milestone}` : "Refund contributors early"}
-    subtitle={sanitizeOnChainText(title)}>
-    <dl className="kv-list">
-      <dt>Campaign token</dt><dd className="mono">{review.unit}</dd>
-      <dt>Transaction ID</dt><dd className="mono">{review.txHash}</dd>
-      {review.evidence && <><dt>Delivery evidence</dt><dd>
-        {review.evidence.text !== null && <bdi>{sanitizeOnChainText(review.evidence.text)}</bdi>}
-        <details open={review.evidence.text === null}><summary>Exact evidence bytes</summary><code>{review.evidence.hex}</code></details>
-      </dd></>}
-      {review.payouts.map((p, index) => <Fragment key={index}>
-        <dt>{labels[p.role]}</dt><dd>{formatAda(p.lovelace, { unit })} to <span className="mono">{p.address}</span></dd>
-      </Fragment>)}
-      {review.action === "pay" && !review.payouts.some(p => p.role === "protocol") && <><dt>Protocol fee</dt><dd>{formatAda(0n, { unit })}</dd></>}
-      <dt>Still locked in the campaign</dt><dd>{formatAda(review.locked, { unit })}</dd>
-      <dt>Fee payer</dt><dd className="mono">{review.payer}</dd>
-      <dt>Network fee</dt><dd>{formatAda(review.networkFee, { unit })}</dd>
-      <dt>Maximum collateral loss for the payer</dt><dd>{formatAda(review.collateralAtRisk, { unit })}</dd>
-      <dt>Expires (UTC)</dt><dd>{formatUtcDateTime(review.validUntil)}</dd>
-    </dl>
-    <h3>Approver signatures</h3>
-    <ul>{review.approvers.map(key => <li key={key}><span className="mono" style={{ overflowWrap: "anywhere" }}>{key}</span> · {review.signed.includes(key) ? "Signed" : "Missing"}</li>)}</ul>
-  </Card>;
+/** What the signers are agreeing to, in the words of the person who gets the money. */
+function summarize(review: StrictCosignReview, unit: "ADA" | "tADA") {
+  const to = review.payouts.filter(({ role }) => role === (review.action === "pay" ? "developer" : "refund"));
+  const amount = formatAda(to.reduce((sum, { lovelace }) => sum + lovelace, 0n), { unit });
+  const whom = review.action === "pay" ? "the developer" : to.length === 1 ? "1 contributor" : `${to.length} contributors`;
+  const summary: TxSummary = { what: review.action === "pay" ? `Payment of ${amount}` : `Refund of ${amount}`, to: whom };
+  return { amount, whom, summary };
 }
+
+export function CosignDetails({ review, unit, myKeys = [] }: {
+  readonly review: StrictCosignReview;
+  readonly unit: "ADA" | "tADA";
+  readonly myKeys?: readonly string[];
+}) {
+  const amount = (lovelace: bigint) => formatAda(lovelace, { unit });
+  const labels = { developer: "Developer", protocol: "Protocol fee", sponsor: "Sponsor reserve", refund: "Contributor refund" };
+  const paid = (role: keyof typeof labels) =>
+    review.payouts.filter((payout) => payout.role === role).reduce((sum, { lovelace }) => sum + lovelace, 0n);
+  const developer = review.payouts.find(({ role }) => role === "developer");
+  const reserve = paid("sponsor");
+
+  return (
+    <>
+      {review.evidence && review.evidence.text !== null ? (
+        <div className="stack-xs">
+          <h2 className="section-title">Delivered</h2>
+          <Evidence text={review.evidence.text} />
+        </div>
+      ) : null}
+
+      <ul className="people" aria-label="Approvers">
+        {review.approvers.map((key) => {
+          const signed = review.signed.includes(key);
+          return (
+            <li key={key} className="people__row">
+              <Avatar seed={key} size={40} />
+              {myKeys.includes(key.toLowerCase()) ? (
+                <strong title={key}>You</strong>
+              ) : (
+                <span className="mono" title={key}>
+                  {shortenHash(key, 6, 6)}
+                </span>
+              )}
+              <span className={signed ? "people__value badge badge--success" : "people__value badge"}>
+                <Icon icon={signed ? "check" : "clock"} size={16} />
+                {signed ? "Signed" : "Waiting"}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+
+      <Receipt label="Before you sign">
+        {developer ? (
+          <ReceiptRow label="Developer">
+            <AddressText address={developer.address} />
+          </ReceiptRow>
+        ) : null}
+        {review.action === "pay" ? <ReceiptRow label="Protocol fee">{amount(paid("protocol"))}</ReceiptRow> : null}
+        {reserve > 0n ? <ReceiptRow label="Reserve back to the sponsor">{amount(reserve)}</ReceiptRow> : null}
+        {review.locked > 0n ? <ReceiptRow label="Stays in the campaign">{amount(review.locked)}</ReceiptRow> : null}
+        <ReceiptRow label="Network fee, not yours">{amount(review.networkFee)}</ReceiptRow>
+      </Receipt>
+
+      <details className="more">
+        <summary>Everything it does</summary>
+        <dl className="kv-list more__body">
+          <dt>Campaign token</dt>
+          <dd className="mono">{review.unit}</dd>
+          <dt>Transaction ID</dt>
+          <dd className="mono">{review.txHash}</dd>
+          {review.evidence ? (
+            <>
+              <dt>Exact evidence bytes</dt>
+              <dd className="mono">{review.evidence.hex}</dd>
+            </>
+          ) : null}
+          {review.payouts.map((payout, index) => (
+            <Fragment key={index}>
+              <dt>{labels[payout.role]}</dt>
+              <dd>
+                {amount(payout.lovelace)} to <span className="mono">{payout.address}</span>
+              </dd>
+            </Fragment>
+          ))}
+          <dt>Still locked in the campaign</dt>
+          <dd>{amount(review.locked)}</dd>
+          <dt>Fee payer</dt>
+          <dd className="mono">{review.payer}</dd>
+          <dt>Network fee</dt>
+          <dd>{amount(review.networkFee)}</dd>
+          <dt>Maximum collateral loss for the payer</dt>
+          <dd>{amount(review.collateralAtRisk)}</dd>
+          <dt>Expires</dt>
+          <dd>{formatUtcDateTime(review.validUntil)}</dd>
+          <dt>Approver keys</dt>
+          <dd className="mono">{review.approvers.join(", ")}</dd>
+        </dl>
+      </details>
+    </>
+  );
+}
+
+/** Stands in for the campaign until there is a transaction to show. */
+const SAMPLE: TowerSpec = { seed: "hazel", shares: [4, 3, 3], funded: 1, paid: 1 };
 
 export function CosignView({ initialFragment, providerPlan, protocolState, protocolOverride, onApplyProtocolOverride,
   runtimeProviderKey, onApplyProviderKey, wallet, onOpenWalletDialog }: CosignViewProps) {
@@ -95,14 +188,13 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
   const [reviewed, setReviewed] = useState<Awaited<ReturnType<typeof reviewTransaction>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<TxLifecycleState>({ phase: "idle" });
-  const [copied, setCopied] = useState<string | null>(null);
+  const now = useNow();
   const [submission, setSubmission] = useState<"unacknowledged" | "submitted" | null>(null);
   const generation = useRef(0);
   const reset = useCallback(() => {
     generation.current++;
     setReviewed(null);
     setError(null);
-    setCopied(null);
     setSubmission(null);
     setState({ phase: "idle" });
   }, []);
@@ -111,7 +203,7 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
     reset();
     const ticket = generation.current;
     if (!protocol) return;
-    setState({ phase: "building", label: "Checking the transaction against the current campaign…" });
+    setState({ phase: "building", label: "Comparing it with the campaign on chain." });
     try {
       const parsed = await parseCosignInput(text);
       if (!parsed.ok) throw new Error(parsed.error);
@@ -133,17 +225,19 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
     return () => { generation.current++; };
   }, [initialFragment, inspect, reset]);
 
-  const busy = state.phase === "building" || state.phase === "awaiting-signature" || state.phase === "submitting" || state.phase === "confirming";
+  const busyLabel = txBusyLabel(state);
+  const busy = busyLabel !== null;
   const review = reviewed?.review;
   const act = async (action: "sign" | "submit") => {
     if (!protocol || !reviewed || !review || busy) return;
     const ticket = ++generation.current;
     let attempted: string | null = null;
     let submitted: string | null = null;
+    const { summary } = summarize(review, unit);
     const current = () => { if (ticket !== generation.current) throw new Error("The open transaction changed."); };
     try {
       setError(null);
-      setState({ phase: "building", label: "Refreshing the campaign and wallet checks…" });
+      setState({ phase: "building", label: "Comparing it with the campaign on chain again.", summary });
       const fresh = await reviewTransaction(review.cbor, protocol, providerPlan, session);
       current();
       if (fresh.review.cbor !== review.cbor || fresh.review.signer !== review.signer) throw new Error("The transaction or wallet changed. Inspect it again.");
@@ -152,18 +246,18 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
         await verifyWalletIdentityBeforeSign(session.api, fresh.identity);
         if (snapshot(await readCosignWallet(session)) !== snapshot(fresh.inventory)) throw new Error("The wallet inventory changed. Inspect it again.");
         current();
-        setState({ phase: "awaiting-signature", label: "Approve the verified payment or refund in your wallet." });
+        setState({ phase: "awaiting-signature", label: "Approve it in your wallet.", summary });
         const signed = await fresh.review.signWith(bytes => signPartialTx(session.api, bytes));
         current();
         const next = await reviewTransaction(signed.cbor, protocol, providerPlan, session);
         current();
         setReviewed(next);
-        setState({ phase: "signed", txHash: review.txHash, feeLovelace: review.networkFee,
-          note: signed.missing.length ? "Share the updated transaction with the remaining approvers." : "All required signatures are present." });
+        setState({ phase: "signed", txHash: review.txHash, feeLovelace: review.networkFee, summary,
+          note: signed.missing.length ? "Send the new link to the approvers who have not signed." : "Everyone signed. It can be sent now." });
       } else {
         const lib = await loadOffChainLibrary();
         current();
-        setState({ phase: "submitting", txHash: review.txHash });
+        setState({ phase: "submitting", txHash: review.txHash, summary });
         const txHash = await lib.submitReviewedCosign(fresh.review, {
           submitTx: bytes => {
             current();
@@ -175,10 +269,10 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
         submitted = txHash;
         current();
         setSubmission("submitted");
-        setState({ phase: "confirming", txHash: review.txHash });
+        setState({ phase: "confirming", txHash: review.txHash, summary });
         await lib.confirmCampaignTransaction(txHash, fresh.provider);
         current();
-        setState({ phase: "confirmed", txHash: review.txHash, feeLovelace: review.networkFee });
+        setState({ phase: "confirmed", txHash: review.txHash, feeLovelace: review.networkFee, summary });
       }
     } catch (e) {
       if (ticket !== generation.current) return;
@@ -192,48 +286,166 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
     }
   };
 
-  const copy = async (format: "JSON" | "link") => {
-    if (!reviewed) return;
-    try {
-      const value = format === "JSON" ? reviewed.envelope : location.origin + location.pathname + reviewed.fragment;
-      await navigator.clipboard.writeText(value); setCopied(format + " copied");
-    } catch { setCopied("Could not copy the transaction. Copy the JSON envelope below."); }
+  const openFile = async (file: File | undefined) => {
+    if (!file) return;
+    reset();
+    if (file.size > 33500) {
+      setError("The transaction file is too large.");
+      return;
+    }
+    const ticket = generation.current;
+    const text = await file.text();
+    if (ticket === generation.current) {
+      setInput(text);
+      void inspect(text);
+    }
   };
-  return <section className="section page-section" aria-labelledby="cosign-title"><div className="container stack-lg">
-    <header className="page-header"><div className="page-header__copy">
-      <a className="page-header__back" href="#/campaigns">Back to live campaigns</a>
-      <h1 id="cosign-title" className="page-header__title">Inspect a campaign transaction</h1>
-      <p className="page-header__subtitle">Review the delivery, recipients and amounts before adding your approval.</p>
-    </div></header>
-    {!protocol && <ProtocolConfigPanel protocolState={protocolState} override={protocolOverride} onApplyOverride={onApplyProtocolOverride}
-      providerPlan={providerPlan} runtimeProviderKey={runtimeProviderKey} onApplyProviderKey={onApplyProviderKey} />}
-    <Card title="Transaction from the fee payer"><div className="stack-md">
-      <label className="field__label" htmlFor="cosign-input">JSON envelope, cosign link or transaction hex</label>
-      <textarea id="cosign-input" className="field__input field__textarea mono" rows={4} value={input}
-        onChange={e => { reset(); setInput(e.target.value); }} />
-      <div className="row-actions">
-        <Button variant="primary" disabled={!protocol || !input.trim() || busy} onClick={() => void inspect(input)}>Inspect transaction</Button>
-        <label className="btn btn--secondary btn--md file-upload-btn">Upload JSON<input type="file" className="sr-only" accept=".json,application/json"
-          onChange={async e => { const f = e.target.files?.[0]; if (!f) return; reset(); if (f.size > 33500) { setError("The transaction file is too large."); return; }
-            const ticket = generation.current; const text = await f.text(); if (ticket === generation.current) { setInput(text); void inspect(text); } }} /></label>
+
+  const confirmed = state.phase === "confirmed";
+  const live = reviewed?.campaign;
+  let spec = live ? campaignTower(live.id, live.campaign, { due: confirmed && review?.action === "early-refund" }) : SAMPLE;
+  if (confirmed && review?.action === "pay") spec = { ...spec, paid: spec.paid + 1 };
+  const link = reviewed?.fragment ? location.origin + location.pathname + reviewed.fragment : null;
+  const mySignature = session && review?.signer && review.missing.includes(review.signer);
+
+  return (
+    <section className="container campaign" aria-labelledby="cosign-title">
+      <CampaignPicture
+        spec={spec}
+        milestones={live && !confirmed ? computeMilestoneSchedule(live.campaign, now) : []}
+        unit={unit}
+        nowMs={now}
+      />
+
+      <div className="campaign__side">
+        {review && reviewed ? (
+          <>
+            <header className="stack-xs">
+              <p className="campaign__stage">
+                {review.action === "pay" ? `Payment for milestone ${review.milestone}` : "Early refund"}
+              </p>
+              <h1 id="cosign-title" className="campaign__title">
+                <bdi>{sanitizeOnChainText(reviewed.campaign.campaign.terms.title)}</bdi>
+              </h1>
+            </header>
+
+            <dl className="facts">
+              <div>
+                <dt>to {summarize(review, unit).whom}</dt>
+                <dd className="figure">{summarize(review, unit).amount}</dd>
+              </div>
+              {!confirmed && review.validUntil > now ? (
+                <div>
+                  <dt>left to sign</dt>
+                  <dd className="figure">{formatSpan(review.validUntil - now)}</dd>
+                </div>
+              ) : null}
+            </dl>
+
+            <CosignDetails review={review} unit={unit} myKeys={walletIdentity(session)?.keyHashes} />
+
+            <div className="stack-sm">
+              {confirmed ? null : review.missing.length === 0 ? (
+                <Button variant="primary" size="lg" loading={busy} onClick={() => void act("submit")}>
+                  {busyLabel ?? "Send it"}
+                </Button>
+              ) : !session ? (
+                <Button variant="primary" size="lg" onClick={onOpenWalletDialog}>
+                  Connect wallet
+                </Button>
+              ) : mySignature ? (
+                <Button variant="primary" size="lg" loading={busy} onClick={() => void act("sign")}>
+                  {busyLabel ?? "Sign as approver"}
+                </Button>
+              ) : (
+                <p>Your wallet has nothing left to sign here.</p>
+              )}
+
+              {!confirmed && review.missing.length > 0 && !busy ? (
+                <div className="row-actions">
+                  <CopyButton value={link ?? reviewed.envelope} icon="link" label={link ? "Copy link for approvers" : "Copy as text"} />
+                </div>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <>
+            <header className="stack-xs">
+              <h1 id="cosign-title" className="campaign__title">
+                Sign a payment
+              </h1>
+              <p className="lede">Paste the link you were sent.</p>
+            </header>
+            <div className="stack-md">
+              <label className="sr-only" htmlFor="cosign-input">
+                Link, file or text of the transaction
+              </label>
+              <textarea
+                id="cosign-input"
+                className="field__input field__textarea mono"
+                rows={4}
+                value={input}
+                spellCheck={false}
+                onChange={(e) => {
+                  reset();
+                  setInput(e.target.value);
+                }}
+              />
+              <Button
+                variant="primary"
+                size="lg"
+                loading={busy}
+                disabled={!protocol || !input.trim()}
+                onClick={() => void inspect(input)}
+              >
+                {busy ? "Checking" : "Open it"}
+              </Button>
+              <label className="link file-upload-btn">
+                Open a file instead
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept=".json,application/json"
+                  onChange={(e) => void openFile(e.target.files?.[0])}
+                />
+              </label>
+            </div>
+          </>
+        )}
+
+        {error ? (
+          <Notice
+            tone="danger"
+            title={
+              submission === "unacknowledged"
+                ? "We could not tell whether it was sent"
+                : submission === "submitted"
+                  ? "Sent, but something went wrong"
+                  : "This cannot be signed"
+            }
+          >
+            {error}
+          </Notice>
+        ) : null}
+
+        {reviewed ? <TxStatus state={state} plan={providerPlan} /> : null}
+
+        {!protocol && protocolState.status !== "loading" ? (
+          <div className="stack-xs">
+            <ContractsNotice protocolState={protocolState}>
+              Payments can be signed once the contracts are deployed.
+            </ContractsNotice>
+            <ProtocolConfigPanel
+              protocolState={protocolState}
+              override={protocolOverride}
+              onApplyOverride={onApplyProtocolOverride}
+              providerPlan={providerPlan}
+              runtimeProviderKey={runtimeProviderKey}
+              onApplyProviderKey={onApplyProviderKey}
+            />
+          </div>
+        ) : null}
       </div>
-    </div></Card>
-    {error && <Notice title={submission === "unacknowledged" ? "Submission outcome unknown" : submission === "submitted" ? "Submitted transaction status" : "Verification blocked"} tone="danger">{error}</Notice>}
-    {review && reviewed && <><CosignDetails review={review} title={reviewed.title} unit={unit} />
-      <div className="row-actions">
-        {!session && <Button onClick={onOpenWalletDialog}>Connect approver wallet</Button>}
-        {session && !review.signer && review.missing.length > 0 && <p>Your wallet has no pending approval for this transaction.</p>}
-        {session && review.signer && review.missing.includes(review.signer) &&
-          <Button variant="primary" disabled={busy} onClick={() => void act("sign")}>Sign as approver</Button>}
-        {review.missing.length === 0 && state.phase !== "confirmed" &&
-          <Button variant="primary" disabled={busy} onClick={() => void act("submit")}>Submit signed transaction</Button>}
-        <Button disabled={busy} onClick={() => void copy("JSON")}>Copy JSON envelope</Button>
-        {reviewed.fragment && <Button disabled={busy} onClick={() => void copy("link")}>Copy cosign link</Button>}
-      </div>
-      <details><summary>JSON envelope</summary><textarea aria-label="Verified JSON envelope" className="field__input field__textarea mono" readOnly
-        value={reviewed.envelope} /></details>
-      {copied && <p role="status">{copied}</p>}
-    </>}
-    <TxStatus state={state} plan={providerPlan} />
-  </div></section>;
+    </section>
+  );
 }

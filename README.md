@@ -58,9 +58,9 @@ at the [Cardano testnet faucet](https://docs.cardano.org/cardano-testnets/tools/
    select **Contribute 10 tADA** before the funding deadline. Sign and wait
    until all five units are sold.
 3. Leave the milestone unpaid. When its deadline passes (about 20 minutes after
-   filling the form), select **Refresh on-chain state**, then
-   **Sign and submit due refund**. After **Campaign refunded**, check that the
-   closing transaction returned 10 tADA to the contribution address and the
+   filling the form), select **Refresh on-chain state**, the round arrow over
+   the picture, then **Refund 10 tADA**. After **Campaign refunded**, check that
+   the closing transaction returned 10 tADA to the contribution address and the
    reserve to the sponsor. The submitting wallet pays the network fee.
 
 Each practice run creates a separate campaign. Refunding a campaign closes it

@@ -15,7 +15,7 @@ export interface MilestoneRowView {
   readonly protocolFeeLovelace: bigint;
   readonly deadlineMs: number;
   readonly status: "paid" | "next" | "upcoming" | "overdue";
-  readonly statusLabel: "Paid" | "Next" | "Upcoming" | "Overdue";
+  readonly statusLabel: "Paid" | "Next" | "Upcoming" | "Missed";
   readonly evidence: string | null;
 }
 
@@ -90,7 +90,7 @@ export function computeMilestoneSchedule(
     } else if (index === overview.milestonesPaid && overview.unitsLeft === 0) {
       if (nowMs >= m.deadline) {
         status = "overdue";
-        statusLabel = "Overdue";
+        statusLabel = "Missed";
       } else {
         status = "next";
         statusLabel = "Next";
@@ -207,6 +207,22 @@ export function computeContributionPreview(
       fillsGoal: units === bounds.max,
     },
   };
+}
+
+export interface RefundScenario {
+  /** Completes the sentence "Back if ...". */
+  readonly missed: string;
+  readonly lovelace: bigint;
+}
+
+/** What a position gets back, by the point at which the campaign stops. */
+export function refundScenarios(campaign: Campaign, units: number): readonly RefundScenario[] {
+  const { milestones } = campaign.terms;
+  return milestones.map((_, index) => ({
+    missed: index === 0 ? "nothing is delivered" : `milestone ${index + 1} is missed`,
+    lovelace:
+      BigInt(units) * milestones.slice(index).reduce((sum, m) => sum + m.unitPrice, 0n),
+  }));
 }
 
 export function validateEvidenceInput(

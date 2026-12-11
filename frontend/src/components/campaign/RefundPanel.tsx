@@ -1,36 +1,20 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import type { CampaignProtocol, LiveCampaign, ReferenceScriptLocation } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../../chain/config";
-import {
-  adaUnitForNetwork,
-  formatAda,
-  formatUtcDateTime,
-  shortenAddress,
-  shortenHash,
-} from "../../chain/format";
+import { adaUnitForNetwork, formatAda } from "../../chain/format";
 import { loadCampaignChain, submitCampaignTx } from "../../chain/protocol";
-import {
-  Badge,
-  Button,
-  Card,
-  Notice,
-  Table,
-  TxStatus,
-  type TableColumn,
-  type TxLifecycleState,
-  type TxReceipt,
-} from "../../ui";
+import { Button } from "../../ui";
 import { signPartialTx, verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
 import type { UseWalletResult } from "../../wallet/useWallet";
+import { Avatar } from "../Avatar";
 import { computeCampaignOverview } from "../CampaignCard";
-import {
-  computeRefundPreview,
-  resolveCosignNetwork,
-  type RefundPayoutRow,
-} from "./campaignViewModel";
+import { ApproverPicker, initialApprovers } from "./ApproverPicker";
+import { computeRefundPreview, resolveCosignNetwork } from "./campaignViewModel";
 import { CosignShareCard, type CosignShareBundle } from "./CosignShareCard";
+import { AddressText, Receipt, ReceiptRow } from "./Receipt";
+import type { CampaignTx } from "./useCampaignTx";
 
 export interface RefundPanelProps {
   readonly live: LiveCampaign;
@@ -40,7 +24,9 @@ export interface RefundPanelProps {
   readonly wallet: UseWalletResult;
   readonly nowMs: number;
   readonly onOpenWalletDialog: () => void;
-  readonly onCampaignUpdated: (receipt: TxReceipt) => void;
+  readonly tx: CampaignTx;
+  /** Status of the transaction, shown under the button that sends it. */
+  readonly children?: ReactNode;
 }
 
 export function RefundPanel({
@@ -51,7 +37,8 @@ export function RefundPanel({
   wallet,
   nowMs,
   onOpenWalletDialog,
-  onCampaignUpdated,
+  tx,
+  children,
 }: RefundPanelProps) {
   const { terms } = live.campaign;
   const unit = adaUnitForNetwork(providerPlan.network);
@@ -65,80 +52,26 @@ export function RefundPanel({
     ...(wallet.session?.paymentKeyHashes ?? []).map((h) => h.toLowerCase()),
   ]);
 
-  const [earlyOpen, setEarlyOpen] = useState(false);
-  const [selectedApprovers, setSelectedApprovers] = useState<string[]>(() => {
-    const normalized = terms.approvers.map((h) => h.toLowerCase());
-    const chosen: string[] = [];
-    if (myKeyHash && normalized.includes(myKeyHash)) chosen.push(myKeyHash);
-    for (const h of normalized) {
-      if (chosen.length >= terms.quorum) break;
-      if (!chosen.includes(h)) chosen.push(h);
-    }
-    return chosen;
-  });
+  const [selectedApprovers, setSelectedApprovers] = useState<string[]>(() =>
+    initialApprovers(terms.approvers, terms.quorum, myKeyHash),
+  );
 
-  const [txState, setTxState] = useState<TxLifecycleState>({ phase: "idle" });
   const [shareBundle, setShareBundle] = useState<CosignShareBundle | null>(null);
 
   if (overview.stage.kind === "completed") return null;
-
-  const isBusy =
-    txState.phase === "building" ||
-    txState.phase === "awaiting-signature" ||
-    txState.phase === "submitting" ||
-    txState.phase === "confirming";
-  const submissionPending = txState.phase === "submitted" || txState.phase === "submission-uncertain";
 
   const approverCountValid = selectedApprovers.length === terms.quorum;
   const canSubmitEarlyDirectly =
     terms.quorum === 1 && selectedApprovers[0] !== undefined && myKeyHashes.has(selectedApprovers[0]);
 
-  const toggleApprover = (hash: string) => {
-    const lower = hash.toLowerCase();
-    setSelectedApprovers((prev) => {
-      if (prev.includes(lower)) return prev.filter((item) => item !== lower);
-      if (prev.length >= terms.quorum) return [...prev.slice(1), lower];
-      return [...prev, lower];
-    });
-  };
-
-  const columns: readonly TableColumn<RefundPayoutRow>[] = [
-    {
-      key: "output",
-      header: "Output",
-      render: (row) => `Output ${row.outputIndex}`,
-    },
-    {
-      key: "role",
-      header: "Recipient role",
-      render: (row) => row.role,
-    },
-    {
-      key: "address",
-      header: "Address",
-      render: (row) => (
-        <span className="mono" title={row.address}>
-          {shortenAddress(row.address, 12, 8)}
-        </span>
-      ),
-    },
-    {
-      key: "units",
-      header: "Units",
-      numeric: true,
-      render: (row) => (row.units !== null ? row.units.toLocaleString("en-US") : "Reserve"),
-    },
-    {
-      key: "amount",
-      header: `Payout (${unit})`,
-      numeric: true,
-      render: (row) => formatAda(row.lovelace, { unit }),
-    },
-  ];
+  const payouts = refundPreview.rows.filter((row) => row.role === "Contributor refund");
+  const people =
+    payouts.length === 1 ? "1 contributor" : `${payouts.length.toLocaleString("en-US")} contributors`;
+  const total = formatAda(refundPreview.totalContributorRefundLovelace, { unit });
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (isBusy || submissionPending) return;
+    if (tx.locked) return;
     if (!isDue && !approverCountValid) return;
 
     const session = wallet.session;
@@ -146,17 +79,13 @@ export function RefundPanel({
       onOpenWalletDialog();
       return;
     }
-    const contributorCount = live.campaign.positions.length;
-    const summary = {
-      what: `Refund of ${formatAda(refundPreview.totalContributorRefundLovelace, { unit })}`,
-      to: contributorCount === 1 ? "1 contributor" : `${contributorCount} contributors`,
-    };
+    const summary = { what: `Refund of ${total}`, to: people };
     if (session.isWrongNetwork) {
-      setTxState({ phase: "failed", error: mapChainError(new Error("NETWORK_MISMATCH")), summary });
+      tx.report({ phase: "failed", error: mapChainError(new Error("NETWORK_MISMATCH")), summary });
       return;
     }
     if (session.isPureCosigner) {
-      setTxState({
+      tx.report({
         phase: "failed",
         error: mapChainError(
           new Error("INSUFFICIENT_FUNDS: submitting a refund requires tADA for the network fee and collateral."),
@@ -167,11 +96,9 @@ export function RefundPanel({
     }
 
     setShareBundle(null);
-    setTxState({
+    tx.report({
       phase: "building",
-      label: isDue
-        ? "Building permissionless due refund transaction..."
-        : "Building early approver refund transaction...",
+      label: "Reading the latest state of the campaign.",
       summary,
     });
 
@@ -196,22 +123,20 @@ export function RefundPanel({
       });
 
       if (isDue || canSubmitEarlyDirectly) {
-        setTxState({
+        tx.report({
           phase: "awaiting-signature",
-          label: `Approve the closing refund transaction in ${session.walletName}.`,
+          label: `Approve the refund in ${session.walletName}. You pay only the network fee of ${formatAda(built.summary.fee, { unit })}.`,
           summary,
         });
         await built.built.sign({ signers: [session.api], partial: false });
 
-        const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, summary, onProgress: setTxState });
-        setTxState(receipt);
-        if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
+        tx.report(await submitCampaignTx({ tx: built, provider, wallet: session, summary, onProgress: tx.report }));
         return;
       }
 
-      setTxState({
+      tx.report({
         phase: "awaiting-signature",
-        label: `Partially sign early refund in ${session.walletName} (covers fee, collateral, and your approver signature if selected).`,
+        label: `Sign in ${session.walletName}. Your wallet covers the network fee of ${formatAda(built.summary.fee, { unit })}.`,
         summary,
       });
       const witnessHex = await signPartialTx(session.api, built.cbor);
@@ -240,19 +165,16 @@ export function RefundPanel({
           fragErr instanceof Error ? fragErr.message : "Transaction is too large for a URL link.";
       }
 
-      setTxState({
+      tx.report({
         phase: "signed",
         txHash: built.txHash,
         feeLovelace: built.summary.fee,
-        note: `Partially signed (${status.signed.length} of ${status.required.length} approvers). Share below to collect remaining signatures.`,
+        note: `${status.signed.length} of ${status.required.length} approvers have signed. Send the link below to the rest.`,
         summary,
       });
       setShareBundle({
-        actionLabel: "Early refund",
         txHash: built.txHash,
-        feeLovelace: built.summary.fee,
         validUntilMs: built.summary.validUntil,
-        cbor: mergedCbor,
         envelopeJson,
         fragment,
         fragmentError,
@@ -261,151 +183,71 @@ export function RefundPanel({
         missingApprovers: status.missing,
       });
     } catch (err) {
-      setTxState({ phase: "failed", error: mapChainError(err), summary });
+      tx.report({ phase: "failed", error: mapChainError(err), summary });
     }
   };
 
-  if (!isDue && !earlyOpen) {
-    return (
-      <Card
-        title="Early refund (approvers)"
-        subtitle={`Available before the deadline if ${terms.quorum} of ${terms.approvers.length} approvers agree`}
-        action={
-          <Button
-            variant="secondary"
-            size="sm"
-            aria-expanded={false}
-            onClick={() => setEarlyOpen(true)}
-          >
-            Prepare early refund
-          </Button>
-        }
-      >
-        <p className="outcome-summary">
-          Public refunds become permissionless after{" "}
-          {overview.stage.nextDeadlineMs !== null
-            ? formatUtcDateTime(overview.stage.nextDeadlineMs)
-            : "the deadline"}
-          . Before that time, a quorum of {terms.quorum} approvers can close the campaign early and
-          return every contributor&apos;s unspent {unit} with zero protocol fee.
-        </p>
-      </Card>
-    );
-  }
-
   return (
-    <Card
-      title={isDue ? "Trigger due refund (anyone)" : "Early refund by approvers"}
-      subtitle={
-        isDue
-          ? "Deadline passed. Any wallet can submit this closing transaction."
-          : `Requires ${terms.quorum} of ${terms.approvers.length} approvers to close before the deadline`
-      }
-      action={
-        !isDue ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-expanded={true}
-            onClick={() => setEarlyOpen(false)}
-          >
-            Collapse
-          </Button>
-        ) : undefined
-      }
-    >
-      <form className="stack-md" onSubmit={(e) => void handleSubmit(e)} noValidate>
-        {isDue ? (
-          <Notice tone="warning" title="Permissionless closing refund">
-            Anyone can submit this transaction. The caller pays only the Cardano network fee and
-            supplies collateral. Protocol fee on refunds is always 0 {unit}. Every contributor
-            receives their exact unspent share and the sponsor recovers the reserve in one atomic
-            transaction.
-          </Notice>
-        ) : (
-          <fieldset className="fieldset-plain stack-sm">
-            <legend className="sr-only">
-              Select exact {terms.quorum} approvers for early refund
-            </legend>
-            <div className="field__meta-row">
-              <span className="field__label" aria-hidden="true">
-                Select exact {terms.quorum} approvers for early refund
-              </span>
-              <span className="field__counter">
-                {selectedApprovers.length} / {terms.quorum} selected
-              </span>
-            </div>
-            <div className="approver-list">
-              {terms.approvers.map((hash, idx) => {
-                const lower = hash.toLowerCase();
-                const checked = selectedApprovers.includes(lower);
-                const isMine = myKeyHashes.has(lower);
-                return (
-                  <div
-                    key={lower}
-                    className={checked ? "approver-row approver-row--selected" : "approver-row"}
-                  >
-                    <label className="approver-row__label">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleApprover(lower)}
-                      />
-                      <span className="mono" title={lower}>
-                        Approver #{idx + 1}: {shortenHash(lower, 12, 10)}
-                      </span>
-                    </label>
-                    {isMine ? <Badge tone="info">Connected wallet</Badge> : null}
-                  </div>
-                );
-              })}
-            </div>
-            {!approverCountValid ? (
-              <p className="field__error" role="alert">
-                Select exactly {terms.quorum} approvers (currently {selectedApprovers.length}).
-              </p>
-            ) : null}
-          </fieldset>
-        )}
+    <form className="action" onSubmit={(e) => void handleSubmit(e)} noValidate>
+      {isDue ? null : (
+        <ApproverPicker
+          approvers={terms.approvers}
+          quorum={terms.quorum}
+          selected={selectedApprovers}
+          myKeyHashes={myKeyHashes}
+          disabled={tx.locked}
+          onChange={setSelectedApprovers}
+        />
+      )}
 
-        <div className="stack-sm">
-          <p className="card__title">Before you sign (exact closing payouts)</p>
-          <Table
-            ariaLabel="Refund payout schedule"
-            columns={columns}
-            rows={refundPreview.rows}
-            getRowKey={(row) => `out-${row.outputIndex}`}
-            caption={`Total contributor refunds: ${formatAda(refundPreview.totalContributorRefundLovelace, { unit })}. Sponsor reserve returned: ${formatAda(refundPreview.sponsorReserveLovelace, { unit })}. Protocol fee: 0 ${unit}.`}
-          />
-        </div>
+      <Receipt label="Before you sign">
+        <ReceiptRow label={`Back to ${people}`}>{total}</ReceiptRow>
+        <ReceiptRow label="Reserve back to the sponsor">
+          {formatAda(refundPreview.sponsorReserveLovelace, { unit })}
+        </ReceiptRow>
+      </Receipt>
 
-        <div className="row-actions">
-          {wallet.session ? (
-            <Button
-              type="submit"
-              variant={isDue ? "primary" : "danger"}
-              loading={isBusy}
-              disabled={(!isDue && !approverCountValid) || submissionPending || wallet.session.isWrongNetwork}
-            >
-              {isBusy
-                ? "Building..."
-                : isDue
-                  ? "Sign and submit due refund"
-                  : canSubmitEarlyDirectly
-                    ? "Sign and submit early refund"
-                    : "Build and partially sign early refund"}
-            </Button>
-          ) : (
-            <Button type="button" variant="primary" onClick={onOpenWalletDialog}>
-              Connect wallet to {isDue ? "submit refund" : "build early refund"}
-            </Button>
-          )}
-        </div>
+      {payouts.length > 0 ? (
+        <details className="more">
+          <summary>Who gets what</summary>
+          <ul className="people more__body">
+            {payouts.map((row) => (
+              <li key={row.outputIndex} className="people__row">
+                <Avatar seed={row.address} size={32} />
+                <AddressText address={row.address} />
+                <span className="people__value tabular">{formatAda(row.lovelace, { unit })}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
 
-        <TxStatus state={txState} plan={providerPlan} />
+      <div className="action__go">
+        <Button
+          type="submit"
+          variant={isDue ? "primary" : "danger"}
+          size="lg"
+          className="btn--block"
+          loading={tx.busyLabel !== null}
+          disabled={
+            (!isDue && !approverCountValid) ||
+            tx.locked ||
+            wallet.session?.isWrongNetwork === true
+          }
+        >
+          {tx.busyLabel ??
+            (isDue || canSubmitEarlyDirectly
+              ? `Refund ${total}`
+              : "Sign and get a link for approvers")}
+        </Button>
+      </div>
+      {isDue ? (
+        <p className="field__hint">Anyone can send it. You only pay the network fee.</p>
+      ) : null}
 
-        {shareBundle ? <CosignShareCard bundle={shareBundle} network={providerPlan.network} /> : null}
-      </form>
-    </Card>
+      {children}
+
+      {shareBundle ? <CosignShareCard bundle={shareBundle} /> : null}
+    </form>
   );
 }

@@ -1,14 +1,20 @@
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import type { CampaignProtocol, LiveCampaign, ReferenceScriptLocation } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../../chain/config";
-import { adaUnitForNetwork, formatAda, formatUtcDateTime } from "../../chain/format";
+import { adaUnitForNetwork, formatAda } from "../../chain/format";
 import { loadCampaignChain, submitCampaignTx } from "../../chain/protocol";
-import { Button, Card, Field, Notice, TxStatus, type TxLifecycleState, type TxReceipt } from "../../ui";
+import { Button, Icon } from "../../ui";
 import { verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
 import type { UseWalletResult } from "../../wallet/useWallet";
-import { computeContributionBounds, computeContributionPreview } from "./campaignViewModel";
+import {
+  computeContributionBounds,
+  computeContributionPreview,
+  refundScenarios,
+} from "./campaignViewModel";
+import { AddressText, Receipt, ReceiptRow } from "./Receipt";
+import type { CampaignTx } from "./useCampaignTx";
 
 export interface ContributePanelProps {
   readonly live: LiveCampaign;
@@ -16,8 +22,18 @@ export interface ContributePanelProps {
   readonly referenceScriptHint?: ReferenceScriptLocation;
   readonly providerPlan: ProviderPlan;
   readonly wallet: UseWalletResult;
+  /** Units as typed. The page owns them to draw the floors that they add. */
+  readonly unitsText: string;
+  readonly onUnitsTextChange: (text: string) => void;
   readonly onOpenWalletDialog: () => void;
-  readonly onCampaignUpdated: (receipt: TxReceipt) => void;
+  readonly tx: CampaignTx;
+  /** Status of the transaction, shown under the button that sends it. */
+  readonly children?: ReactNode;
+}
+
+/** Whole number of units in a text field, or NaN. */
+export function parseUnits(text: string): number {
+  return /^\d+$/.test(text.trim()) ? Number.parseInt(text.trim(), 10) : Number.NaN;
 }
 
 export function ContributePanel({
@@ -26,41 +42,43 @@ export function ContributePanel({
   referenceScriptHint,
   providerPlan,
   wallet,
+  unitsText,
+  onUnitsTextChange,
   onOpenWalletDialog,
-  onCampaignUpdated,
+  tx,
+  children,
 }: ContributePanelProps) {
   const unit = adaUnitForNetwork(providerPlan.network);
   const bounds = computeContributionBounds(live.campaign, wallet.session?.address);
-  const [unitsRaw, setUnitsRaw] = useState(() => (bounds ? String(bounds.min) : "1"));
   const [touched, setTouched] = useState(false);
-  const [txState, setTxState] = useState<TxLifecycleState>({ phase: "idle" });
 
   if (bounds === null) return null;
 
-  const parsedUnits = /^\d+$/.test(unitsRaw.trim()) ? Number.parseInt(unitsRaw.trim(), 10) : Number.NaN;
-  const check = computeContributionPreview(live.campaign, parsedUnits, wallet.session?.address);
-  const isBusy =
-    txState.phase === "building" ||
-    txState.phase === "awaiting-signature" ||
-    txState.phase === "submitting" ||
-    txState.phase === "confirming";
-  const submissionPending = txState.phase === "submitted" || txState.phase === "submission-uncertain";
+  const units = parseUnits(unitsText);
+  const check = computeContributionPreview(live.campaign, units, wallet.session?.address);
+  const balance =
+    wallet.session && !wallet.session.balanceReadError ? wallet.session.balanceLovelace : null;
+  const tooLittle = check.ok && balance !== null && balance < check.preview.totalCostLovelace;
+  const inRange = Math.min(bounds.max, Math.max(bounds.min, Number.isNaN(units) ? bounds.min : units));
+  const fill =
+    bounds.max > bounds.min ? ((inRange - bounds.min) / (bounds.max - bounds.min)) * 100 : 100;
+  const setUnits = (next: number) =>
+    onUnitsTextChange(String(Math.min(bounds.max, Math.max(bounds.min, next))));
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (isBusy || submissionPending || !check.ok) return;
+    if (tx.locked || !check.ok) return;
 
     const session = wallet.session;
     if (!session) {
       onOpenWalletDialog();
       return;
     }
-    const { units, totalCostLovelace } = check.preview;
-    const amount = formatAda(totalCostLovelace, { unit });
+    const amount = formatAda(check.preview.totalCostLovelace, { unit });
     const summary = { what: `Contribution of ${amount}`, to: "this campaign's contract" };
     if (session.isWrongNetwork) {
-      setTxState({
+      tx.report({
         phase: "failed",
         error: mapChainError(new Error("NETWORK_MISMATCH")),
         summary,
@@ -68,7 +86,7 @@ export function ContributePanel({
       return;
     }
     if (session.isPureCosigner) {
-      setTxState({
+      tx.report({
         phase: "failed",
         error: mapChainError(new Error("INSUFFICIENT_FUNDS: wallet has no ADA UTxOs.")),
         summary,
@@ -76,9 +94,9 @@ export function ContributePanel({
       return;
     }
 
-    setTxState({
+    tx.report({
       phase: "building",
-      label: "Building contribution transaction and reading latest chain slot...",
+      label: "Reading the latest state of the campaign.",
       summary,
     });
 
@@ -91,7 +109,7 @@ export function ContributePanel({
         protocol,
         payer: session.api,
         live,
-        units,
+        units: check.preview.units,
         refundTo: session.address,
         referenceScriptHint,
       });
@@ -103,99 +121,132 @@ export function ContributePanel({
         providerPlan,
       });
 
-      setTxState({
+      tx.report({
         phase: "awaiting-signature",
-        label: `Approve the ${amount} contribution in ${session.walletName}.`,
+        label: `Approve ${amount} plus a network fee of ${formatAda(built.summary.fee, { unit })} in ${session.walletName}.`,
         summary,
       });
       await built.built.sign({ signers: [session.api], partial: false });
 
-      const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, summary, onProgress: setTxState });
-      setTxState(receipt);
-      if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
+      tx.report(await submitCampaignTx({ tx: built, provider, wallet: session, summary, onProgress: tx.report }));
     } catch (err) {
-      setTxState({ phase: "failed", error: mapChainError(err), summary });
+      tx.report({ phase: "failed", error: mapChainError(err), summary });
     }
   };
 
   return (
-    <Card
-      title="Contribute units"
-      subtitle={`Funding open until ${formatUtcDateTime(live.campaign.terms.fundingDeadline)}`}
-    >
-      <form className="stack-md" onSubmit={(e) => void handleSubmit(e)} noValidate>
-        {bounds.mustBuyAllRemaining ? (
-          <Notice tone="info" title="Final remainder contribution">
-            Only {bounds.remainingUnits} units remain (below the {live.campaign.terms.minimum}-unit
-            minimum), so this contribution must purchase all {bounds.remainingUnits} remaining
-            units.
-          </Notice>
-        ) : null}
-
-        <Field
-          label={`Units to buy (${bounds.min} to ${bounds.max})`}
-          type="number"
-          inputMode="numeric"
-          min={bounds.min}
-          max={bounds.max}
-          step={1}
-          value={unitsRaw}
-          onChange={(e) => setUnitsRaw(e.target.value)}
-          onBlur={() => setTouched(true)}
-          error={touched && !check.ok ? check.error : undefined}
-          hint={
-            bounds.existingUnits > 0
-              ? `You already hold ${bounds.existingUnits} units; new units add to your existing position.`
-              : `Minimum contribution is ${bounds.min} units. ${bounds.remainingUnits} units left.`
-          }
-        />
-
-        {check.ok ? (
-          <div className="preview-box" aria-label="Contribution preview">
-            <p className="card__title">Before you sign</p>
-            <dl className="kv-list">
-              <dt>Price per unit</dt>
-              <dd className="tabular">{formatAda(check.preview.pricePerUnitLovelace, { unit })}</dd>
-              <dt>Deposit to campaign</dt>
-              <dd className="tabular">{formatAda(check.preview.totalCostLovelace, { unit })}</dd>
-              <dt>Your resulting position</dt>
-              <dd className="tabular">
-                {check.preview.nextPositionUnits} units
-                {check.preview.fillsGoal ? " (completes funding goal)" : ""}
-              </dd>
-              <dt>Refund if funding fails</dt>
-              <dd className="tabular">
-                {formatAda(check.preview.recoverableIfRefundedLovelace, { unit })} (0% protocol fee)
-              </dd>
-              <dt>Funding deadline</dt>
-              <dd className="tabular">{formatUtcDateTime(live.campaign.terms.fundingDeadline)}</dd>
-            </dl>
-          </div>
-        ) : null}
-
-        <div className="row-actions">
-          {wallet.session ? (
-            <Button
-              type="submit"
-              variant="primary"
-              loading={isBusy}
-              disabled={!check.ok || submissionPending || wallet.session.isWrongNetwork}
+    <form className="action" onSubmit={(e) => void handleSubmit(e)} noValidate>
+      <div className="units">
+        <div className="units__row">
+          <div className="units__field">
+            <button
+              type="button"
+              className="units__step"
+              aria-label="One unit less"
+              disabled={tx.locked || inRange <= bounds.min}
+              onClick={() => setUnits(inRange - 1)}
             >
-              {isBusy
-                ? "Processing..."
-                : check.ok
-                  ? `Contribute ${formatAda(check.preview.totalCostLovelace, { unit })}`
-                  : "Contribute"}
-            </Button>
-          ) : (
-            <Button type="button" variant="primary" onClick={onOpenWalletDialog}>
-              Connect wallet to contribute
-            </Button>
-          )}
+              <Icon icon="minus" size={20} />
+            </button>
+            <label className="sr-only" htmlFor="contribute-units">
+              Units to buy
+            </label>
+            <input
+              id="contribute-units"
+              className="units__input"
+              type="number"
+              inputMode="numeric"
+              min={bounds.min}
+              max={bounds.max}
+              step={1}
+              value={unitsText}
+              disabled={tx.locked}
+              style={{ "--chars": Math.max(2, unitsText.length) } as CSSProperties}
+              onChange={(e) => onUnitsTextChange(e.target.value)}
+              onBlur={() => setTouched(true)}
+              aria-invalid={touched && !check.ok ? true : undefined}
+              aria-describedby={
+                touched && !check.ok
+                  ? "contribute-units-error contribute-units-hint"
+                  : "contribute-units-hint"
+              }
+            />
+            <button
+              type="button"
+              className="units__step"
+              aria-label="One unit more"
+              disabled={tx.locked || inRange >= bounds.max}
+              onClick={() => setUnits(inRange + 1)}
+            >
+              <Icon icon="plus" size={20} />
+            </button>
+            <span aria-hidden="true">{units === 1 ? "unit" : "units"}</span>
+          </div>
+          <p id="contribute-units-hint" className="field__hint">
+            {bounds.mustBuyAllRemaining
+              ? `Only ${bounds.max} left, all together`
+              : `${bounds.min.toLocaleString("en-US")} at least, ${bounds.max.toLocaleString("en-US")} left`}
+          </p>
         </div>
 
-        <TxStatus state={txState} plan={providerPlan} />
-      </form>
-    </Card>
+        {bounds.max > bounds.min ? (
+          <input
+            className="slider"
+            type="range"
+            aria-label="Units to buy"
+            min={bounds.min}
+            max={bounds.max}
+            step={1}
+            value={inRange}
+            disabled={tx.locked}
+            style={{ "--fill": `${fill}%` } as CSSProperties}
+            onChange={(e) => onUnitsTextChange(e.target.value)}
+          />
+        ) : null}
+
+        {touched && !check.ok ? (
+          <p id="contribute-units-error" className="field__error" role="alert">
+            {check.error}
+          </p>
+        ) : null}
+      </div>
+
+      {check.ok ? (
+        <Receipt label="Before you sign">
+          <ReceiptRow label="To the contract">
+            <AddressText address={protocol.address} />
+          </ReceiptRow>
+          {refundScenarios(live.campaign, check.preview.units).map(({ missed, lovelace }) => (
+            <ReceiptRow key={missed} label={`Back if ${missed}`}>
+              {formatAda(lovelace, { unit })}
+            </ReceiptRow>
+          ))}
+        </Receipt>
+      ) : null}
+
+      {tooLittle ? (
+        <p className="field__error" role="status">
+          Your wallet holds {formatAda(balance, { unit })}.
+        </p>
+      ) : null}
+
+      <div className="action__go">
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          className="btn--block"
+          loading={tx.busyLabel !== null}
+          disabled={!check.ok || tx.locked || wallet.session?.isWrongNetwork === true}
+        >
+          {tx.busyLabel ??
+            (check.ok
+              ? `Contribute ${formatAda(check.preview.totalCostLovelace, { unit })}`
+              : "Contribute")}
+        </Button>
+      </div>
+
+      {children}
+    </form>
   );
 }

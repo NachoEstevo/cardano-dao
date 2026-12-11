@@ -11,6 +11,7 @@ import {
   computeRefundPreview,
   validateEvidenceInput,
 } from "../components/campaign/campaignViewModel";
+import type { ConnectedWalletSession } from "../wallet/cip30";
 import type { UseWalletResult } from "../wallet/useWallet";
 import { CampaignDetailView } from "./CampaignDetailView";
 
@@ -176,34 +177,57 @@ describe("CampaignDetailView and action previews", () => {
     expect(refund.rows[2]?.lovelace).toBe(525_000_000n); // Bruno 75 * 7 tADA
   });
 
-  it("renders Contribute panel while Funding, Pay panel while Active, and Due Refund panel when overdue", () => {
-    const funding = buildFixture({
-      anaUnits: 25,
-      brunoUnits: 0,
-      fundingDeadline: NOW_MS + 86_400_000,
-      m1Deadline: NOW_MS + 5 * 86_400_000,
-      m2Deadline: NOW_MS + 10 * 86_400_000,
-    });
-    const fundingHtml = renderToStaticMarkup(
+  const APPROVER_WALLET: UseWalletResult = {
+    ...EMPTY_WALLET,
+    status: "connected",
+    session: {
+      walletName: "Eternl",
+      address: "addr_test1approver",
+      addresses: ["addr_test1approver"],
+      paymentKeyHash: "02".repeat(28),
+      paymentKeyHashes: ["02".repeat(28)],
+      balanceLovelace: 50_000_000n,
+      isWrongNetwork: false,
+    } as Partial<ConnectedWalletSession> as ConnectedWalletSession,
+  };
+
+  function render(live: LiveCampaign, wallet: UseWalletResult = EMPTY_WALLET): string {
+    return renderToStaticMarkup(
       <CampaignDetailView
-        campaignId={funding.id}
+        campaignId={live.id}
         providerPlan={PLAN}
         protocolState={READY_PROTOCOL}
         protocolOverride={null}
         onApplyProtocolOverride={() => {}}
-        wallet={EMPTY_WALLET}
+        wallet={wallet}
         onOpenWalletDialog={() => {}}
-        initialLive={funding}
+        initialLive={live}
         nowMs={NOW_MS}
       />,
     );
-    expect(fundingHtml).toContain("Contribute units");
-    expect(fundingHtml).toContain("Early refund (approvers)");
-    expect(fundingHtml).toContain('aria-expanded="false"');
-    expect(fundingHtml).toContain("<h2 class=\"card__title\">What happens to my contribution?</h2>");
-    expect(fundingHtml).toContain('aria-describedby="');
-    expect(fundingHtml).toContain("250 tADA");
+  }
 
+  it("shows what a contributor pays, and what comes back, before signing", () => {
+    const html = render(
+      buildFixture({
+        anaUnits: 25,
+        brunoUnits: 0,
+        fundingDeadline: NOW_MS + 86_400_000,
+        m1Deadline: NOW_MS + 5 * 86_400_000,
+        m2Deadline: NOW_MS + 10 * 86_400_000,
+      }),
+    );
+    expect(html).toContain("250 tADA");
+    expect(html).toContain("raised of 1,000 tADA");
+    expect(html).toContain("Contribute 100 tADA");
+    expect(html).toContain("Back if nothing is delivered");
+    expect(html).toContain("Back if milestone 2 is missed");
+    expect(html).toContain('aria-describedby="contribute-units-hint"');
+    // Only the people who run the campaign can refund it early.
+    expect(html).not.toContain("Refund everyone early");
+  });
+
+  it("offers the next payment only to the people who run the campaign", () => {
     const active = buildFixture({
       anaUnits: 25,
       brunoUnits: 75,
@@ -211,49 +235,36 @@ describe("CampaignDetailView and action previews", () => {
       m1Deadline: NOW_MS + 5 * 86_400_000,
       m2Deadline: NOW_MS + 10 * 86_400_000,
     });
-    const activeHtml = renderToStaticMarkup(
-      <CampaignDetailView
-        campaignId={active.id}
-        providerPlan={PLAN}
-        protocolState={READY_PROTOCOL}
-        protocolOverride={null}
-        onApplyProtocolOverride={() => {}}
-        wallet={EMPTY_WALLET}
-        onOpenWalletDialog={() => {}}
-        initialLive={active}
-        nowMs={NOW_MS}
-      />,
-    );
-    expect(activeHtml).toContain("Pay Milestone 1");
-    expect(activeHtml).toContain("Choose exact 2 approvers");
-    expect(activeHtml).toContain("<fieldset");
-    expect(activeHtml).toContain('aria-describedby="pay-evidence-hint pay-evidence-counter"');
-    expect(activeHtml).toContain("294 tADA");
-    expect(activeHtml).toContain("6 tADA");
 
-    const overdue = buildFixture({
-      anaUnits: 25,
-      brunoUnits: 75,
-      fundingDeadline: NOW_MS - 10 * 86_400_000,
-      m1Deadline: NOW_MS - 1_000,
-      m2Deadline: NOW_MS + 10 * 86_400_000,
-    });
-    const overdueHtml = renderToStaticMarkup(
-      <CampaignDetailView
-        campaignId={overdue.id}
-        providerPlan={PLAN}
-        protocolState={READY_PROTOCOL}
-        protocolOverride={null}
-        onApplyProtocolOverride={() => {}}
-        wallet={EMPTY_WALLET}
-        onOpenWalletDialog={() => {}}
-        initialLive={overdue}
-        nowMs={NOW_MS}
-      />,
+    const visitor = render(active);
+    expect(visitor).toContain("2 of 3 approvers pay for it once it is delivered.");
+    expect(visitor).not.toContain("<form");
+
+    const approver = render(active, APPROVER_WALLET);
+    expect(approver).toContain("Pay milestone 1");
+    expect(approver).toContain("Refund everyone early");
+    expect(approver).toContain("Which 2 approvers sign?");
+    expect(approver).toContain("<fieldset");
+    expect(approver).toContain('aria-describedby="pay-evidence-hint pay-evidence-counter"');
+    expect(approver).toContain("294 tADA");
+    expect(approver).toContain("6 tADA");
+  });
+
+  it("lets anyone send a refund that is due, and lists who gets what", () => {
+    const html = render(
+      buildFixture({
+        anaUnits: 25,
+        brunoUnits: 75,
+        fundingDeadline: NOW_MS - 10 * 86_400_000,
+        m1Deadline: NOW_MS - 1_000,
+        m2Deadline: NOW_MS + 10 * 86_400_000,
+      }),
     );
-    expect(overdueHtml).toContain("Trigger due refund (anyone)");
-    expect(overdueHtml).toContain("Permissionless closing refund");
-    expect(overdueHtml).toContain("250 tADA");
-    expect(overdueHtml).toContain("750 tADA");
+    expect(html).toContain("Refund due");
+    expect(html).toContain("Refund 1,000 tADA");
+    expect(html).toContain("Back to 2 contributors");
+    expect(html).toContain("Reserve back to the sponsor");
+    expect(html).toContain("250 tADA");
+    expect(html).toContain("750 tADA");
   });
 });

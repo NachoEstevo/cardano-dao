@@ -1,0 +1,683 @@
+/* Page of one campaign: the picture on one side, everything else on the other. */
+.campaign {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: start;
+  gap: var(--space-16);
+  padding-block: var(--space-2) var(--space-20);
+}
+
+.campaign__picture {
+  position: sticky;
+  top: calc(var(--header-height) + var(--space-2));
+  height: min(760px, calc(100svh - var(--header-height) - var(--space-8)));
+  min-height: 460px;
+}
+
+.campaign__scene {
+  --air: var(--space-5);
+  height: 100%;
+  padding-block: var(--air);
+}
+
+.campaign--loading .campaign__scene {
+  animation: waiting 1.4s ease-in-out infinite alternate;
+}
+
+/* The building moves over to leave room for the amounts. */
+.campaign__scene .scene__tower,
+.floors {
+  translate: -7% 0;
+}
+
+.floors {
+  position: absolute;
+  inset: var(--air) auto var(--air) 50%;
+  aspect-ratio: 200 / 226;
+  transform: translateX(-50%);
+}
+
+.floors__label {
+  position: absolute;
+  left: 79%;
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--space-4);
+  transform: translateY(-50%);
+  white-space: nowrap;
+  line-height: 1.25;
+}
+
+.floors__label::before {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: 40px;
+  border-top: 2px solid currentColor;
+  opacity: 0.6;
+}
+
+.floors__label strong {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.campaign__bar {
+  position: absolute;
+  inset: var(--space-3) var(--space-3) auto;
+  display: flex;
+  justify-content: space-between;
+}
+
+.campaign__bar-end {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.campaign__bar .btn {
+  width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.campaign__bar .btn:hover {
+  background: var(--bg);
+}
+
+.campaign__bar [aria-busy="true"] svg {
+  animation: tx-spin 900ms linear infinite;
+}
+
+.campaign__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+  padding-top: var(--space-6);
+}
+
+.campaign__stage {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.campaign__stage--due {
+  color: var(--warn);
+}
+
+.campaign__title {
+  font-size: clamp(2rem, 3.6vw, 3rem);
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-10);
+}
+
+.facts > div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.facts dt {
+  color: var(--text-secondary);
+}
+
+.facts .figure {
+  font-size: clamp(2rem, 3.4vw, 2.75rem);
+}
+
+/* What is yours carries the color of your floors. */
+.facts__yours .figure::before {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.22em;
+  border-radius: 0.1em;
+  background: var(--brand);
+}
+
+.campaign__act {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Forms that send a transaction */
+.action {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.units {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.units__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.units__field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.units__step {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-subtle);
+}
+
+.units__step:hover:not(:disabled) {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+
+.units__step:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.units__input {
+  width: calc(var(--chars) * 1ch + var(--space-4));
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid var(--border-strong);
+  background: none;
+  appearance: textfield;
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.units__input::-webkit-inner-spin-button,
+.units__input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.units__input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.slider {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.slider:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(var(--brand), var(--brand)) 0 / var(--fill) 100% no-repeat
+    color-mix(in srgb, var(--text) 14%, var(--bg));
+}
+
+.slider::-moz-range-track {
+  height: 14px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 14%, var(--bg));
+}
+
+.slider::-moz-range-progress {
+  height: 14px;
+  border-radius: 7px;
+  background: var(--brand);
+}
+
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 32px;
+  height: 32px;
+  margin-top: -9px;
+  border: 4px solid var(--brand-ink);
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 3px var(--bg);
+}
+
+.slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: 4px solid var(--brand-ink);
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 3px var(--bg);
+}
+
+.receipt {
+  display: flex;
+  flex-direction: column;
+}
+
+.receipt__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  min-height: 40px;
+}
+
+.receipt__row dt {
+  color: var(--text-secondary);
+}
+
+.receipt__row dd {
+  margin-left: auto;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.address {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.address .mono {
+  white-space: nowrap;
+}
+
+.address .btn {
+  width: 32px;
+  min-height: 32px;
+}
+
+.picker__people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  margin-top: var(--space-3);
+}
+
+.picker__person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.picker__person .mono {
+  font-weight: 400;
+}
+
+.picker__face {
+  position: relative;
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-1);
+  opacity: 0.55;
+}
+
+.picker__face .avatar {
+  display: block;
+  border-radius: var(--radius-md);
+}
+
+.picker__check {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+  display: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 3px solid var(--bg);
+  border-radius: 50%;
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+
+.picker__person:has(:checked) .picker__face {
+  opacity: 1;
+}
+
+.picker__person:has(:checked) .picker__check {
+  display: grid;
+}
+
+.picker__person:has(:focus-visible) .picker__face {
+  outline: var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.avatar {
+  flex: none;
+  border-radius: var(--radius-sm);
+}
+
+.people__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 52px;
+}
+
+.people__value {
+  margin-left: auto;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.people__row .badge svg {
+  vertical-align: -3px;
+  margin-right: var(--space-1);
+}
+
+.share {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* A campaign that does not exist yet is a drawing on blue paper. */
+.scene--blueprint {
+  --paper: light-dark(#2a5bd0, #17356f);
+  --line: rgb(255 255 255 / 0.11);
+  background:
+    linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 32px 32px,
+    var(--paper);
+  color: #ffffff;
+}
+
+.scene--blueprint :is(.sky, .tower__crane, .tower__shade) {
+  display: none;
+}
+
+.scene--blueprint .tower :is(path, circle) {
+  fill: var(--paper);
+  stroke: rgb(255 255 255 / 0.6);
+  stroke-width: 0.8;
+  stroke-dasharray: none;
+}
+
+.scene--blueprint .tower [class^="tower__plan"] {
+  fill: rgb(255 255 255 / 0.1);
+  stroke: #ffffff;
+  stroke-width: 1.4;
+}
+
+.scene--blueprint .tower .tower__plan-floors {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.45);
+  stroke-width: 0.8;
+}
+
+/* How tall the building is: what the campaign wants to raise. */
+.floors__goal {
+  position: absolute;
+  right: 82%;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  border: solid currentColor;
+  border-width: 2px 0;
+}
+
+.floors__goal::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 50%;
+  border-left: 2px solid currentColor;
+}
+
+.floors__goal strong {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding-inline: var(--space-2);
+  transform: translate(-50%, -50%) rotate(-90deg);
+  background: var(--paper);
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.campaign__plan-name {
+  position: absolute;
+  inset: var(--space-6) var(--space-6) auto;
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 2.6vw, 2rem);
+  font-weight: 700;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.create {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  margin-bottom: var(--space-4);
+}
+
+.floor__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.floor__amount {
+  flex: 1;
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  overflow-wrap: anywhere;
+}
+
+.floor__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-3);
+}
+
+.key-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.key-row .field__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.problems {
+  padding-left: var(--space-5);
+  list-style: disc;
+}
+
+/* What the campaign is for */
+.story {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  margin-top: var(--space-8);
+}
+
+.story__brief {
+  max-width: 62ch;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.milestone {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding-block: var(--space-3);
+}
+
+.milestone__block {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+  background: light-dark(oklch(0.8 0.13 var(--hue)), oklch(0.53 0.13 var(--hue)));
+  color: light-dark(#15171a, #ffffff);
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.milestone__block[data-status="next"],
+.milestone__block[data-status="upcoming"] {
+  background: none;
+  border: 2px dashed light-dark(oklch(0.5 0.13 var(--hue)), oklch(0.78 0.12 var(--hue)));
+  color: inherit;
+}
+
+.milestone__block[data-status="overdue"] {
+  background: var(--surface-subtle);
+  color: inherit;
+}
+
+.milestone__copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.milestone__copy strong {
+  font-family: var(--font-display);
+  font-size: 1.1875rem;
+}
+
+.milestone__copy span {
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+}
+
+.milestone__evidence {
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 960px) {
+  .campaign {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding-inline: 0;
+    padding-top: 0;
+  }
+
+  .campaign__picture {
+    position: static;
+    height: clamp(260px, 38svh, 420px);
+    min-height: 0;
+  }
+
+  .campaign__scene {
+    --air: var(--space-2);
+    border-radius: 0;
+  }
+
+  .campaign__side {
+    gap: var(--space-5);
+    padding: var(--space-4) var(--gutter) 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .floors__label {
+    left: 77%;
+    padding-left: var(--space-2);
+  }
+
+  .floors__label::before {
+    width: 18px;
+  }
+
+  .floors__label strong {
+    font-size: 1rem;
+  }
+
+  .floors__label span {
+    font-size: 0.8125rem;
+  }
+
+  .floors__goal strong {
+    font-size: 1rem;
+  }
+
+  .campaign__plan-name {
+    inset: var(--space-3) var(--gutter) auto;
+  }
+
+  .address .mono {
+    font-size: 0.8125rem;
+  }
+
+  .facts {
+    gap: var(--space-3) var(--space-6);
+  }
+
+  .campaign__title {
+    font-size: 1.75rem;
+  }
+
+  /* The action stays within reach of the thumb. */
+  .campaign__act > .action > .action__go,
+  .campaign__act > .action__go {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 15;
+    padding: var(--space-3) var(--gutter) calc(var(--space-3) + env(safe-area-inset-bottom));
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+  }
+
+  .campaign {
+    padding-bottom: calc(80px + var(--space-8));
+  }
+
+  .tx {
+    scroll-margin-bottom: 96px;
+  }
+}

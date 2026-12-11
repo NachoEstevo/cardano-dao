@@ -1,8 +1,9 @@
-import { useState } from "react";
-
-import { formatAda, shortenAddress, shortenHash } from "../chain/format";
-import { Button, Dialog, Notice } from "../ui";
+import { formatAda } from "../chain/format";
+import { Button, CopyButton, Dialog, Icon, Notice } from "../ui";
+import type { ConnectedWalletSession } from "../wallet/cip30";
 import type { UseWalletResult } from "../wallet/useWallet";
+import { Avatar } from "./Avatar";
+import { AddressText } from "./campaign/Receipt";
 
 export interface WalletDialogProps {
   readonly open: boolean;
@@ -11,187 +12,155 @@ export interface WalletDialogProps {
   readonly expectedNetwork: string;
 }
 
-export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletDialogProps) {
-  const { session, wallets, status, error, connect, disconnect, refreshWallets } = wallet;
-  const [copiedKeyHash, setCopiedKeyHash] = useState(false);
+const WALLET_SITES = [
+  { name: "Eternl", href: "https://eternl.io" },
+  { name: "Lace", href: "https://www.lace.io" },
+  { name: "Yoroi", href: "https://yoroi-wallet.com" },
+] as const;
 
-  const handleCopyKeyHash = async () => {
-    if (!session?.paymentKeyHash) return;
-    try {
-      await navigator.clipboard.writeText(session.paymentKeyHash);
-      setCopiedKeyHash(true);
-      window.setTimeout(() => setCopiedKeyHash(false), 1800);
-    } catch {
-      // Clipboard may be unavailable in restricted contexts.
-    }
-  };
+export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletDialogProps) {
+  const { session, wallets, status, error, connect } = wallet;
+  const network = `Cardano ${expectedNetwork.charAt(0).toUpperCase()}${expectedNetwork.slice(1)}`;
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title={session ? `Connected to ${session.walletName}` : "Connect a Cardano wallet"}
-      subtitle={
-        session
-          ? `Targeting Cardano ${expectedNetwork}. Wallet permissions stay in your browser.`
-          : `Choose an installed CIP-30 wallet configured for Cardano ${expectedNetwork}.`
-      }
+      title={session ? session.walletName : "Connect your wallet"}
+      subtitle={session?.isWrongNetwork ? undefined : session ? network : `On ${network}, with test ada only.`}
     >
       <div className="stack-md">
         {error ? (
           <Notice tone="danger" title={error.title}>
-            <div className="stack-sm">
-              <p>{error.message}</p>
-              <p>{error.action}</p>
-            </div>
+            <p>{error.message}</p>
+            <p>{error.action}</p>
           </Notice>
         ) : null}
 
         {session ? (
-          <div className="stack-md">
-            {session.isWrongNetwork ? (
-              <Notice
-                tone="danger"
-                title={
-                  session.isMainnetWarning
-                    ? "Mainnet wallet detected"
-                    : session.networkCorroboration === "unverified"
-                      ? "Wallet network could not be verified"
-                      : `Wrong network (expected ${expectedNetwork})`
-                }
-              >
-                {session.networkWarningDetail ??
-                  (session.isMainnetWarning
-                    ? "Switch your wallet extension to Cardano Preprod before signing any transaction. Cardao Build uses Preprod test funds only."
-                    : `Switch your wallet extension to Cardano ${expectedNetwork} and reconnect before signing.`)}
-              </Notice>
-            ) : null}
-
-            {session.balanceReadError ? (
-              <Notice tone="warning" title="Balance unavailable">
-                {session.balanceReadError}
-              </Notice>
-            ) : null}
-
-            {session.isPureCosigner && !session.isWrongNetwork ? (
-              <Notice tone="info" title="Pure cosigner mode (0 tADA balance)">
-                This wallet has no UTxOs. You cannot fund campaigns or pay network fees from it,
-                but you can still inspect and cosign multi-approver payouts and early refunds when
-                another wallet pays the network fee and collateral.
-              </Notice>
-            ) : null}
-
-            <dl className="kv-list">
-              <dt>Wallet</dt>
-              <dd>{session.walletName}</dd>
-              <dt>Network</dt>
-              <dd>
-                {session.networkId === 0 ? "Testnet (networkId 0)" : "Mainnet (networkId 1)"}
-                {typeof session.networkMagic === "number" ? ` · magic ${session.networkMagic}` : ""}
-              </dd>
-              <dt>Address</dt>
-              <dd className="mono" title={session.address}>
-                {shortenAddress(session.address, 16, 12)}
-                {session.addresses.length > 1 ? ` (+${session.addresses.length - 1} more)` : ""}
-              </dd>
-              <dt>Payment key hash</dt>
-              <dd className="mono" title={session.paymentKeyHash ?? undefined}>
-                {session.paymentKeyHash ? shortenHash(session.paymentKeyHash, 12, 10) : "Unavailable"}
-              </dd>
-              <dt>Balance</dt>
-              <dd className="tabular">
-                {session.balanceReadError
-                  ? "Unavailable"
-                  : formatAda(session.balanceLovelace, {
-                      unit: session.networkId === 1 ? "ADA" : "tADA",
-                    })}
-              </dd>
-              <dt>UTxOs</dt>
-              <dd className="tabular">
-                {session.balanceReadError ? "Unavailable" : session.utxoCount}
-              </dd>
-            </dl>
-
-            <div className="row-actions">
-              {session.paymentKeyHash ? (
-                <Button variant="secondary" size="sm" onClick={() => void handleCopyKeyHash()}>
-                  {copiedKeyHash ? "Copied key hash" : "Copy key hash"}
-                </Button>
-              ) : null}
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  void wallet.refreshSession();
-                }}
-              >
-                Refresh balance
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={() => {
-                  disconnect();
-                  onClose();
-                }}
-              >
-                Disconnect wallet
-              </Button>
-            </div>
-            <span className="sr-only" role="status">
-              {copiedKeyHash ? "Payment key hash copied to clipboard." : ""}
-            </span>
-          </div>
+          <Connected session={session} wallet={wallet} network={network} onClose={onClose} />
         ) : wallets.length === 0 ? (
-          <div className="stack-md">
-            <Notice tone="warning" title="No CIP-30 wallet found">
-              No Cardano wallet extension exposed window.cardano in this browser. Install a
-              CIP-30 wallet such as Eternl, Lace, or Yoroi, switch it to Preprod, and check again.
-            </Notice>
-            <div className="row-actions">
-              <Button variant="secondary" onClick={refreshWallets}>
-                Check for wallets again
-              </Button>
-            </div>
-          </div>
+          <NoWallet onCheck={wallet.refreshWallets} />
         ) : (
-          <div className="wallet-list">
-            {wallets.map((ext) => (
-              <button
-                key={ext.id}
-                type="button"
-                className="wallet-option"
-                disabled={status === "connecting"}
-                onClick={async () => {
-                  const ok = await connect(ext.id);
-                  if (ok) onClose();
-                }}
-              >
-                <span className="wallet-option__identity">
-                  {ext.icon ? (
-                    <img
-                      className="wallet-option__icon"
-                      src={ext.icon}
-                      alt=""
-                      width={24}
-                      height={24}
-                    />
-                  ) : null}
-                  <span>
-                    <span className="wallet-option__name">{ext.name}</span>
-                    {ext.apiVersion ? (
-                      <span className="wallet-option__meta"> (CIP-30 v{ext.apiVersion})</span>
-                    ) : null}
+          <ul>
+            {wallets.map((extension) => (
+              <li key={extension.id}>
+                <button
+                  type="button"
+                  className="wallet-option"
+                  disabled={status === "connecting"}
+                  onClick={async () => {
+                    if (await connect(extension.id)) onClose();
+                  }}
+                >
+                  {extension.icon ? (
+                    <img className="wallet-option__icon" src={extension.icon} alt="" width={40} height={40} />
+                  ) : (
+                    <Avatar seed={extension.id} size={40} />
+                  )}
+                  {extension.name}
+                  <span className="wallet-option__go">
+                    {status === "connecting" ? "Connecting" : <Icon icon="next" size={20} />}
                   </span>
-                </span>
-                <span className="wallet-option__meta">
-                  {status === "connecting" ? "Connecting..." : "Connect"}
-                </span>
-              </button>
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
     </Dialog>
+  );
+}
+
+function NoWallet({ onCheck }: { readonly onCheck: () => void }) {
+  return (
+    <>
+      <p>There is no Cardano wallet in this browser. Get one and switch it to Preprod.</p>
+      <ul>
+        {WALLET_SITES.map(({ name, href }) => (
+          <li key={name}>
+            <a className="wallet-option" href={href} target="_blank" rel="noreferrer noopener">
+              {name}
+              <span className="wallet-option__go">
+                <Icon icon="external" size={18} />
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className="text-muted">On a phone, open this page inside your wallet app.</p>
+      <Button variant="primary" onClick={onCheck}>
+        Check again
+      </Button>
+    </>
+  );
+}
+
+function Connected({ session, wallet, network, onClose }: {
+  readonly session: ConnectedWalletSession;
+  readonly wallet: UseWalletResult;
+  readonly network: string;
+  readonly onClose: () => void;
+}) {
+  return (
+    <>
+      {session.isWrongNetwork ? (
+        <Notice
+          tone="danger"
+          title={
+            session.isMainnetWarning
+              ? "This wallet is on Mainnet"
+              : session.networkCorroboration === "unverified"
+                ? "We could not verify the network of this wallet"
+                : "This wallet is on another network"
+          }
+        >
+          {session.networkWarningDetail ?? `Switch it to ${network} and connect again. Cardao Build only uses test ada.`}
+        </Notice>
+      ) : null}
+
+      <div className="wallet-me">
+        <Avatar seed={session.address} size={64} />
+        <div className="stack-xs">
+          <p className="figure wallet-me__balance">
+            {session.balanceReadError
+              ? "Balance unavailable"
+              : formatAda(session.balanceLovelace, { unit: session.networkId === 1 ? "ADA" : "tADA" })}
+          </p>
+          <AddressText address={session.address} />
+        </div>
+      </div>
+
+      {session.balanceReadError ? (
+        <p className="field__error" role="alert">
+          {session.balanceReadError}
+        </p>
+      ) : session.isPureCosigner && !session.isWrongNetwork ? (
+        <p>This wallet is empty. It can sign as an approver while someone else pays the fee.</p>
+      ) : null}
+
+      {session.paymentKeyHash ? (
+        <div className="stack-xs">
+          <p>To approve payments for a campaign, give its sponsor your key.</p>
+          <CopyButton value={session.paymentKeyHash} label="Copy my key" variant="secondary" size="md" />
+        </div>
+      ) : null}
+
+      <div className="row-actions">
+        <button type="button" className="link" onClick={() => void wallet.refreshSession()}>
+          Refresh balance
+        </button>
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            wallet.disconnect();
+            onClose();
+          }}
+        >
+          Disconnect
+        </button>
+      </div>
+    </>
   );
 }

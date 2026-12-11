@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import type { ProviderPlan } from "../chain/config";
 import { explorerTxUrl } from "../chain/explorer";
@@ -34,6 +34,23 @@ export type TxReceipt = {
   readonly summary?: TxSummary;
 };
 
+const BUSY_LABELS: Partial<Record<TxLifecycleState["phase"], string>> = {
+  building: "Preparing",
+  "awaiting-signature": "Sign in your wallet",
+  submitting: "Sending",
+  confirming: "Confirming",
+};
+
+/** What the app is waiting for, or null when it is waiting for nothing. */
+export function txBusyLabel(state: TxLifecycleState): string | null {
+  return BUSY_LABELS[state.phase] ?? null;
+}
+
+/** Sent, but nobody knows yet whether it counted. Signing again could pay twice. */
+export function isTxUnsettled(state: TxLifecycleState): state is TxReceipt {
+  return state.phase === "submitted" || state.phase === "submission-uncertain";
+}
+
 /** What the transaction does, repeated next to its status so that nobody has to scroll back. */
 export interface TxSummary {
   readonly what: string;
@@ -44,6 +61,8 @@ export interface TxStatusProps {
   readonly state: TxLifecycleState;
   /** Adds a link to the public explorer when the network has one. */
   readonly plan?: Pick<ProviderPlan, "kind" | "network">;
+  /** Read the chain again, offered while the outcome is unknown. */
+  readonly onCheck?: () => void;
 }
 
 type StepState = "done" | "current" | "todo" | "failed" | "unknown";
@@ -184,17 +203,26 @@ function describe(state: Exclude<TxLifecycleState, { readonly phase: "idle" }>):
   }
 }
 
-export function TxStatus({ state, plan }: TxStatusProps) {
+export function TxStatus({ state, plan, onCheck }: TxStatusProps) {
+  const ref = useRef<HTMLElement | null>(null);
+
+  // The button that starts a transaction can be a screen away from its status.
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "nearest" });
+  }, [state.phase]);
+
   if (state.phase === "idle") return null;
 
   const view = describe(state);
   const { summary } = state;
   const txHash = "txHash" in state ? state.txHash : null;
-  const explorerUrl = txHash && plan ? explorerTxUrl(plan, txHash) : null;
+  // Until it is sent there is nothing for the explorer to show.
+  const explorerUrl = txHash && plan && state.phase !== "signed" ? explorerTxUrl(plan, txHash) : null;
   const urgent = view.tone === "danger" || view.tone === "warning";
 
   return (
     <section
+      ref={ref}
       className={`tx tx--${view.tone}`}
       role={urgent ? "alert" : "status"}
       data-tx-status={state.phase}
@@ -242,6 +270,11 @@ export function TxStatus({ state, plan }: TxStatusProps) {
               View on Cardanoscan
               <Icon icon="external" size={14} />
             </a>
+          ) : null}
+          {onCheck && isTxUnsettled(state) ? (
+            <button type="button" className="link" onClick={onCheck}>
+              Check again
+            </button>
           ) : null}
         </div>
       ) : null}

@@ -1,23 +1,21 @@
 import type { Campaign, LiveCampaign } from "cardao-build-off-chain";
 
-import {
-  adaUnitForNetwork,
-  formatAda,
-  formatFeePercent,
-  formatRelativeDeadline,
-  formatUtcDateTime,
-  sanitizeOnChainText,
-  shortenHash,
-} from "../chain/format";
-import { Badge, Progress, type BadgeTone } from "../ui";
+import { adaUnitForNetwork, formatAda, formatSpan, sanitizeOnChainText } from "../chain/format";
+import { Scene } from "./tower/Scene";
+import { campaignTower } from "./tower/towerModel";
 
-export type CampaignStageSummary = {
+export interface CampaignStageSummary {
   readonly kind: "funding" | "active" | "refund-due" | "completed";
-  readonly label: "Funding" | "Active" | "Refund due" | "Completed";
-  readonly tone: BadgeTone;
+  /** The deadline that ends the stage, or that ended the one before a refund. */
   readonly nextDeadlineMs: number | null;
-  readonly deadlineLabel: string;
-};
+}
+
+function campaignStage({ terms, evidence }: Campaign, unitsLeft: number, nowMs: number): CampaignStageSummary {
+  const next = unitsLeft > 0 ? terms.fundingDeadline : terms.milestones[evidence.length]?.deadline;
+  if (next === undefined) return { kind: "completed", nextDeadlineMs: null };
+  if (nowMs >= next) return { kind: "refund-due", nextDeadlineMs: next };
+  return { kind: unitsLeft > 0 ? "funding" : "active", nextDeadlineMs: next };
+}
 
 /**
  * Pure browser-safe derivation of campaign stage, totals, and progress
@@ -47,54 +45,6 @@ export function computeCampaignOverview(campaign: Campaign, nowMs: number): {
     .slice(milestonesPaid)
     .reduce((sum, m) => sum + m.unitPrice, 0n);
 
-  let stage: CampaignStageSummary;
-  if (unitsLeft > 0) {
-    if (nowMs < terms.fundingDeadline) {
-      stage = {
-        kind: "funding",
-        label: "Funding",
-        tone: "info",
-        nextDeadlineMs: terms.fundingDeadline,
-        deadlineLabel: "Funding closes",
-      };
-    } else {
-      stage = {
-        kind: "refund-due",
-        label: "Refund due",
-        tone: "warning",
-        nextDeadlineMs: terms.fundingDeadline,
-        deadlineLabel: "Funding expired",
-      };
-    }
-  } else {
-    const nextMs = terms.milestones[milestonesPaid];
-    if (!nextMs) {
-      stage = {
-        kind: "completed",
-        label: "Completed",
-        tone: "success",
-        nextDeadlineMs: null,
-        deadlineLabel: "All milestones paid",
-      };
-    } else if (nowMs < nextMs.deadline) {
-      stage = {
-        kind: "active",
-        label: "Active",
-        tone: "success",
-        nextDeadlineMs: nextMs.deadline,
-        deadlineLabel: `Milestone ${milestonesPaid + 1} due`,
-      };
-    } else {
-      stage = {
-        kind: "refund-due",
-        label: "Refund due",
-        tone: "warning",
-        nextDeadlineMs: nextMs.deadline,
-        deadlineLabel: `Milestone ${milestonesPaid + 1} expired`,
-      };
-    }
-  }
-
   return {
     unitsSold,
     unitsLeft,
@@ -105,7 +55,7 @@ export function computeCampaignOverview(campaign: Campaign, nowMs: number): {
     remainingRate,
     milestonesPaid,
     milestonesTotal,
-    stage,
+    stage: campaignStage(campaign, unitsLeft, nowMs),
   };
 }
 
@@ -116,96 +66,50 @@ export interface CampaignCardProps {
   readonly featured?: boolean;
 }
 
+/** A campaign as a picture, a name, and where its money stands. */
 export function CampaignCard({ live, network, nowMs, featured = false }: CampaignCardProps) {
   const overview = computeCampaignOverview(live.campaign, nowMs);
+  const { stage } = overview;
   const unit = adaUnitForNetwork(network);
-  const pct = overview.goal > 0 ? Math.round((overview.unitsSold / overview.goal) * 100) : 0;
-  const safeTitle = sanitizeOnChainText(live.campaign.terms.title);
-  const safeBrief = sanitizeOnChainText(live.campaign.terms.brief);
+  const amount = (lovelace: bigint) => formatAda(lovelace, { unit, maxDecimals: 2 });
+  const spec = campaignTower(live.id, live.campaign, { due: stage.kind === "refund-due" });
 
   return (
-    <article className="card campaign-card">
-      <header className="card__header">
-        <div className="card__heading">
-          <h2 className="card__title">
-            <a href={`#/campaign/${live.id}`} className="campaign-card__link">
-              <bdi>{safeTitle}</bdi>
-            </a>
-          </h2>
-          <p className="card__subtitle mono" title={live.id}>
-            ID {shortenHash(live.id, 10, 8)}
-          </p>
-        </div>
-        <div className="row-actions">
-          <Badge tone={featured ? "info" : "neutral"}>
-            {featured ? "Featured" : "Community"}
-          </Badge>
-          <Badge tone={overview.stage.tone}>{overview.stage.label}</Badge>
-        </div>
-      </header>
-
-      <p className="campaign-card__brief">
-        <bdi>{safeBrief}</bdi>
-      </p>
-
-      <Progress
-        label={`Funding progress (${pct}%)`}
-        valueText={`${overview.unitsSold.toLocaleString("en-US")} / ${overview.goal.toLocaleString("en-US")} units`}
-        value={overview.unitsSold}
-        max={overview.goal}
-      />
-
-      <dl className="campaign-card__metrics">
-        <div>
-          <dt>Funded</dt>
-          <dd className="tabular">
-            {formatAda(overview.fundedLovelace, { unit, maxDecimals: 2 })} /{" "}
-            {formatAda(overview.goalLovelace, { unit, maxDecimals: 2 })}
-          </dd>
-        </div>
-        <div>
-          <dt>Milestones</dt>
-          <dd className="tabular">
-            {overview.milestonesPaid} / {overview.milestonesTotal} paid
-          </dd>
-        </div>
-        <div>
-          <dt>Approvers</dt>
-          <dd className="tabular">
-            {live.campaign.terms.quorum} of {live.campaign.terms.approvers.length} quorum (
-            {formatFeePercent(live.campaign.terms.fee)} fee)
-          </dd>
-        </div>
-        <div>
-          <dt>{overview.stage.deadlineLabel}</dt>
-          <dd className="tabular">
-            {overview.stage.nextDeadlineMs !== null ? (
-              <>
-                {formatUtcDateTime(overview.stage.nextDeadlineMs)}{" "}
-                <span className="text-muted">
-                  ({formatRelativeDeadline(overview.stage.nextDeadlineMs, nowMs)})
-                </span>
-              </>
-            ) : (
-              "Completed"
-            )}
-          </dd>
-        </div>
-      </dl>
-
-      <footer className="card__footer">
-        <a
-          className="btn btn--secondary btn--sm"
-          href={`#/campaign/${live.id}`}
-          aria-label={`Open campaign: ${safeTitle}`}
-        >
-          Open campaign
+    <article className="plot">
+      <Scene className="plot__scene" spec={spec} />
+      {featured ? <span className="plot__tag">Featured</span> : null}
+      <h2 className="plot__title">
+        <a className="plot__link" href={`#/campaign/${live.id}`}>
+          <bdi>{sanitizeOnChainText(live.campaign.terms.title)}</bdi>
         </a>
-        <span className="text-muted tabular">
-          {live.campaign.positions.length}{" "}
-          {live.campaign.positions.length === 1 ? "contributor" : "contributors"}
-        </span>
-      </footer>
+      </h2>
+      <p className="plot__facts">
+        {stage.kind === "refund-due" ? (
+          <>
+            <span>
+              <strong>{amount(BigInt(overview.unitsSold) * overview.remainingRate)}</strong> to give
+              back
+            </span>
+            <span className="badge badge--warning">Refund due</span>
+          </>
+        ) : stage.kind === "funding" ? (
+          <>
+            <span>
+              <strong>{amount(overview.fundedLovelace)}</strong> of {amount(overview.goalLovelace)}
+            </span>
+            <span>{formatSpan((stage.nextDeadlineMs ?? nowMs) - nowMs)} left</span>
+          </>
+        ) : (
+          <>
+            <span>
+              <strong>{amount(overview.fundedLovelace)}</strong> raised
+            </span>
+            <span>
+              {overview.milestonesPaid} of {overview.milestonesTotal} paid
+            </span>
+          </>
+        )}
+      </p>
     </article>
   );
 }

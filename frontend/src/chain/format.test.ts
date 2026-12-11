@@ -5,7 +5,6 @@ import {
   formatAda,
   formatFeePercent,
   formatUtcDateTime,
-  getWorkedMilestones,
   LOVELACE_PER_ADA,
   parseAdaToLovelace,
   parseUtcDateTimeLocal,
@@ -40,17 +39,6 @@ describe("ADA formatting and worked example math", () => {
     expect(computeProtocolFee(99n * LOVELACE_PER_ADA)).toBe(0n);
     // 2% of 100 ADA is exactly 2 ADA
     expect(computeProtocolFee(100n * LOVELACE_PER_ADA)).toBe(2n * LOVELACE_PER_ADA);
-  });
-
-  it("matches Milestone 1 and Milestone 2 payouts from spec/campaign.md", () => {
-    const [m1, m2] = getWorkedMilestones();
-    expect(m1?.grossLovelace).toBe(300n * LOVELACE_PER_ADA);
-    expect(m1?.developerLovelace).toBe(294n * LOVELACE_PER_ADA);
-    expect(m1?.protocolFeeLovelace).toBe(6n * LOVELACE_PER_ADA);
-
-    expect(m2?.grossLovelace).toBe(700n * LOVELACE_PER_ADA);
-    expect(m2?.developerLovelace).toBe(686n * LOVELACE_PER_ADA);
-    expect(m2?.protocolFeeLovelace).toBe(14n * LOVELACE_PER_ADA);
   });
 
   it("matches all four worked-example outcomes in spec/campaign.md exactly", () => {

@@ -44,6 +44,14 @@ export function formatAdaNumber(lovelace: bigint, maxDecimals = 6): string {
   return fracTrimmed ? `${prefix}${wholeText}.${fracTrimmed}` : `${prefix}${wholeText}`;
 }
 
+const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/** Amount for a label with little room, such as "300 tADA" or "15B tADA". */
+export function formatAdaShort(lovelace: bigint, unit: "ADA" | "tADA"): string {
+  const ada = Number(lovelace / LOVELACE_PER_ADA);
+  return ada < 100_000 ? formatAda(lovelace, { unit, maxDecimals: 2 }) : `${COMPACT.format(ada)} ${unit}`;
+}
+
 export function shortenAddress(address: string, head = 12, tail = 8): string {
   if (address.length <= head + tail + 3) return address;
   return `${address.slice(0, head)}...${address.slice(-tail)}`;
@@ -65,15 +73,6 @@ export function computeProtocolFee(
   if (paymentLovelace <= 0n || feeBps <= 0n) return 0n;
   const rawFee = (paymentLovelace * feeBps) / PROTOCOL_FEE_DENOMINATOR;
   return rawFee < MIN_PROTOCOL_FEE_LOVELACE ? 0n : rawFee;
-}
-
-export interface WorkedMilestone {
-  readonly id: string;
-  readonly name: string;
-  readonly unitPriceLovelace: bigint;
-  readonly grossLovelace: bigint;
-  readonly developerLovelace: bigint;
-  readonly protocolFeeLovelace: bigint;
 }
 
 export interface WorkedExampleOutcome {
@@ -103,22 +102,6 @@ export const WORKED_EXAMPLE_SPEC = {
     { name: "Bruno", units: 75 },
   ] as const,
 };
-
-export function getWorkedMilestones(): readonly WorkedMilestone[] {
-  const goal = BigInt(WORKED_EXAMPLE_SPEC.goalUnits);
-  return WORKED_EXAMPLE_SPEC.milestones.map((m) => {
-    const grossLovelace = goal * m.unitPriceLovelace;
-    const protocolFeeLovelace = computeProtocolFee(grossLovelace, WORKED_EXAMPLE_SPEC.feeBps);
-    return {
-      id: m.id,
-      name: m.name,
-      unitPriceLovelace: m.unitPriceLovelace,
-      grossLovelace,
-      developerLovelace: grossLovelace - protocolFeeLovelace,
-      protocolFeeLovelace,
-    };
-  });
-}
 
 export function calculateWorkedOutcome(params: {
   readonly id: WorkedExampleOutcome["id"];
@@ -231,6 +214,17 @@ export function formatUtcDateTime(posixMs: number): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 }
 
+/** Day of a POSIX millisecond timestamp in UTC, such as "Dec 28" or "Dec 28, 2027". */
+export function formatUtcDay(posixMs: number, nowMs: number): string {
+  const day = new Date(posixMs);
+  return day.toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    year: day.getUTCFullYear() === new Date(nowMs).getUTCFullYear() ? undefined : "numeric",
+  });
+}
+
 /** Convert a POSIX ms timestamp to an HTML datetime-local value in UTC ("YYYY-MM-DDTHH:MM"). */
 export function toUtcDateTimeLocalValue(posixMs: number): string {
   if (!Number.isFinite(posixMs)) return "";
@@ -247,25 +241,26 @@ export function parseUtcDateTimeLocal(value: string): number | null {
   return Number.isSafeInteger(ms) ? ms : null;
 }
 
+/** Length of time in at most two units, such as "3d 4h", "2h 5m" or "under 1m". */
+export function formatSpan(durationMs: number): string {
+  const seconds = Math.floor(Math.abs(durationMs) / 1000);
+  if (seconds < 60) return "under 1m";
+  const days = Math.floor(seconds / 86_400);
+  const hours = Math.floor((seconds % 86_400) / 3_600);
+  const mins = Math.floor((seconds % 3_600) / 60);
+
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  return `${mins}m`;
+}
+
 /** Format a short relative deadline label against `nowMs` (e.g. "in 3d 4h" or "2h ago"). */
 export function formatRelativeDeadline(targetMs: number, nowMs: number): string {
   const diffMs = targetMs - nowMs;
-  const absSec = Math.floor(Math.abs(diffMs) / 1000);
-  if (absSec < 60) {
+  if (Math.abs(diffMs) < 60_000) {
     return diffMs >= 0 ? "in under 1m" : "just passed";
   }
-  const days = Math.floor(absSec / 86_400);
-  const hours = Math.floor((absSec % 86_400) / 3_600);
-  const mins = Math.floor((absSec % 3_600) / 60);
-
-  let span: string;
-  if (days > 0) {
-    span = hours > 0 ? `${days}d ${hours}h` : `${days}d`;
-  } else if (hours > 0) {
-    span = mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
-  } else {
-    span = `${mins}m`;
-  }
+  const span = formatSpan(diffMs);
   return diffMs >= 0 ? `in ${span}` : `${span} ago`;
 }
 
