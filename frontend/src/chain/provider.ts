@@ -3,6 +3,15 @@ import type { IFetcher, ISubmitter, Protocol } from "@meshsdk/core";
 import { loadMeshCore } from "../lib/offchain";
 import type { ProviderPlan } from "./config";
 
+export const FETCH_TIMEOUT_MS = 10_000;
+export const STALE_TIP_THRESHOLD_MS = 3 * 60 * 1000;
+export const FUTURE_TIP_SKEW_MS = 2 * 60 * 1000;
+export const BLOCKFROST_PAGE_SIZE = 100;
+export const MAX_UTXO_PAGES = 50;
+
+const BLOCK_HASH_RE = /^[0-9a-f]{8,64}$/i;
+const TX_HASH_RE = /^[0-9a-f]{64}$/i;
+
 export interface ChainTipSnapshot {
   readonly blockHash: string;
   readonly height: number | null;
@@ -10,6 +19,12 @@ export interface ChainTipSnapshot {
   readonly epoch: number | null;
   readonly blockTimeMs: number | null;
   readonly checkedAtMs: number;
+  readonly isStale?: boolean;
+}
+
+export interface FetchChainTipOptions {
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
 }
 
 export interface ProtocolReadiness {
@@ -24,29 +39,108 @@ export interface ProtocolReadiness {
 
 export type MeshChainProvider = IFetcher & ISubmitter;
 
-function asNumberOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+export type WalletCorroborationResult = "verified" | "mismatch" | "unverified" | "skipped-empty";
+
+function asNonNegativeIntOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-function asString(value: unknown): string {
-  return typeof value === "string" ? value : "";
+function asValidatedBlockHash(value: unknown): string {
+  if (typeof value !== "string" || !BLOCK_HASH_RE.test(value.trim())) {
+    throw new Error("Chain provider returned a malformed block hash.");
+  }
+  return value.trim().toLowerCase();
+}
+
+function buildTipSnapshot(params: {
+  readonly plan: ProviderPlan;
+  readonly blockHash: string;
+  readonly height: number | null;
+  readonly slot: number | null;
+  readonly epoch: number | null;
+  readonly blockTimeSec: number | null;
+  readonly checkedAtMs: number;
+}): ChainTipSnapshot {
+  if (params.height === null && params.slot === null) {
+    throw new Error("Chain provider tip response is missing both block height and slot.");
+  }
+  const blockTimeMs =
+    params.blockTimeSec !== null &&
+    params.blockTimeSec > 0 &&
+    Number.isSafeInteger(params.blockTimeSec * 1000)
+      ? params.blockTimeSec * 1000
+      : null;
+
+  const isPublicChain = params.plan.kind !== "devnet";
+  const isStale =
+    isPublicChain &&
+    (blockTimeMs === null ||
+      params.checkedAtMs - blockTimeMs > STALE_TIP_THRESHOLD_MS ||
+      blockTimeMs - params.checkedAtMs > FUTURE_TIP_SKEW_MS);
+
+  return {
+    blockHash: params.blockHash,
+    height: params.height,
+    slot: params.slot,
+    epoch: params.epoch,
+    blockTimeMs,
+    checkedAtMs: params.checkedAtMs,
+    ...(isStale ? { isStale: true } : {}),
+  };
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  fetchImpl: typeof fetch,
+  options: FetchChainTipOptions = {},
+): Promise<Response> {
+  const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const controller = new AbortController();
+  const onCallerAbort = () => controller.abort(options.signal?.reason);
+  if (options.signal) {
+    if (options.signal.aborted) {
+      controller.abort(options.signal.reason);
+    } else {
+      options.signal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
+  const timeoutId = setTimeout(() => {
+    controller.abort(new Error("Chain provider request timed out."));
+  }, timeoutMs);
+
+  try {
+    return await fetchImpl(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+    options.signal?.removeEventListener("abort", onCallerAbort);
+  }
 }
 
 /**
- * Lightweight tip check using fetch() so the landing page can show live chain
- * readiness before loading the full MeshJS bundle.
+ * Lightweight tip check using fetch() with an AbortController timeout so the
+ * landing page can show live chain readiness before loading MeshJS.
  */
 export async function fetchChainTip(
   plan: ProviderPlan,
   fetchImpl: typeof fetch = fetch,
+  options: FetchChainTipOptions = {},
 ): Promise<ChainTipSnapshot> {
   const base = plan.endpoint.replace(/\/$/, "");
   const url = plan.transport === "koios" ? `${base}/tip` : `${base}/blocks/latest`;
 
-  const response = await fetchImpl(url, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    },
+    fetchImpl,
+    options,
+  );
 
   if (!response.ok) {
     throw new Error(`Chain provider returned HTTP ${response.status} while reading latest block.`);
@@ -60,30 +154,30 @@ export async function fetchChainTip(
     if (!first || typeof first !== "object") {
       throw new Error("Koios tip response was empty.");
     }
-    const blockTimeSec = asNumberOrNull(first.block_time);
-    return {
-      blockHash: asString(first.hash),
-      height: asNumberOrNull(first.block_height) ?? asNumberOrNull(first.block_no),
-      slot: asNumberOrNull(first.abs_slot),
-      epoch: asNumberOrNull(first.epoch_no),
-      blockTimeMs: blockTimeSec !== null ? blockTimeSec * 1000 : null,
+    return buildTipSnapshot({
+      plan,
+      blockHash: asValidatedBlockHash(first.hash),
+      height: asNonNegativeIntOrNull(first.block_height) ?? asNonNegativeIntOrNull(first.block_no),
+      slot: asNonNegativeIntOrNull(first.abs_slot),
+      epoch: asNonNegativeIntOrNull(first.epoch_no),
+      blockTimeSec: asNonNegativeIntOrNull(first.block_time),
       checkedAtMs,
-    };
+    });
   }
 
   if (!raw || typeof raw !== "object") {
     throw new Error("Chain provider returned an invalid latest block response.");
   }
   const block = raw as Record<string, unknown>;
-  const timeSec = asNumberOrNull(block.time);
-  return {
-    blockHash: asString(block.hash),
-    height: asNumberOrNull(block.height),
-    slot: asNumberOrNull(block.slot),
-    epoch: asNumberOrNull(block.epoch),
-    blockTimeMs: timeSec !== null ? timeSec * 1000 : null,
+  return buildTipSnapshot({
+    plan,
+    blockHash: asValidatedBlockHash(block.hash),
+    height: asNonNegativeIntOrNull(block.height),
+    slot: asNonNegativeIntOrNull(block.slot),
+    epoch: asNonNegativeIntOrNull(block.epoch),
+    blockTimeSec: asNonNegativeIntOrNull(block.time),
     checkedAtMs,
-  };
+  });
 }
 
 /**
@@ -128,24 +222,227 @@ export async function verifyMeshProtocolRead(
   };
 }
 
+function extractBlockfrostLovelace(rec: Record<string, unknown>): bigint {
+  if (!Array.isArray(rec.amount)) {
+    throw new Error("Missing amount list in UTxO response.");
+  }
+  let foundLovelace = false;
+  let total = 0n;
+  for (const asset of rec.amount) {
+    if (
+      asset &&
+      typeof asset === "object" &&
+      (asset as { unit?: unknown }).unit === "lovelace"
+    ) {
+      const qty = (asset as { quantity?: unknown }).quantity;
+      if (typeof qty !== "string" || !/^\d+$/.test(qty)) {
+        throw new Error("Invalid lovelace quantity in UTxO response.");
+      }
+      total += BigInt(qty);
+      foundLovelace = true;
+    }
+  }
+  if (!foundLovelace) {
+    throw new Error("UTxO response is missing lovelace amount.");
+  }
+  return total;
+}
+
+function outpointKeyForBlockfrost(rec: Record<string, unknown>, fallbackIndex: number): string {
+  const txHash =
+    typeof rec.tx_hash === "string" && TX_HASH_RE.test(rec.tx_hash.trim())
+      ? rec.tx_hash.trim().toLowerCase()
+      : null;
+  const outputIndex =
+    typeof rec.output_index === "number" &&
+    Number.isSafeInteger(rec.output_index) &&
+    rec.output_index >= 0
+      ? rec.output_index
+      : typeof rec.tx_index === "number" &&
+          Number.isSafeInteger(rec.tx_index) &&
+          rec.tx_index >= 0
+        ? rec.tx_index
+        : null;
+  if (txHash !== null && outputIndex !== null) {
+    return `${txHash}#${outputIndex}`;
+  }
+  return `row#${fallbackIndex}`;
+}
+
 /**
- * Safely count UTxOs at an address after verifying the provider is reachable,
- * because Mesh's fetchAddressUTxOs can return [] on provider errors.
+ * Paginate address UTxOs directly with strict HTTP error handling and unique
+ * outpoint deduplication so balances past 100 UTxOs are never truncated or
+ * double-counted.
  */
 export async function fetchAddressUtxoSummary(
   plan: ProviderPlan,
   address: string,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<{ readonly utxoCount: number; readonly totalLovelace: bigint }> {
-  await fetchChainTip(plan);
-  const provider = await createMeshProvider(plan);
-  const utxos = await provider.fetchAddressUTxOs(address);
+  const cleanAddr = address.trim();
+  if (!/^[A-Za-z0-9_]{20,160}$/.test(cleanAddr)) {
+    throw new Error("Invalid Cardano address format.");
+  }
+
+  const base = plan.endpoint.replace(/\/$/, "");
+  const seenOutpoints = new Set<string>();
   let totalLovelace = 0n;
-  for (const utxo of utxos) {
-    for (const asset of utxo.output.amount) {
-      if (asset.unit === "lovelace") {
-        totalLovelace += BigInt(asset.quantity);
+
+  if (plan.transport === "koios") {
+    const response = await fetchWithTimeout(
+      `${base}/address_utxos`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ _addresses: [cleanAddr] }),
+      },
+      fetchImpl,
+    );
+
+    if (!response.ok) {
+      throw new Error(`Chain provider returned HTTP ${response.status} while reading UTxOs.`);
+    }
+
+    const raw: unknown = await response.json();
+    if (!Array.isArray(raw)) {
+      throw new Error("Chain provider returned an invalid UTxO list.");
+    }
+
+    raw.forEach((item, idx) => {
+      if (!item || typeof item !== "object") {
+        throw new Error("Invalid UTxO entry in Koios response.");
       }
+      const rec = item as Record<string, unknown>;
+      const key = outpointKeyForBlockfrost(rec, idx);
+      if (seenOutpoints.has(key)) return;
+      const val =
+        typeof rec.value === "string" && /^\d+$/.test(rec.value) ? BigInt(rec.value) : null;
+      if (val === null) throw new Error("Invalid lovelace quantity in Koios UTxO response.");
+      seenOutpoints.add(key);
+      totalLovelace += val;
+    });
+
+    return { utxoCount: seenOutpoints.size, totalLovelace };
+  }
+
+  // Blockfrost / Demeter / Yaci paginated fetch (100 items per page).
+  let rowSeq = 0;
+  for (let page = 1; page <= MAX_UTXO_PAGES; page += 1) {
+    const url = `${base}/addresses/${encodeURIComponent(cleanAddr)}/utxos?count=${BLOCKFROST_PAGE_SIZE}&page=${page}`;
+    const response = await fetchWithTimeout(
+      url,
+      {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      },
+      fetchImpl,
+    );
+
+    if (response.status === 404) {
+      break;
+    }
+    if (!response.ok) {
+      throw new Error(`Chain provider returned HTTP ${response.status} while reading UTxOs.`);
+    }
+
+    const raw: unknown = await response.json();
+    if (!Array.isArray(raw)) {
+      throw new Error("Chain provider returned an invalid UTxO list.");
+    }
+
+    let addedOnPage = 0;
+    for (const item of raw) {
+      if (!item || typeof item !== "object") {
+        throw new Error("Invalid UTxO entry in chain provider response.");
+      }
+      const rec = item as Record<string, unknown>;
+      const key = outpointKeyForBlockfrost(rec, rowSeq++);
+      if (seenOutpoints.has(key)) continue;
+      const lovelace = extractBlockfrostLovelace(rec);
+      seenOutpoints.add(key);
+      totalLovelace += lovelace;
+      addedOnPage += 1;
+    }
+
+    if (raw.length < BLOCKFROST_PAGE_SIZE || addedOnPage === 0) {
+      break;
     }
   }
-  return { utxoCount: utxos.length, totalLovelace };
+
+  return { utxoCount: seenOutpoints.size, totalLovelace };
+}
+
+/**
+ * Corroborate at least one wallet-local UTxO outpoint (`txHash#outputIndex`)
+ * against the active chain provider when a testnet wallet does not expose
+ * CIP-142 `networkMagic` (catches Preview wallets connected to a Preprod app).
+ */
+export async function corroborateWalletUtxosOnProvider(
+  plan: ProviderPlan,
+  utxoOutpoints: readonly string[],
+  fetchImpl: typeof fetch = fetch,
+): Promise<WalletCorroborationResult> {
+  const candidates: { txHash: string; outputIndex: number; ref: string }[] = [];
+  const seenRefs = new Set<string>();
+  for (const raw of utxoOutpoints) {
+    const parts = raw.trim().toLowerCase().split("#");
+    const txHash = parts[0] ?? "";
+    const idx = Number.parseInt(parts[1] ?? "", 10);
+    if (!TX_HASH_RE.test(txHash) || !Number.isSafeInteger(idx) || idx < 0) continue;
+    const ref = `${txHash}#${idx}`;
+    if (seenRefs.has(ref)) continue;
+    seenRefs.add(ref);
+    candidates.push({ txHash, outputIndex: idx, ref });
+    if (candidates.length >= 3) break;
+  }
+
+  if (candidates.length === 0) return "skipped-empty";
+
+  const base = plan.endpoint.replace(/\/$/, "");
+
+  if (plan.transport === "koios") {
+    try {
+      const response = await fetchWithTimeout(
+        `${base}/utxo_info`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ _utxo_refs: candidates.map((c) => c.ref) }),
+        },
+        fetchImpl,
+      );
+      if (!response.ok) return "unverified";
+      const raw: unknown = await response.json();
+      if (!Array.isArray(raw)) return "unverified";
+      return raw.length > 0 ? "verified" : "mismatch";
+    } catch {
+      return "unverified";
+    }
+  }
+
+  let confirmedMissing = 0;
+  for (const candidate of candidates) {
+    try {
+      const response = await fetchWithTimeout(
+        `${base}/txs/${candidate.txHash}/utxos`,
+        {
+          method: "GET",
+          headers: { Accept: "application/json" },
+        },
+        fetchImpl,
+      );
+      if (response.ok) {
+        return "verified";
+      }
+      if (response.status === 404) {
+        confirmedMissing += 1;
+        continue;
+      }
+      return "unverified";
+    } catch {
+      return "unverified";
+    }
+  }
+
+  return confirmedMissing === candidates.length ? "mismatch" : "unverified";
 }

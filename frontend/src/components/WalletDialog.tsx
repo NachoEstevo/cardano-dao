@@ -49,14 +49,29 @@ export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletD
 
         {session ? (
           <div className="stack-md">
-            {session.isMainnetWarning ? (
-              <Notice tone="danger" title="Mainnet wallet detected">
-                Switch your wallet extension to Cardano Preprod before signing any transaction.
-                Cardao Build uses Preprod test funds only.
+            {session.isWrongNetwork ? (
+              <Notice
+                tone="danger"
+                title={
+                  session.isMainnetWarning
+                    ? "Mainnet wallet detected"
+                    : `Wrong network (expected ${expectedNetwork})`
+                }
+              >
+                {session.networkWarningDetail ??
+                  (session.isMainnetWarning
+                    ? "Switch your wallet extension to Cardano Preprod before signing any transaction. Cardao Build uses Preprod test funds only."
+                    : `Switch your wallet extension to Cardano ${expectedNetwork} and reconnect before signing.`)}
               </Notice>
             ) : null}
 
-            {session.isPureCosigner && !session.isMainnetWarning ? (
+            {session.balanceReadError ? (
+              <Notice tone="warning" title="Balance unavailable">
+                {session.balanceReadError}
+              </Notice>
+            ) : null}
+
+            {session.isPureCosigner && !session.isWrongNetwork ? (
               <Notice tone="info" title="Pure cosigner mode (0 tADA balance)">
                 This wallet has no UTxOs. You cannot fund campaigns or pay network fees from it,
                 but you can still inspect and cosign multi-approver payouts and early refunds when
@@ -70,10 +85,12 @@ export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletD
               <dt>Network</dt>
               <dd>
                 {session.networkId === 0 ? "Testnet (networkId 0)" : "Mainnet (networkId 1)"}
+                {typeof session.networkMagic === "number" ? ` · magic ${session.networkMagic}` : ""}
               </dd>
               <dt>Address</dt>
               <dd className="mono" title={session.address}>
                 {shortenAddress(session.address, 16, 12)}
+                {session.addresses.length > 1 ? ` (+${session.addresses.length - 1} more)` : ""}
               </dd>
               <dt>Payment key hash</dt>
               <dd className="mono" title={session.paymentKeyHash ?? undefined}>
@@ -81,12 +98,16 @@ export function WalletDialog({ open, onClose, wallet, expectedNetwork }: WalletD
               </dd>
               <dt>Balance</dt>
               <dd className="tabular">
-                {formatAda(session.balanceLovelace, {
-                  unit: session.networkId === 1 ? "ADA" : "tADA",
-                })}
+                {session.balanceReadError
+                  ? "Unavailable"
+                  : formatAda(session.balanceLovelace, {
+                      unit: session.networkId === 1 ? "ADA" : "tADA",
+                    })}
               </dd>
               <dt>UTxOs</dt>
-              <dd className="tabular">{session.utxoCount}</dd>
+              <dd className="tabular">
+                {session.balanceReadError ? "Unavailable" : session.utxoCount}
+              </dd>
             </dl>
 
             <div className="row-actions">

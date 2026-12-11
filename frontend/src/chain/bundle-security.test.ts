@@ -70,6 +70,8 @@ describe("frontend bundle secret isolation", () => {
     const forbiddenPatterns = [
       /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
       /\bDMTR_PRIVATE_SECRET\b/,
+      /\bdmtr_[A-Za-z0-9_-]{8,}\b/,
+      /https:\/\/[A-Za-z0-9_-]{8,}\.cardano-(?:preprod|preview|mainnet)\.blockfrost-m1\.demeter\.run/i,
       /process\.env\.MNEMONIC/,
       /process\.env\.DEMETER_API_KEY/,
     ];

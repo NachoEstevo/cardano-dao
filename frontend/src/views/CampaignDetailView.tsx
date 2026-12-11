@@ -105,12 +105,21 @@ export function CampaignDetailView({
   const positions = useMemo(
     () =>
       live
-        ? computeContributorPositions(live.campaign, clockMs, wallet.session?.address)
+        ? computeContributorPositions(
+            live.campaign,
+            clockMs,
+            wallet.session?.addresses.length ? wallet.session.addresses : wallet.session?.address,
+          )
         : [],
-    [live, clockMs, wallet.session?.address],
+    [live, clockMs, wallet.session?.addresses, wallet.session?.address],
   );
 
-  const myKeyHash = wallet.session?.paymentKeyHash?.toLowerCase() ?? null;
+  const myKeyHashes = useMemo(() => {
+    const hashes = new Set<string>();
+    if (wallet.session?.paymentKeyHash) hashes.add(wallet.session.paymentKeyHash.toLowerCase());
+    for (const h of wallet.session?.paymentKeyHashes ?? []) hashes.add(h.toLowerCase());
+    return hashes;
+  }, [wallet.session?.paymentKeyHash, wallet.session?.paymentKeyHashes]);
 
   const positionColumns: readonly TableColumn<ContributorPositionRow>[] = [
     {
@@ -286,7 +295,7 @@ export function CampaignDetailView({
                 <div className="approver-list">
                   {live.campaign.terms.approvers.map((hash, idx) => {
                     const lower = hash.toLowerCase();
-                    const isConnected = myKeyHash === lower;
+                    const isConnected = myKeyHashes.has(lower);
                     return (
                       <div key={lower} className="approver-row">
                         <span className="mono" title={lower}>

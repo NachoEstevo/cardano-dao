@@ -1,7 +1,9 @@
 export type WalletErrorKind =
   | "user-declined"
+  | "account-changed"
   | "insufficient-balance"
   | "missing-collateral"
+  | "collateral-warning"
   | "wrong-network"
   | "provider-unreachable"
   | "expired-transaction"
@@ -54,6 +56,14 @@ function collectErrorText(error: unknown, depth = 0): string {
   return String(error);
 }
 
+function sanitizeBriefDetail(raw: string): string {
+  return raw
+    .replace(/https?:\/\/\S+/gi, "[redacted-url]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 220);
+}
+
 /**
  * Translate raw CIP-30 wallet, Mesh TxBuilder, and chain provider errors
  * into plain English messages without exposing internal URLs or keys.
@@ -81,6 +91,16 @@ export function mapChainError(error: unknown): MappedError {
     };
   }
 
+  // CIP-30 APIError.AccountChange (-4)
+  if (codeNum === -4 || /account.?chang|accountchange/i.test(lower)) {
+    return {
+      kind: "account-changed",
+      title: "Wallet account changed",
+      message: "Your Cardano wallet switched accounts or invalidated the current connection.",
+      action: "Refresh or reconnect your wallet before signing any transaction.",
+    };
+  }
+
   // Wrong network (Mainnet vs Preprod / Preview)
   if (
     codeStr === "NETWORK_MISMATCH" ||
@@ -96,11 +116,34 @@ export function mapChainError(error: unknown): MappedError {
     };
   }
 
+  // Specific collateral-return, collateral-balance, or collateral-drain warnings must NOT be
+  // collapsed into "Collateral is not set".
+  if (
+    /collateral.?return|collateral.?remainder|collateral.?dust|collateral.?drain|total.?collateral|excess.?collateral|collateral.?balance|is_valid\s*=\s*false/i.test(
+      lower,
+    )
+  ) {
+    const detail = sanitizeBriefDetail(
+      error instanceof Error ? error.message : typeof shape.message === "string" ? shape.message : text,
+    );
+    return {
+      kind: "collateral-warning",
+      title: "Collateral safety warning",
+      message:
+        detail ||
+        "The transaction's collateral return or total collateral balance failed safety checks.",
+      action:
+        "Inspect the collateral input, return output, and is_valid flag before signing, or use an ADA-only collateral UTxO with enough room for return.",
+    };
+  }
+
   // Missing or unusable collateral
   if (
     codeStr === "INSUFFICIENT_COLLATERAL" ||
     codeStr === "INVALID_COLLATERAL" ||
-    /collateral|no pure ada utxo/i.test(lower)
+    /no pure ada utxo|no collateral|missing collateral|collateral.*not set|set collateral|insufficient collateral|invalid collateral|collateral utxo/i.test(
+      lower,
+    )
   ) {
     return {
       kind: "missing-collateral",
@@ -126,10 +169,27 @@ export function mapChainError(error: unknown): MappedError {
     };
   }
 
+  // Confirmation timeout: the tx was already submitted and may still land on chain.
+  // Do NOT tell the user to immediately re-sign before checking the txid on chain.
+  if (
+    codeStr === "CONFIRM_TIMEOUT" ||
+    /confirm(?:ation)?\s*time(?:d)?\s*out|timed out waiting for confirmation|tx.*confirmation.*timeout/i.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: "expired-transaction",
+      title: "Confirmation timed out",
+      message:
+        "The transaction was submitted, but confirmation was not observed before the timeout. It may still land on chain.",
+      action:
+        "Check the transaction hash on a Preprod explorer and refresh chain state before rebuilding or signing again.",
+    };
+  }
+
   // Expired or outside validity window
   if (
     codeStr === "NOT_YET_VALID" ||
-    codeStr === "CONFIRM_TIMEOUT" ||
     codeStr === "EXPIRED" ||
     /outsidevalidityinterval|expired|validity interval|ttl|slot.*passed|transaction timed out/i.test(
       lower,
@@ -139,7 +199,8 @@ export function mapChainError(error: unknown): MappedError {
       kind: "expired-transaction",
       title: "Transaction window expired",
       message: "The transaction validity window closed before it was included on chain.",
-      action: "Rebuild the transaction so it uses the current slot and sign again.",
+      action:
+        "Refresh chain state to verify whether an earlier transaction landed, then rebuild with the current slot.",
     };
   }
 
@@ -170,12 +231,13 @@ export function mapChainError(error: unknown): MappedError {
   if (
     codeStr === "PROVIDER_FAILED" ||
     shape.status === 401 ||
+    shape.status === 402 ||
     shape.status === 403 ||
     shape.status === 429 ||
     shape.status === 502 ||
     shape.status === 503 ||
     shape.status === 504 ||
-    /failed to fetch|network error|econnrefused|enotfound|etimedout|http 401|http 403|http 429|http 50\d|cors|provider.*unreachable|unauthorized auth token|rate limit/i.test(
+    /failed to fetch|network error|econnrefused|enotfound|etimedout|http 401|http 402|http 403|http 429|http 50\d|cors|provider.*unreachable|unauthorized auth token|rate limit|timed out/i.test(
       lower,
     )
   ) {

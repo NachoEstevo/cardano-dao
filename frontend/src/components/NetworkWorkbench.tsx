@@ -65,7 +65,7 @@ export function NetworkWorkbench({
       return;
     }
     if (!isValidDemeterKey(trimmed)) {
-      setKeyError("Enter an alphanumeric Demeter key (8 to 128 characters, no URL or spaces).");
+      setKeyError("Enter an alphanumeric Demeter key (8 to 63 characters, no URL or spaces).");
       return;
     }
     setKeyError(undefined);
@@ -74,7 +74,7 @@ export function NetworkWorkbench({
 
   const handleSignSelfTestTx = async () => {
     const session = wallet.session;
-    if (!session) return;
+    if (!session || providerPlan.network === "mainnet") return;
     setTxState({
       phase: "building",
       label: "Loading MeshJS in the browser and reading Preprod parameters...",
@@ -86,9 +86,8 @@ export function NetworkWorkbench({
       });
       const signed = await buildAndSignSimpleTx({
         api: session.api,
-        expectedNetwork: providerPlan.network,
+        expectedNetwork: "preprod",
         providerPlan,
-        recipientAddress: session.address,
         lovelace: 2_000_000n,
       });
       setTxState({
@@ -241,19 +240,23 @@ export function NetworkWorkbench({
                     </dd>
                     <dt>Balance</dt>
                     <dd className="tabular">
-                      {formatAda(wallet.session.balanceLovelace, {
-                        unit: wallet.session.networkId === 1 ? "ADA" : "tADA",
-                      })}
+                      {wallet.session.balanceReadError
+                        ? "Unavailable"
+                        : formatAda(wallet.session.balanceLovelace, {
+                            unit: wallet.session.networkId === 1 ? "ADA" : "tADA",
+                          })}
                     </dd>
                     <dt>Network check</dt>
                     <dd>
-                      {wallet.session.isMainnetWarning ? (
+                      {wallet.session.isWrongNetwork ? (
                         <span className="status-text status-text--danger">
-                          Mainnet (switch to Preprod)
+                          {wallet.session.isMainnetWarning
+                            ? `Mainnet (switch to ${providerPlan.network})`
+                            : `Wrong network (switch to ${providerPlan.network})`}
                         </span>
                       ) : (
                         <span className="status-text status-text--ok">
-                          Testnet ready (networkId 0)
+                          {providerPlan.network} ready (networkId {wallet.session.networkId})
                         </span>
                       )}
                     </dd>
@@ -264,6 +267,7 @@ export function NetworkWorkbench({
                       variant="secondary"
                       size="sm"
                       disabled={
+                        providerPlan.network === "mainnet" ||
                         wallet.session.isWrongNetwork ||
                         txState.phase === "building" ||
                         txState.phase === "awaiting-signature"

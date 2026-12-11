@@ -1,11 +1,13 @@
 # Frontend component (Vite + React + MeshJS) for Cardao Build
 # Part of cardao-build
 
+set positional-arguments
+
 # Build the off-chain library first so cardao-build-off-chain is ready, then
 # install frontend dependencies cleanly when node_modules is missing or stale.
 _install:
     @just -f ../off-chain/Justfile build
-    @if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then npm ci --no-fund --no-audit --loglevel=error; fi
+    @if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then npm ci --ignore-scripts --no-fund --no-audit --loglevel=error; fi
 
 # Type-check and build the static bundle into dist/.
 build: _install

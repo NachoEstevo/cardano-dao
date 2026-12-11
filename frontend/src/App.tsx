@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getActiveProviderPlan } from "./chain/config";
 import { formatAda, shortenHash } from "./chain/format";
@@ -90,11 +90,12 @@ export function App() {
     [runtimeDemeterKey],
   );
 
-  const wallet = useWallet(providerPlan.network);
+  const wallet = useWallet(providerPlan.network, providerPlan);
 
   const [tip, setTip] = useState<ChainTipSnapshot | null>(null);
   const [tipLoading, setTipLoading] = useState(true);
   const [tipError, setTipError] = useState<MappedError | null>(null);
+  const tipAbortRef = useRef<AbortController | null>(null);
 
   const [protocolState, setProtocolState] = useState<ResolvedProtocolState>({
     status: "loading",
@@ -107,21 +108,32 @@ export function App() {
   }, []);
 
   const loadTip = useCallback(async () => {
+    tipAbortRef.current?.abort();
+    const controller = new AbortController();
+    tipAbortRef.current = controller;
+
     setTipLoading(true);
     setTipError(null);
     try {
-      const latest = await fetchChainTip(providerPlan);
+      const latest = await fetchChainTip(providerPlan, fetch, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setTip(latest);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setTip(null);
       setTipError(mapChainError(err));
     } finally {
-      setTipLoading(false);
+      if (!controller.signal.aborted) {
+        setTipLoading(false);
+      }
     }
   }, [providerPlan]);
 
   useEffect(() => {
     void loadTip();
+    return () => {
+      tipAbortRef.current?.abort();
+    };
   }, [loadTip]);
 
   // Lazy-resolve protocol only when visiting a route that inspects or submits protocol txs
@@ -227,10 +239,12 @@ export function App() {
               onClick={() => setWalletDialogOpen(true)}
             >
               {wallet.session
-                ? `${wallet.session.walletName} (${formatAda(wallet.session.balanceLovelace, {
-                    maxDecimals: 1,
-                    unit: wallet.session.networkId === 1 ? "ADA" : "tADA",
-                  })})`
+                ? wallet.session.balanceReadError
+                  ? `${wallet.session.walletName} (balance unreadable)`
+                  : `${wallet.session.walletName} (${formatAda(wallet.session.balanceLovelace, {
+                      maxDecimals: 1,
+                      unit: wallet.session.networkId === 1 ? "ADA" : "tADA",
+                    })})`
                 : "Connect wallet"}
             </Button>
           </div>
@@ -252,19 +266,25 @@ export function App() {
       </header>
 
       <main id="main-content">
-        {wallet.session?.isMainnetWarning ? (
+        {wallet.session?.isWrongNetwork ? (
           <div className="container" style={{ paddingTop: "var(--space-4)" }}>
             <Notice
               tone="danger"
-              title="Connected wallet is on Cardano Mainnet"
+              title={
+                wallet.session.isMainnetWarning
+                  ? "Connected wallet is on Cardano Mainnet"
+                  : `Connected wallet is on the wrong network (expected ${providerPlan.network})`
+              }
               action={
                 <Button variant="secondary" size="sm" onClick={() => setWalletDialogOpen(true)}>
                   Wallet settings
                 </Button>
               }
             >
-              Cardao Build runs on Cardano Preprod test funds only. Switch your wallet extension to
-              Preprod before signing any transaction.
+              {wallet.session.networkWarningDetail ??
+                (wallet.session.isMainnetWarning
+                  ? "Cardao Build runs on Cardano Preprod test funds only. Switch your wallet extension to Preprod before signing any transaction."
+                  : `Your wallet does not match Cardano ${providerPlan.network}. Switch your wallet extension network and reconnect before signing.`)}
             </Notice>
           </div>
         ) : null}
@@ -316,6 +336,8 @@ export function App() {
                     <dd>
                       {tipLoading ? (
                         <span className="status-text status-text--muted">Checking endpoint...</span>
+                      ) : tip?.isStale ? (
+                        <span className="status-text status-text--danger">Connected (tip is stale)</span>
                       ) : tip ? (
                         <span className="status-text status-text--ok">Connected and reading</span>
                       ) : (

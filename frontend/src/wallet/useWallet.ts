@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { CardanoNetwork } from "../chain/config";
+import type { CardanoNetwork, ProviderPlan } from "../chain/config";
 import {
   clearSavedWalletId,
   connectCip30Wallet,
@@ -27,12 +27,16 @@ export interface UseWalletResult {
 
 const POLL_INTERVAL_MS = 4_000;
 
-export function useWallet(expectedNetwork: CardanoNetwork): UseWalletResult {
+export function useWallet(
+  expectedNetwork: CardanoNetwork,
+  providerPlan?: ProviderPlan,
+): UseWalletResult {
   const [wallets, setWallets] = useState<readonly Cip30Extension[]>(() => discoverWallets());
   const [session, setSession] = useState<ConnectedWalletSession | null>(null);
   const [status, setStatus] = useState<"idle" | "connecting" | "connected" | "error">("idle");
   const [error, setError] = useState<MappedError | null>(null);
   const activeWalletRef = useRef<Cip30Extension | null>(null);
+  const sessionGenRef = useRef(0);
 
   const refreshWallets = useCallback(() => {
     setWallets(discoverWallets());
@@ -40,22 +44,29 @@ export function useWallet(expectedNetwork: CardanoNetwork): UseWalletResult {
 
   const connectExtension = useCallback(
     async (extension: Cip30Extension): Promise<boolean> => {
+      const gen = ++sessionGenRef.current;
       setStatus("connecting");
       setError(null);
       try {
-        const nextSession = await connectCip30Wallet({ extension, expectedNetwork });
+        const nextSession = await connectCip30Wallet({
+          extension,
+          expectedNetwork,
+          providerPlan,
+        });
+        if (sessionGenRef.current !== gen) return false;
         activeWalletRef.current = extension;
         setSession(nextSession);
         setStatus("connected");
         saveWalletId(extension.id);
         return true;
       } catch (err) {
+        if (sessionGenRef.current !== gen) return false;
         setError(mapChainError(err));
-        setStatus(session ? "connected" : "error");
+        setStatus(activeWalletRef.current ? "connected" : "error");
         return false;
       }
     },
-    [expectedNetwork, session],
+    [expectedNetwork, providerPlan],
   );
 
   const connect = useCallback(
@@ -74,6 +85,7 @@ export function useWallet(expectedNetwork: CardanoNetwork): UseWalletResult {
   );
 
   const disconnect = useCallback(() => {
+    sessionGenRef.current += 1;
     activeWalletRef.current = null;
     clearSavedWalletId();
     setSession(null);
@@ -84,14 +96,22 @@ export function useWallet(expectedNetwork: CardanoNetwork): UseWalletResult {
   const refreshSession = useCallback(async () => {
     const ext = activeWalletRef.current;
     if (!ext) return;
+    const gen = ++sessionGenRef.current;
     try {
-      const nextSession = await connectCip30Wallet({ extension: ext, expectedNetwork });
+      const nextSession = await connectCip30Wallet({
+        extension: ext,
+        expectedNetwork,
+        providerPlan,
+      });
+      if (sessionGenRef.current !== gen) return;
       setSession(nextSession);
       setStatus("connected");
+      setError(null);
     } catch (err) {
+      if (sessionGenRef.current !== gen) return;
       setError(mapChainError(err));
     }
-  }, [expectedNetwork]);
+  }, [expectedNetwork, providerPlan]);
 
   const clearError = useCallback(() => {
     setError(null);
@@ -104,8 +124,9 @@ export function useWallet(expectedNetwork: CardanoNetwork): UseWalletResult {
     let cancelled = false;
 
     const hydrate = async () => {
+      const gen = sessionGenRef.current;
       const found = discoverWallets();
-      if (cancelled) return;
+      if (cancelled || sessionGenRef.current !== gen) return;
       setWallets(found);
 
       const savedId = getSavedWalletId();
@@ -115,9 +136,13 @@ export function useWallet(expectedNetwork: CardanoNetwork): UseWalletResult {
 
       try {
         const alreadyEnabled = await savedExt.isEnabled();
-        if (!alreadyEnabled || cancelled) return;
-        const restored = await connectCip30Wallet({ extension: savedExt, expectedNetwork });
-        if (cancelled) return;
+        if (!alreadyEnabled || cancelled || sessionGenRef.current !== gen) return;
+        const restored = await connectCip30Wallet({
+          extension: savedExt,
+          expectedNetwork,
+          providerPlan,
+        });
+        if (cancelled || sessionGenRef.current !== gen) return;
         activeWalletRef.current = savedExt;
         setSession(restored);
         setStatus("connected");
@@ -134,7 +159,7 @@ export function useWallet(expectedNetwork: CardanoNetwork): UseWalletResult {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [expectedNetwork]);
+  }, [expectedNetwork, providerPlan]);
 
   // Poll silent CIP-30 getters while connected to detect account or network changes.
   useEffect(() => {
@@ -143,21 +168,51 @@ export function useWallet(expectedNetwork: CardanoNetwork): UseWalletResult {
 
     const timer = window.setInterval(async () => {
       const ext = activeWalletRef.current;
+      const gen = sessionGenRef.current;
       if (!ext || cancelled) return;
       try {
         const snap = await readWalletChangeSnapshot(session.api);
-        if (cancelled) return;
+        if (cancelled || sessionGenRef.current !== gen) return;
+        const magicChanged =
+          snap.networkMagic !== undefined &&
+          snap.networkMagic !== (session.networkMagic ?? undefined);
         if (
           snap.networkId !== session.networkId ||
-          snap.rawChangeAddressHex !== session.rawChangeAddressHex
+          snap.rawChangeAddressHex !== session.rawChangeAddressHex ||
+          magicChanged
         ) {
-          const updated = await connectCip30Wallet({ extension: ext, expectedNetwork });
-          if (!cancelled) {
+          const updated = await connectCip30Wallet({
+            extension: ext,
+            expectedNetwork,
+            providerPlan,
+          });
+          if (!cancelled && sessionGenRef.current === gen) {
             setSession(updated);
           }
         }
-      } catch {
-        // Ignore transient extension polling errors.
+      } catch (err) {
+        if (cancelled || sessionGenRef.current !== gen) return;
+        const mapped = mapChainError(err);
+        if (mapped.kind === "account-changed") {
+          try {
+            const refreshed = await connectCip30Wallet({
+              extension: ext,
+              expectedNetwork,
+              providerPlan,
+            });
+            if (!cancelled && sessionGenRef.current === gen) {
+              setSession(refreshed);
+              setError(null);
+            }
+          } catch (reconnectErr) {
+            if (!cancelled && sessionGenRef.current === gen) {
+              activeWalletRef.current = null;
+              setSession(null);
+              setStatus("error");
+              setError(mapChainError(reconnectErr));
+            }
+          }
+        }
       }
     }, POLL_INTERVAL_MS);
 
@@ -165,7 +220,7 @@ export function useWallet(expectedNetwork: CardanoNetwork): UseWalletResult {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [session, expectedNetwork]);
+  }, [session, expectedNetwork, providerPlan]);
 
   return {
     wallets,

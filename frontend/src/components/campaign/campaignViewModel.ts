@@ -118,10 +118,16 @@ export function computeMilestoneSchedule(
 export function computeContributorPositions(
   campaign: Campaign,
   nowMs: number,
-  connectedAddress?: string | null,
+  connectedAddresses?: string | readonly string[] | null,
 ): readonly ContributorPositionRow[] {
   const overview = computeCampaignOverview(campaign, nowMs);
-  const normalizedConnected = connectedAddress?.trim().toLowerCase() ?? "";
+  const list =
+    typeof connectedAddresses === "string"
+      ? [connectedAddresses]
+      : Array.isArray(connectedAddresses)
+        ? connectedAddresses
+        : [];
+  const normalizedSet = new Set(list.map((a) => a.trim().toLowerCase()).filter(Boolean));
 
   return campaign.positions.map((pos, index) => ({
     index: index + 1,
@@ -129,8 +135,7 @@ export function computeContributorPositions(
     units: pos.units,
     sharePct: campaign.terms.goal > 0 ? (pos.units / campaign.terms.goal) * 100 : 0,
     recoverableLovelace: BigInt(pos.units) * overview.remainingRate,
-    isConnectedWallet:
-      normalizedConnected.length > 0 && pos.refundTo.trim().toLowerCase() === normalizedConnected,
+    isConnectedWallet: normalizedSet.has(pos.refundTo.trim().toLowerCase()),
   }));
 }
 

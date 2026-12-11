@@ -60,14 +60,26 @@ export function getBuildChainConfig(): BuildChainConfig {
   return DEFAULT_BUILD_CONFIG;
 }
 
-export function buildDemeterEndpoint(network: CardanoNetwork, apiKey: string): string {
-  const cleanKey = apiKey.trim();
-  return `https://${cleanKey}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`;
-}
+// Single DNS label (RFC 1123 max 63 chars; allows Demeter's underscore prefix like dmtr_blockfrost1...).
+const DEMETER_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,62}$/;
 
 export function isValidDemeterKey(raw: string): boolean {
-  const trimmed = raw.trim();
-  return /^[A-Za-z0-9_-]{8,128}$/.test(trimmed);
+  return DEMETER_KEY_RE.test(raw.trim());
+}
+
+export function buildDemeterEndpoint(network: CardanoNetwork, apiKey: string): string {
+  const cleanKey = apiKey.trim();
+  if (!DEMETER_KEY_RE.test(cleanKey)) {
+    throw new Error(
+      "Invalid Demeter API key: expected 8 to 63 alphanumeric, underscore, or hyphen characters.",
+    );
+  }
+  const url = `https://${cleanKey}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`;
+  const expectedHost = `${cleanKey.toLowerCase()}.cardano-${network}.blockfrost-m1.demeter.run`;
+  if (new URL(url).hostname.toLowerCase() !== expectedHost) {
+    throw new Error("Invalid Demeter API key: resolved hostname mismatch.");
+  }
+  return url;
 }
 
 /**
@@ -97,7 +109,7 @@ export function resolveProviderPlan(input: ResolveProviderInput): ProviderPlan {
   }
 
   const runtimeKey = (input.runtimeDemeterKey ?? "").trim();
-  if (runtimeKey) {
+  if (runtimeKey && isValidDemeterKey(runtimeKey)) {
     return {
       kind: "demeter-direct",
       network,
@@ -120,7 +132,7 @@ export function resolveProviderPlan(input: ResolveProviderInput): ProviderPlan {
   }
 
   const clientKey = (input.clientDemeterKey ?? "").trim();
-  if (clientKey) {
+  if (clientKey && isValidDemeterKey(clientKey)) {
     return {
       kind: "demeter-direct",
       network,

@@ -1,16 +1,33 @@
 import type { Cip30WalletApi } from "@meshsdk/core";
 
 import type { CardanoNetwork, ProviderPlan } from "../chain/config";
-import { createMeshProvider } from "../chain/provider";
+import {
+  corroborateWalletUtxosOnProvider,
+  createMeshProvider,
+  type WalletCorroborationResult,
+} from "../chain/provider";
 import { loadMeshCore } from "../lib/offchain";
 import { mapChainError } from "./errors";
+
+export type Cip30ExtendedApi = Cip30WalletApi & {
+  getBalance?(): Promise<string>;
+  getUsedAddresses?(): Promise<string[]>;
+  getUnusedAddresses?(): Promise<string[]>;
+  getCollateral?(params?: { amount?: string }): Promise<string[] | null | undefined>;
+  getNetworkMagic?(): Promise<number>;
+  cip142?: { getNetworkMagic?(): Promise<number> };
+  experimental?: {
+    getNetworkMagic?(): Promise<number>;
+    getCollateral?(params?: { amount?: string }): Promise<string[] | null | undefined>;
+  };
+};
 
 export interface Cip30Extension {
   readonly id: string;
   readonly name: string;
   readonly icon?: string;
   readonly apiVersion?: string;
-  enable(): Promise<Cip30WalletApi & { getBalance?(): Promise<string> }>;
+  enable(): Promise<Cip30ExtendedApi>;
   isEnabled?(): Promise<boolean>;
 }
 
@@ -19,22 +36,35 @@ export interface ConnectedWalletSession {
   readonly walletName: string;
   readonly walletIcon?: string;
   readonly networkId: number;
+  readonly networkMagic?: number | null;
+  readonly networkCorroboration?: "cip142" | WalletCorroborationResult;
+  readonly networkWarningDetail?: string;
   readonly expectedNetwork: CardanoNetwork;
   readonly isMainnetWarning: boolean;
   readonly isWrongNetwork: boolean;
   readonly address: string;
   readonly rawChangeAddressHex: string;
-  /** 28-byte lowercase hex payment key hash, or null if address is script/pointer/unparseable. */
+  /** Primary 28-byte lowercase hex payment key hash, or null if address is script/pointer/unparseable. */
   readonly paymentKeyHash: string | null;
+  /** All unique decoded bech32 addresses reported by the wallet (change, used, unused). */
+  readonly addresses: readonly string[];
+  /** All unique 28-byte lowercase hex payment key hashes across change, used, unused, and UTxO addresses. */
+  readonly paymentKeyHashes: readonly string[];
+  /** All wallet UTxO outpoints (`txHash#outputIndex`) from CIP-30 `getUtxos()`. */
+  readonly utxoOutpoints: readonly string[];
+  /** All wallet collateral UTxO outpoints (`txHash#outputIndex`) from CIP-30 `getCollateral()`. */
+  readonly collateralOutpoints: readonly string[];
   readonly balanceLovelace: bigint;
   readonly utxoCount: number;
+  readonly balanceReadError?: string;
   /** True when the wallet has 0 UTxOs / 0 lovelace and can still act as a pure cosigner. */
   readonly isPureCosigner: boolean;
-  readonly api: Cip30WalletApi & { getBalance?(): Promise<string> };
+  readonly api: Cip30ExtendedApi;
 }
 
 export interface WalletChangeSnapshot {
   readonly networkId: number;
+  readonly networkMagic?: number | null;
   readonly rawChangeAddressHex: string;
 }
 
@@ -46,14 +76,58 @@ export interface SimpleTxSignResult {
 
 export const LAST_WALLET_STORAGE_KEY = "cardao.build.lastWalletId";
 
+export const EXPECTED_NETWORK_MAGIC: Record<CardanoNetwork, number> = {
+  preprod: 1,
+  preview: 2,
+  mainnet: 764824073,
+};
+
 const EVEN_HEX_RE = /^[0-9a-f]+$/i;
 const HASH28_RE = /^[0-9a-f]{56}$/i;
+const MAX_WALLET_NAME_LEN = 48;
+const MAX_WALLET_VERSION_LEN = 16;
+const MAX_WALLET_ICON_CHARS = 32_768;
+const MAX_SIMPLE_TX_FEE_LOVELACE = 5_000_000n;
+const CONTROL_AND_BIDI_RE =
+  /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const SAFE_DATA_IMAGE_RE =
+  /^data:image\/(png|jpeg|webp|gif|svg\+xml)(?:;charset=[a-z0-9-]+)?(?:;base64)?,[A-Za-z0-9+/=%._~-]+$/i;
+const DANGEROUS_SVG_RE =
+  /<script\b|foreignObject\b|<iframe\b|<object\b|<embed\b|\bon[a-z]+\s*=|javascript:|xlink:href\s*=\s*["']?\s*https?:/i;
+
+export function sanitizeWalletText(raw: string, maxLen: number): string {
+  return raw.replace(CONTROL_AND_BIDI_RE, "").trim().slice(0, maxLen);
+}
+
+export function sanitizeWalletIcon(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_WALLET_ICON_CHARS) return undefined;
+  const match = SAFE_DATA_IMAGE_RE.exec(trimmed);
+  if (!match) return undefined;
+  if (match[1]?.toLowerCase() === "svg+xml") {
+    const commaIdx = trimmed.indexOf(",");
+    const payload = trimmed.slice(commaIdx + 1);
+    const isBase64 = /;base64,/i.test(trimmed.slice(0, commaIdx + 1));
+    try {
+      const decoded = isBase64
+        ? typeof atob === "function"
+          ? atob(payload)
+          : Buffer.from(payload, "base64").toString("utf8")
+        : decodeURIComponent(payload);
+      if (DANGEROUS_SVG_RE.test(decoded)) return undefined;
+    } catch {
+      if (DANGEROUS_SVG_RE.test(payload)) return undefined;
+    }
+  }
+  return trimmed;
+}
 
 function isCip30Entry(value: unknown): value is {
   name: string;
   icon?: string;
   apiVersion?: string;
-  enable: () => Promise<Cip30WalletApi & { getBalance?(): Promise<string> }>;
+  enable: () => Promise<Cip30ExtendedApi>;
   isEnabled?: () => Promise<boolean>;
 } {
   if (typeof value !== "object" || value === null) return false;
@@ -83,6 +157,7 @@ export function extractPaymentKeyHashFromHex(rawAddressHex: string): string | nu
 
 /**
  * Discover installed CIP-30 Cardano wallet extensions on window.cardano.
+ * Isolates throwing getters and sanitizes extension names, versions, and icons.
  */
 export function discoverWallets(
   cardanoNamespace?: Record<string, unknown>,
@@ -98,19 +173,40 @@ export function discoverWallets(
   const seen = new Set<string>();
   const extensions: Cip30Extension[] = [];
 
-  for (const [key, entry] of Object.entries(source)) {
-    if (!isCip30Entry(entry)) continue;
-    const id = key.trim();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    extensions.push({
-      id,
-      name: entry.name.trim() || id,
-      icon: typeof entry.icon === "string" ? entry.icon : undefined,
-      apiVersion: typeof entry.apiVersion === "string" ? entry.apiVersion : undefined,
-      enable: () => entry.enable(),
-      isEnabled: typeof entry.isEnabled === "function" ? () => entry.isEnabled!() : undefined,
-    });
+  let keys: string[];
+  try {
+    keys = Object.keys(source);
+  } catch {
+    return [];
+  }
+
+  for (const key of keys) {
+    try {
+      const entry = source[key];
+      if (!isCip30Entry(entry)) continue;
+      const id = sanitizeWalletText(key, MAX_WALLET_NAME_LEN);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const safeName = sanitizeWalletText(entry.name, MAX_WALLET_NAME_LEN) || id;
+      const safeIcon = sanitizeWalletIcon(entry.icon);
+      const safeVersion =
+        typeof entry.apiVersion === "string"
+          ? sanitizeWalletText(entry.apiVersion, MAX_WALLET_VERSION_LEN) || undefined
+          : undefined;
+      const enableFn = entry.enable.bind(entry);
+      const isEnabledFn =
+        typeof entry.isEnabled === "function" ? entry.isEnabled.bind(entry) : undefined;
+      extensions.push({
+        id,
+        name: safeName,
+        icon: safeIcon,
+        apiVersion: safeVersion,
+        enable: () => enableFn(),
+        isEnabled: isEnabledFn ? () => isEnabledFn() : undefined,
+      });
+    } catch {
+      // Isolate throwing getters or hostile extensions so other wallets stay usable.
+    }
   }
 
   return extensions.sort((a, b) => a.name.localeCompare(b.name));
@@ -144,68 +240,212 @@ export function clearSavedWalletId(storage?: Pick<Storage, "removeItem">): void 
   }
 }
 
+/** Read CIP-142 network magic when exposed by the wallet extension, or null. */
+export async function readOptionalNetworkMagic(api: Cip30ExtendedApi): Promise<number | null> {
+  const getter =
+    api.cip142?.getNetworkMagic ?? api.experimental?.getNetworkMagic ?? api.getNetworkMagic;
+  if (typeof getter !== "function") return null;
+  try {
+    const raw = await getter.call(
+      api.cip142?.getNetworkMagic
+        ? api.cip142
+        : api.experimental?.getNetworkMagic
+          ? api.experimental
+          : api,
+    );
+    const num = typeof raw === "bigint" ? Number(raw) : Number(raw);
+    return Number.isSafeInteger(num) && num >= 0 ? num : null;
+  } catch {
+    return null;
+  }
+}
+
 export function evaluateNetworkMismatch(
   networkId: number,
   expectedNetwork: CardanoNetwork,
+  networkMagic?: number | null,
 ): { readonly isMainnetWarning: boolean; readonly isWrongNetwork: boolean } {
   const expectsMainnet = expectedNetwork === "mainnet";
   const isMainnet = networkId === 1;
+  const hasMagic = typeof networkMagic === "number" && Number.isSafeInteger(networkMagic);
+  const wrongMagic = hasMagic && networkMagic !== EXPECTED_NETWORK_MAGIC[expectedNetwork];
   return {
     isMainnetWarning: !expectsMainnet && isMainnet,
-    isWrongNetwork: expectsMainnet ? !isMainnet : networkId !== 0,
+    isWrongNetwork: (expectsMainnet ? !isMainnet : networkId !== 0) || wrongMagic,
   };
 }
 
 /**
- * Connect to a CIP-30 wallet, decode its bech32 address, paymentKeyHash, and
- * lovelace balance by lazy-loading MeshJS. Supports 0-ADA / 0-UTxO wallets in
- * pure-cosigner mode without rejecting connection.
+ * Re-read wallet networkId, optional CIP-142 networkMagic, and change address
+ * immediately before requesting a signature (anti-TOCTOU).
+ */
+export async function verifyWalletIdentityBeforeSign(
+  api: Cip30ExtendedApi,
+  expected: {
+    readonly expectedNetwork: CardanoNetwork;
+    readonly expectedChangeAddressHex: string;
+  },
+): Promise<void> {
+  const [networkId, networkMagic, changeHex] = await Promise.all([
+    api.getNetworkId(),
+    readOptionalNetworkMagic(api),
+    api.getChangeAddress(),
+  ]);
+  if (evaluateNetworkMismatch(networkId, expected.expectedNetwork, networkMagic).isWrongNetwork) {
+    throw new Error(
+      `NETWORK_MISMATCH: wallet network changed before signature (networkId ${networkId}${networkMagic !== null ? `, magic ${networkMagic}` : ""}).`,
+    );
+  }
+  if (changeHex.trim().toLowerCase() !== expected.expectedChangeAddressHex.trim().toLowerCase()) {
+    throw Object.assign(new Error("Wallet account changed before signature."), { code: -4 });
+  }
+}
+
+async function safeReadHexList(fn?: () => Promise<string[] | null | undefined>): Promise<string[]> {
+  if (typeof fn !== "function") return [];
+  try {
+    const result = await fn();
+    if (!Array.isArray(result)) return [];
+    return result.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Connect to a CIP-30 wallet, decode all wallet addresses, payment key hashes,
+ * UTxOs, and collateral outpoints by lazy-loading MeshJS. Supports 0-ADA /
+ * 0-UTxO wallets in pure-cosigner mode and corroborates testnet UTxOs against
+ * the active provider when CIP-142 networkMagic is unavailable.
  */
 export async function connectCip30Wallet(params: {
   readonly extension: Cip30Extension;
   readonly expectedNetwork: CardanoNetwork;
+  readonly providerPlan?: ProviderPlan;
+  readonly fetchImpl?: typeof fetch;
 }): Promise<ConnectedWalletSession> {
   const { extension, expectedNetwork } = params;
   const api = await extension.enable();
-  const [networkId, rawChangeAddressHex] = await Promise.all([
-    api.getNetworkId(),
-    api.getChangeAddress(),
-  ]);
+  const collateralFn =
+    typeof api.getCollateral === "function"
+      ? () => api.getCollateral!()
+      : typeof api.experimental?.getCollateral === "function"
+        ? () => api.experimental!.getCollateral!()
+        : undefined;
 
-  const { isMainnetWarning, isWrongNetwork } = evaluateNetworkMismatch(networkId, expectedNetwork);
+  const [networkId, rawChangeAddressHex, networkMagic, usedHex, unusedHex, rawUtxosHex, rawCollateralHex] =
+    await Promise.all([
+      api.getNetworkId(),
+      api.getChangeAddress(),
+      readOptionalNetworkMagic(api),
+      safeReadHexList(api.getUsedAddresses ? () => api.getUsedAddresses!() : undefined),
+      safeReadHexList(api.getUnusedAddresses ? () => api.getUnusedAddresses!() : undefined),
+      safeReadHexList(() => api.getUtxos()),
+      safeReadHexList(collateralFn),
+    ]);
+
+  let { isMainnetWarning, isWrongNetwork } = evaluateNetworkMismatch(
+    networkId,
+    expectedNetwork,
+    networkMagic,
+  );
 
   // Lazy-load Mesh only when a wallet actually connects.
   const { TxBuilder, core, deserializeAddress } = await loadMeshCore();
   const readerNetwork: CardanoNetwork = networkId === 1 ? "mainnet" : expectedNetwork;
 
-  let address = rawChangeAddressHex;
-  let paymentKeyHash = extractPaymentKeyHashFromHex(rawChangeAddressHex);
-  let balanceLovelace = 0n;
-  let utxoCount = 0;
+  const addressSet = new Set<string>();
+  const keyHashSet = new Set<string>();
 
-  // Always decode raw hex change address to bech32 first so 0-UTxO pure-cosigner
-  // wallets still get a valid bech32 address and verified paymentKeyHash.
-  try {
-    const decodedBech32 = core.Address.fromBytes(core.HexBlob(rawChangeAddressHex)).toBech32();
-    if (decodedBech32) {
-      address = decodedBech32;
-      const deserialized = deserializeAddress(decodedBech32);
+  const collectAddressFromHex = (hex: string): string | null => {
+    const extracted = extractPaymentKeyHashFromHex(hex);
+    if (extracted) keyHashSet.add(extracted);
+    try {
+      const bech32 = core.Address.fromBytes(core.HexBlob(hex)).toBech32();
+      if (bech32) {
+        addressSet.add(bech32);
+        try {
+          const deserialized = deserializeAddress(bech32);
+          if (deserialized.pubKeyHash && HASH28_RE.test(deserialized.pubKeyHash)) {
+            keyHashSet.add(deserialized.pubKeyHash.toLowerCase());
+          }
+        } catch {
+          // Ignore non-standard addresses.
+        }
+        return bech32;
+      }
+    } catch {
+      // Keep extracted keyHash if hex decoding failed.
+    }
+    return null;
+  };
+
+  let address = collectAddressFromHex(rawChangeAddressHex) ?? rawChangeAddressHex;
+  let paymentKeyHash = extractPaymentKeyHashFromHex(rawChangeAddressHex);
+  if (address !== rawChangeAddressHex) {
+    try {
+      const deserialized = deserializeAddress(address);
       if (deserialized.pubKeyHash && HASH28_RE.test(deserialized.pubKeyHash)) {
         paymentKeyHash = deserialized.pubKeyHash.toLowerCase();
+        keyHashSet.add(paymentKeyHash);
+      }
+    } catch {
+      // Keep hex-extracted paymentKeyHash fallback.
+    }
+  }
+
+  for (const hex of usedHex) collectAddressFromHex(hex);
+  for (const hex of unusedHex) collectAddressFromHex(hex);
+
+  const decodeUtxoOutpoints = (cborList: readonly string[]): string[] => {
+    const outpoints: string[] = [];
+    const seen = new Set<string>();
+    for (const hex of cborList) {
+      try {
+        const parsed = core.Serialization.TransactionUnspentOutput.fromCbor(core.HexBlob(hex));
+        const txHash = parsed.input().transactionId().toString().toLowerCase();
+        const index = Number(parsed.input().index());
+        const ref = `${txHash}#${index}`;
+        if (!seen.has(ref)) {
+          seen.add(ref);
+          outpoints.push(ref);
+        }
+        try {
+          const bech32 = parsed.output().address().toBech32();
+          if (bech32) {
+            addressSet.add(bech32);
+            const deserialized = deserializeAddress(bech32);
+            if (deserialized.pubKeyHash && HASH28_RE.test(deserialized.pubKeyHash)) {
+              keyHashSet.add(deserialized.pubKeyHash.toLowerCase());
+            }
+          }
+        } catch {
+          // Ignore address extraction failure on unusual UTxO outputs.
+        }
+      } catch {
+        // Ignore unparseable CBOR entry here; balanceReadError handles full UTxO decoding issues.
       }
     }
-  } catch {
-    // Keep raw address and hex-extracted paymentKeyHash fallback.
-  }
+    return outpoints;
+  };
+
+  const utxoOutpoints = decodeUtxoOutpoints(rawUtxosHex);
+  const collateralOutpoints = decodeUtxoOutpoints(rawCollateralHex);
+
+  let balanceLovelace = 0n;
+  let utxoCount = 0;
+  let balanceReadError: string | undefined;
 
   try {
     const builder = new TxBuilder({ network: readerNetwork });
     const payer = await builder.readPayer(api);
     if (payer.changeAddress) {
       address = payer.changeAddress;
+      addressSet.add(payer.changeAddress);
       const deserialized = deserializeAddress(payer.changeAddress);
       if (deserialized.pubKeyHash && HASH28_RE.test(deserialized.pubKeyHash)) {
         paymentKeyHash = deserialized.pubKeyHash.toLowerCase();
+        keyHashSet.add(paymentKeyHash);
       }
     }
     utxoCount = payer.utxos.length;
@@ -216,24 +456,71 @@ export async function connectCip30Wallet(params: {
       }
     }
   } catch {
-    // A 0-UTxO wallet or mismatched network may throw during UTxO decoding.
-    // Keep the session open in pure-cosigner mode so the approver can still sign.
+    if (rawUtxosHex.length > 0) {
+      // Wallet reported UTxOs, yet decoding failed -> surface unreadable balance instead of 0.
+      balanceReadError = "Could not read wallet UTxOs or balance from extension.";
+    }
   }
+
+  let networkCorroboration: "cip142" | WalletCorroborationResult | undefined;
+  let networkWarningDetail: string | undefined;
+
+  if (networkMagic !== null) {
+    networkCorroboration = "cip142";
+    if (isWrongNetwork && !isMainnetWarning) {
+      const magicLabel =
+        networkMagic === 2
+          ? "Preview (magic 2)"
+          : networkMagic === 1
+            ? "Preprod (magic 1)"
+            : `magic ${networkMagic}`;
+      networkWarningDetail = `Wallet reports ${magicLabel}, but this app expects Cardano ${expectedNetwork}.`;
+    }
+  } else if (
+    !isWrongNetwork &&
+    networkId === 0 &&
+    expectedNetwork !== "mainnet" &&
+    params.providerPlan
+  ) {
+    if (utxoOutpoints.length === 0) {
+      networkCorroboration = "skipped-empty";
+    } else {
+      networkCorroboration = await corroborateWalletUtxosOnProvider(
+        params.providerPlan,
+        utxoOutpoints,
+        params.fetchImpl,
+      );
+      if (networkCorroboration === "mismatch") {
+        isWrongNetwork = true;
+        networkWarningDetail = `Your wallet holds ${utxoOutpoints.length} local UTxO(s), but none exist on the active Cardano ${expectedNetwork} provider. Your wallet may be set to Preview or another testnet.`;
+      }
+    }
+  }
+
+  const isPureCosigner = !balanceReadError && utxoCount === 0 && balanceLovelace === 0n;
 
   return {
     walletId: extension.id,
     walletName: extension.name,
     walletIcon: extension.icon,
     networkId,
+    networkMagic,
+    ...(networkCorroboration ? { networkCorroboration } : {}),
+    ...(networkWarningDetail ? { networkWarningDetail } : {}),
     expectedNetwork,
     isMainnetWarning,
     isWrongNetwork,
     address,
     rawChangeAddressHex,
     paymentKeyHash,
+    addresses: Array.from(addressSet),
+    paymentKeyHashes: Array.from(keyHashSet),
+    utxoOutpoints,
+    collateralOutpoints,
     balanceLovelace,
     utxoCount,
-    isPureCosigner: utxoCount === 0 && balanceLovelace === 0n,
+    ...(balanceReadError ? { balanceReadError } : {}),
+    isPureCosigner,
     api,
   };
 }
@@ -275,32 +562,165 @@ export async function signPartialTx(
  * Poll silent CIP-30 getters to detect account or network changes without prompting the user.
  */
 export async function readWalletChangeSnapshot(
-  api: Cip30WalletApi,
+  api: Cip30ExtendedApi,
 ): Promise<WalletChangeSnapshot> {
-  const [networkId, rawChangeAddressHex] = await Promise.all([
+  const [networkId, rawChangeAddressHex, networkMagic] = await Promise.all([
     api.getNetworkId(),
     api.getChangeAddress(),
+    readOptionalNetworkMagic(api),
   ]);
-  return { networkId, rawChangeAddressHex };
+  return {
+    networkId,
+    ...(networkMagic !== null ? { networkMagic } : {}),
+    rawChangeAddressHex,
+  };
+}
+
+/**
+ * Locally parse and verify an unsigned simple-transfer CBOR transaction before
+ * requesting a wallet signature (anti-blind-signing).
+ */
+export async function verifySimpleTxBeforeSign(
+  unsignedCborHex: string,
+  expected: {
+    readonly expectedNetwork: CardanoNetwork;
+    readonly recipientAddress: string;
+    readonly changeAddress: string;
+    readonly lovelace: bigint;
+    readonly maxFeeLovelace?: bigint;
+  },
+): Promise<{ readonly txHash: string; readonly feeLovelace: bigint; readonly bodyCborHex: string }> {
+  const { core } = await loadMeshCore();
+  const tx = core.Serialization.Transaction.fromCbor(core.HexBlob(unsignedCborHex));
+  const body = tx.body();
+
+  const expectedNetId = expected.expectedNetwork === "mainnet" ? 1 : 0;
+  const maxFee = expected.maxFeeLovelace ?? MAX_SIMPLE_TX_FEE_LOVELACE;
+  const fee = body.fee();
+  if (fee <= 0n || fee > maxFee) {
+    throw new Error(`Pre-sign check failed: unexpected transaction fee ${fee} lovelace.`);
+  }
+  if (
+    body.mint() ||
+    body.certs() ||
+    body.withdrawals() ||
+    body.votingProcedures() ||
+    body.proposalProcedures() ||
+    body.donation() ||
+    body.scriptDataHash()
+  ) {
+    throw new Error(
+      "Pre-sign check failed: simple transfer must not include minting, certificates, withdrawals, governance actions, or scripts.",
+    );
+  }
+
+  const isSelfTransfer = expected.recipientAddress === expected.changeAddress;
+  let recipientTotal = 0n;
+  for (const out of body.outputs()) {
+    const outAddr = out.address();
+    if (outAddr.getNetworkId() !== expectedNetId) {
+      throw new Error(
+        "Pre-sign check failed: output address network does not match target network.",
+      );
+    }
+    if (out.scriptRef()) {
+      throw new Error("Pre-sign check failed: unexpected reference script in simple transfer output.");
+    }
+    const bech32 = outAddr.toBech32();
+    if (bech32 !== expected.recipientAddress && bech32 !== expected.changeAddress) {
+      throw new Error(
+        "Pre-sign check failed: transaction pays an unexpected third-party address.",
+      );
+    }
+    if (bech32 === expected.recipientAddress) {
+      if (!isSelfTransfer) {
+        const multiasset = out.amount().multiasset();
+        if (multiasset && multiasset.size > 0) {
+          throw new Error(
+            "Pre-sign check failed: simple transfer recipient output must not include native assets.",
+          );
+        }
+      }
+      recipientTotal += out.amount().coin();
+    }
+  }
+
+  if (isSelfTransfer) {
+    if (recipientTotal < expected.lovelace) {
+      throw new Error(
+        `Pre-sign check failed: self-transfer returns ${recipientTotal} lovelace, expected at least ${expected.lovelace}.`,
+      );
+    }
+  } else if (recipientTotal !== expected.lovelace) {
+    throw new Error(
+      `Pre-sign check failed: recipient receives ${recipientTotal} lovelace, expected exact ${expected.lovelace}.`,
+    );
+  }
+
+  return {
+    txHash: tx.getId(),
+    feeLovelace: fee,
+    bodyCborHex: body.toCbor(),
+  };
+}
+
+/**
+ * Verify that a wallet-signed transaction carries at least one witness and
+ * preserves the exact unsigned transaction body bit-for-bit.
+ */
+export async function verifySignedTxMatchesUnsigned(
+  unsignedCborHex: string,
+  signedCborHex: string | undefined,
+): Promise<string> {
+  if (!signedCborHex || signedCborHex.trim().length === 0 || signedCborHex === unsignedCborHex) {
+    throw new Error("Wallet did not return a signed transaction.");
+  }
+  const { core } = await loadMeshCore();
+  const unsignedTx = core.Serialization.Transaction.fromCbor(core.HexBlob(unsignedCborHex));
+  const signedTx = core.Serialization.Transaction.fromCbor(core.HexBlob(signedCborHex));
+  if (
+    signedTx.body().toCbor() !== unsignedTx.body().toCbor() ||
+    signedTx.getId() !== unsignedTx.getId()
+  ) {
+    throw new Error("Signed transaction body does not match the locally verified unsigned body.");
+  }
+  const vkeys = signedTx.witnessSet().vkeys()?.values().length ?? 0;
+  const bootstraps = signedTx.witnessSet().bootstraps()?.values().length ?? 0;
+  if (vkeys + bootstraps < 1) {
+    throw new Error("Signed transaction carries no signature witnesses.");
+  }
+  return signedCborHex;
 }
 
 /**
  * Lazy-load @meshsdk/core in the browser to read chain parameters, build a
- * simple lovelace transaction, and request a CIP-30 wallet signature (without
- * submitting unless the caller chooses to submit).
+ * simple lovelace transaction, locally verify its CBOR body, and request a
+ * CIP-30 wallet signature (without submitting unless the caller chooses to submit).
  */
 export async function buildAndSignSimpleTx(params: {
-  readonly api: Cip30WalletApi;
+  readonly api: Cip30ExtendedApi;
   readonly expectedNetwork: CardanoNetwork;
   readonly providerPlan: ProviderPlan;
-  readonly recipientAddress: string;
+  /** Optional explicit recipient; when omitted, sends a self-transfer to the fresh payer change address. */
+  readonly recipientAddress?: string;
   readonly lovelace: bigint;
 }): Promise<SimpleTxSignResult> {
-  const networkId = await params.api.getNetworkId();
-  const { isWrongNetwork } = evaluateNetworkMismatch(networkId, params.expectedNetwork);
+  if (params.lovelace <= 0n) {
+    throw new Error("Transfer amount must be positive.");
+  }
+  const [networkId, networkMagic, initialChangeHex] = await Promise.all([
+    params.api.getNetworkId(),
+    readOptionalNetworkMagic(params.api),
+    params.api.getChangeAddress(),
+  ]);
+  const { isWrongNetwork } = evaluateNetworkMismatch(
+    networkId,
+    params.expectedNetwork,
+    networkMagic,
+  );
   if (isWrongNetwork) {
     throw new Error(
-      `NETWORK_MISMATCH: wallet is on networkId ${networkId}, expected ${params.expectedNetwork}.`,
+      `NETWORK_MISMATCH: wallet is on networkId ${networkId}${networkMagic !== null ? ` (magic ${networkMagic})` : ""}, expected ${params.expectedNetwork}.`,
     );
   }
 
@@ -314,21 +734,38 @@ export async function buildAndSignSimpleTx(params: {
     provider,
   });
 
+  const payer = await builder.readPayer(params.api);
+  const recipientAddress = params.recipientAddress ?? payer.changeAddress;
   const built = await builder.build(
     [
       output({
-        address: params.recipientAddress,
+        address: recipientAddress,
         value: { lovelace: params.lovelace },
       }),
     ],
     { payer: params.api },
   );
 
+  // Verify the built unsigned CBOR locally BEFORE prompting the wallet to sign.
+  const verified = await verifySimpleTxBeforeSign(built.tx, {
+    expectedNetwork: params.expectedNetwork,
+    recipientAddress,
+    changeAddress: payer.changeAddress,
+    lovelace: params.lovelace,
+  });
+
+  // Re-verify wallet network & account immediately before signTx (anti-TOCTOU).
+  await verifyWalletIdentityBeforeSign(params.api, {
+    expectedNetwork: params.expectedNetwork,
+    expectedChangeAddressHex: initialChangeHex,
+  });
+
   await built.sign({ partial: false });
+  const signedCborHex = await verifySignedTxMatchesUnsigned(built.tx, built.signedTx);
 
   return {
-    txHash: built.txHash,
-    feeLovelace: built.fee,
-    signedCborHex: built.signedTx ?? built.tx,
+    txHash: verified.txHash,
+    feeLovelace: verified.feeLovelace,
+    signedCborHex,
   };
 }
