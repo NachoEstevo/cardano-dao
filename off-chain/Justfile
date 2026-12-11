@@ -19,9 +19,49 @@ build: _install
 test: _install
     @npm run --silent test
 
-# Status: the loaded blueprint, env readiness and the current Settings rules.
+# Status: blueprint hash check, network, reference script, and Settings rules.
 dev: _install
-    npm run start
+    npm run --silent start -- status
+
+# Read-only protocol status (no MNEMONIC required).
+status: _install
+    npm run --silent start -- status
+
+# List all live campaigns (no MNEMONIC required).
+campaigns: _install
+    npm run --silent start -- campaigns
+
+# Inspect one live campaign in full detail (no MNEMONIC required).
+campaign id: _install
+    npm run --silent start -- campaign {{id}}
+
+# Create a campaign from a JSON terms file (e.g. examples/epoch-reports.json).
+create file *args: _install
+    npm run --silent start -- create {{file}} {{args}}
+
+# Buy units in an open campaign (optional: --refund-to <addr> --yes).
+contribute id units *args: _install
+    npm run --silent start -- contribute {{id}} {{units}} {{args}}
+
+# Pay the next milestone (optional: --approvers <h1,h2,...> --out <tx.json> --yes).
+pay id evidence *args: _install
+    npm run --silent start -- pay {{id}} {{evidence}} {{args}}
+
+# Verify and add your wallet signature to a partial transaction file.
+sign file *args: _install
+    npm run --silent start -- sign {{file}} {{args}}
+
+# Verify and submit a fully signed transaction file.
+submit file *args: _install
+    npm run --silent start -- submit {{file}} {{args}}
+
+# Refund all contributors and close a campaign (optional: --early --approvers ... --out ... --yes).
+refund id *args: _install
+    npm run --silent start -- refund {{id}} {{args}}
+
+# Idempotently launch Settings and publish the campaign reference script.
+deploy *args: _install
+    npm run --silent start -- deploy {{args}}
 
 # Launch the Settings instance with default campaign Rules, owned by your
 # wallet's key, and save it to settings.json. <delay> is the minimum ms
