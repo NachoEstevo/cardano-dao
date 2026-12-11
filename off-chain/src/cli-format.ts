@@ -1,8 +1,6 @@
 import {
   type BuiltTx,
   core,
-  deserializeAddress,
-  signedKeyHashes,
   type UTxO,
 } from "@meshsdk/core";
 
@@ -22,8 +20,9 @@ import {
   unitsSold,
 } from "./campaign.js";
 import {
-  type CosignInspection,
+  type StrictCosignReview,
   type CosignNetwork,
+  MAX_COSIGN_TX_BYTES,
   decodeCosignEnvelope,
   encodeCosignEnvelope,
 } from "./cosign.js";
@@ -125,6 +124,7 @@ export function formatCliError(err: unknown): string {
   if (/status code 5\d\d|service unavailable|bad gateway/i.test(safe)) {
     return `Provider error: chain endpoint returned a server error (${safe}).`;
   }
+  if (/script execution failed on chain/i.test(safe)) return safe;
   if (/not enough|insufficient|no utxos found|collateral/i.test(safe)) {
     return `Insufficient funds or collateral: ${safe}`;
   }
@@ -742,40 +742,25 @@ export function parseTermsFileContent(
 
 export type TxExchangePayload = {
   v: 1;
-  network: string;
+  network: CosignNetwork;
   cbor: string;
 };
 
 export type ParsedTxPayload = {
   v: 1;
-  network?: string;
+  network?: CosignNetwork;
   cbor: string;
 };
 
-const COSIGN_NETWORKS = new Set<string>(["preprod", "mainnet", "devnet"]);
-
-function isCosignNetworkName(value: string): value is CosignNetwork {
-  return COSIGN_NETWORKS.has(value);
-}
-
-/** Serialize a partial or signed transaction payload in the `{ v: 1, network, cbor }` format. */
+/** Serialize the common exchange format for any supported CLI network. */
 export function serializeTxPayload(payload: TxExchangePayload): string {
-  const cbor = payload.cbor.toLowerCase();
-  if (isCosignNetworkName(payload.network)) {
-    const encoded = encodeCosignEnvelope({
-      v: 1,
-      network: payload.network,
-      cbor,
-    });
-    return `${JSON.stringify(JSON.parse(encoded), null, 2)}\n`;
-  }
-  return `${JSON.stringify({ v: 1, network: payload.network, cbor }, null, 2)}\n`;
+  return `${JSON.stringify(JSON.parse(encodeCosignEnvelope(payload)), null, 2)}\n`;
 }
 
 /**
  * Parse a `{ v: 1, network, cbor }` exchange JSON file (or bare CBOR hex) and
  * verify that the CBOR decodes cleanly with `is_valid === true`. Uses
- * `decodeCosignEnvelope` for strict key and size validation on cosign networks.
+ * the same key, network and size checks as the browser.
  */
 export function parseTxPayload(raw: string): ParsedTxPayload {
   const trimmed = raw.trim();
@@ -783,43 +768,14 @@ export function parseTxPayload(raw: string): ParsedTxPayload {
     throw new Error("Transaction file is empty.");
   }
 
-  let network: string | undefined;
+  let network: CosignNetwork | undefined;
   let cbor: string;
-
   if (trimmed.startsWith("{")) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch (err) {
-      throw new Error(
-        `Invalid JSON in transaction file: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("Transaction file must be a JSON object with { v: 1, network, cbor }.");
-    }
-    const obj = parsed as Record<string, unknown>;
-    if (obj.v !== 1) {
-      throw new Error(`Unsupported transaction payload version: ${String(obj.v)} (expected 1).`);
-    }
-    if (typeof obj.network !== "string" || obj.network.trim().length === 0) {
-      throw new Error('Transaction payload must include a non-empty "network" string.');
-    }
-    if (isCosignNetworkName(obj.network.trim())) {
-      const env = decodeCosignEnvelope(trimmed);
-      network = env.network;
-      cbor = env.cbor;
-    } else {
-      if (typeof obj.cbor !== "string" || obj.cbor.trim().length === 0) {
-        throw new Error('Transaction payload must include a non-empty "cbor" hex string.');
-      }
-      network = obj.network.trim();
-      cbor = obj.cbor.trim().toLowerCase();
-    }
+    ({ network, cbor } = decodeCosignEnvelope(trimmed));
   } else {
     cbor = trimmed.toLowerCase();
   }
-
+  if (cbor.length > MAX_COSIGN_TX_BYTES * 2) throw new Error("The transaction exceeds the maximum size.");
   if (cbor.length % 2 !== 0 || !HEX_RE.test(cbor)) {
     throw new Error("Invalid transaction CBOR: expected even-length hex bytes.");
   }
@@ -1113,214 +1069,37 @@ export function formatTxSummary(
   return lines.join("\n");
 }
 
-// --------------------- Raw Partial-Tx Inspection -----------------------------
-
-export type PartialTxInspection = {
-  txHash: string;
-  network?: string;
-  isValid: true;
-  fee: bigint;
-  inputCount: number;
-  outputs: { index: number; address: string; lovelace: bigint; extraAssetCount: number }[];
-  mints: { unit: string; quantity: bigint }[];
-  validFrom?: number;
-  validUntil?: number;
-  requiredSigners: string[];
-  signedSigners: string[];
-  missingSigners: string[];
-  spendsMyWalletUtxo: boolean;
-  myKeyIsRequired: boolean;
-  myKeyAlreadySigned: boolean;
-};
-
-/** Inspect a loaded `BuiltTx` + raw CBOR before signing or submitting. */
-export async function inspectPartialTx(args: {
-  cbor: string;
-  built: BuiltTx;
-  network?: string;
-  myKeyHash?: string;
-}): Promise<PartialTxInspection> {
-  const rawTx = core.Transaction.fromCbor(core.TxCBOR(args.cbor));
-  if (!rawTx.isValid()) {
-    throw new Error(
-      "Transaction has is_valid = false (collateral-drain risk) and cannot be signed or submitted.",
-    );
-  }
-
-  const verified = (await signedKeyHashes(args.cbor)).map((h) => h.toLowerCase());
-  const verifiedSet = new Set(verified);
-  const requiredSigners = [...args.built.signers.keyHashes].map((h) => h.toLowerCase());
-  const missingSigners = args.built.missing.map((m) => m.keyHash.toLowerCase());
-  const signedSigners = requiredSigners.filter((h) => verifiedSet.has(h));
-
-  const outputs = args.built.outputs.map((out, index) => {
-    const assetKeys = Object.keys(out.value).filter((k) => k !== "lovelace");
-    return {
-      index,
-      address: out.address,
-      lovelace: out.value.lovelace,
-      extraAssetCount: assetKeys.length,
-    };
-  });
-
-  const mintMap = rawTx.toCore().body.mint;
-  const mints: { unit: string; quantity: bigint }[] = [];
-  if (mintMap) {
-    for (const [assetId, qty] of mintMap.entries()) {
-      mints.push({ unit: String(assetId), quantity: qty });
-    }
-  }
-
-  const myLower = args.myKeyHash?.toLowerCase();
-  const allInputs = [...args.built.inputs, ...(args.built.collateral?.inputs ?? [])];
-  const spendsMyWalletUtxo =
-    myLower !== undefined &&
-    allInputs.some((u) => {
-      try {
-        return deserializeAddress(u.address).pubKeyHash.toLowerCase() === myLower;
-      } catch {
-        return false;
-      }
-    });
-
-  return {
-    txHash: args.built.txHash,
-    network: args.network,
-    isValid: true,
-    fee: args.built.fee,
-    inputCount: args.built.inputs.length,
-    outputs,
-    mints,
-    validFrom: args.built.validity?.from,
-    validUntil: args.built.validity?.until,
-    requiredSigners,
-    signedSigners,
-    missingSigners,
-    spendsMyWalletUtxo,
-    myKeyIsRequired: myLower !== undefined && requiredSigners.includes(myLower),
-    myKeyAlreadySigned: myLower !== undefined && verifiedSet.has(myLower),
-  };
-}
-
-/** Format a partial/signed tx inspection in plain English before signing or submitting. */
-export function formatPartialTxInspection(info: PartialTxInspection): string {
-  const lines: string[] = [
-    `Transaction inspection: ${info.txHash}`,
-    ...(info.network !== undefined ? [`  Payload network:  ${info.network}`] : []),
-    `  is_valid flag:    true (safe)`,
-    `  Inputs:           ${info.inputCount}`,
-    `  Network fee:      ${formatAda(info.fee)}`,
-    "  Outputs:",
-  ];
-  for (const out of info.outputs) {
-    const extra =
-      out.extraAssetCount > 0 ? ` + ${out.extraAssetCount} native asset(s)` : "";
-    lines.push(
-      `    Output ${out.index}: ${formatAda(out.lovelace)}${extra} -> ${out.address}`,
-    );
-  }
-  if (info.mints.length > 0) {
-    lines.push("  Mints / burns:");
-    for (const m of info.mints) {
-      lines.push(`    ${m.quantity > 0n ? "+" : ""}${m.quantity.toString()} ${m.unit}`);
-    }
-  }
-  if (info.validFrom !== undefined) {
-    lines.push(`  Valid from:       ${formatUtc(info.validFrom)}`);
-  }
-  if (info.validUntil !== undefined) {
-    lines.push(`  Valid until:      ${formatUtc(info.validUntil)}`);
-  }
-  lines.push(
-    `  Signed (${info.signedSigners.length}/${info.requiredSigners.length}): ${info.signedSigners.length > 0 ? info.signedSigners.join(", ") : "none"}`,
-  );
-  lines.push(
-    `  Missing (${info.missingSigners.length}):       ${info.missingSigners.length > 0 ? info.missingSigners.join(", ") : "none (ready to submit)"}`,
-  );
-  if (info.spendsMyWalletUtxo) {
-    lines.push("  Warning:          This transaction spends an input or collateral from your wallet.");
-  }
-  return lines.join("\n");
-}
-
-/** Format an independent raw-CBOR `inspectCosignTx` report in plain English. */
+/** Display only values obtained from the strict review of the frozen transaction. */
 export function formatCosignInspection(
-  info: CosignInspection,
-  options: { campaignId?: string; title?: string; network?: string } = {},
+  info: Pick<StrictCosignReview, "action" | "txHash" | "milestone" | "evidence" | "networkFee" |
+    "collateralAtRisk" | "locked" | "payouts" | "approvers" | "signed" | "missing" | "payer" | "validUntil">,
+  options: { campaignId: string; network: string },
 ): string {
-  const actionLabel =
-    info.action === "pay"
-      ? `Pay milestone ${info.milestoneIndex !== null ? info.milestoneIndex + 1 : "?"}`
-      : info.action === "early-refund"
-        ? "Early refund and close campaign"
-        : "Unknown action";
-
-  const lines: string[] = [
-    `Cosign verification: ${info.txHash ?? "unknown"}`,
-    ...(options.campaignId !== undefined ? [`  Campaign ID:      ${options.campaignId}`] : []),
-    ...(options.title !== undefined ? [`  Title:            ${options.title}`] : []),
-    ...(options.network !== undefined ? [`  Payload network:  ${options.network}`] : []),
-    `  Action:           ${actionLabel}`,
-    ...(info.evidence !== null ? [`  Evidence:         "${info.evidence}"`] : []),
-    `  Verification:     ${info.ok ? "PASSED (raw CBOR, live UTxO, and spec checks verified)" : `FAILED (${info.issues.length} issue(s))`}`,
-    ...(info.fee !== null ? [`  Network fee:      ${formatAda(info.fee)}`] : []),
-    `  Closes campaign:  ${info.closesCampaign ? "yes (campaign token burned)" : "no (campaign continues)"}`,
+  const lines = [
+    `Cosign verification: ${info.txHash}`,
+    `  Campaign ID:      ${options.campaignId}`,
+    `  Payload network:  ${options.network}`,
+    `  Action:           ${info.action === "pay" ? "Pay milestone " + info.milestone : "Early refund"}`,
+    "  Verification:     PASSED (raw CBOR, live UTxO, and spec checks verified)",
+    `  Network fee:      ${formatAda(info.networkFee)}`,
+    `  Collateral risk:  ${formatAda(info.collateralAtRisk)}`,
+    `  Fee payer:        ${info.payer}`,
+    `  Still locked:     ${formatAda(info.locked)}`,
+    `  Valid until:      ${formatUtc(info.validUntil)}`,
   ];
-
-  lines.push("  Verified payouts:");
-  let hasPayout = false;
-  if (info.payouts.sponsorReserve !== null) {
-    lines.push(
-      `    Sponsor reserve: ${formatAda(info.payouts.sponsorReserve.lovelace)} -> ${info.payouts.sponsorReserve.address}`,
-    );
-    hasPayout = true;
+  if (info.evidence) {
+    const text = info.evidence.text === null ? "hex " + info.evidence.hex :
+      JSON.stringify(info.evidence.text).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g,
+        c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+    lines.push(`  Evidence:         ${text}`);
+    lines.push(`  Evidence bytes:   ${info.evidence.hex}`);
   }
-  if (info.payouts.developer !== null) {
-    lines.push(
-      `    Developer:       ${formatAda(info.payouts.developer.lovelace)} -> ${info.payouts.developer.address}`,
-    );
-    hasPayout = true;
-  }
-  if (info.payouts.protocolFee !== null) {
-    lines.push(
-      `    Protocol fee:    ${formatAda(info.payouts.protocolFee.lovelace)} -> ${info.payouts.protocolFee.address}`,
-    );
-    hasPayout = true;
-  }
-  info.payouts.refunds.forEach((r, idx) => {
-    lines.push(
-      `    Refund #${idx + 1}:       ${formatAda(r.lovelace)} -> ${r.address}`,
-    );
-    hasPayout = true;
-  });
-  if (!hasPayout) {
-    lines.push("    (none decoded)");
-  }
-
-  if (info.validFrom !== null) {
-    lines.push(`  Valid from:       ${formatUtc(info.validFrom)}`);
-  }
-  if (info.validUntil !== null) {
-    lines.push(`  Valid until:      ${formatUtc(info.validUntil)}`);
-  }
-  lines.push(
-    `  Signed approvers (${info.signedApprovers.length}/${info.requiredApprovers.length}): ${info.signedApprovers.length > 0 ? info.signedApprovers.join(", ") : "none"}`,
-  );
-  lines.push(
-    `  Missing approvers (${info.missingApprovers.length}):      ${info.missingApprovers.length > 0 ? info.missingApprovers.join(", ") : "none"}`,
-  );
-  lines.push(`  Quorum:           ${info.quorumMet ? "MET" : "NOT YET MET"}`);
-  if (info.spendsApproverInputs) {
-    lines.push(
-      "  Warning:          This transaction spends an input or collateral belonging to your wallet.",
-    );
-  }
-  if (info.issues.length > 0) {
-    lines.push("  Issues:");
-    for (const issue of info.issues) {
-      lines.push(`    - ${issue}`);
-    }
-  }
+  const labels = { developer: "Developer:      ", protocol: "Protocol fee:   ", sponsor: "Sponsor reserve:", refund: "Refund:         " };
+  for (const payout of info.payouts) lines.push(`    ${labels[payout.role]} ${formatAda(payout.lovelace)} -> ${payout.address}`);
+  if (info.action === "pay" && !info.payouts.some(p => p.role === "protocol")) lines.push("    Protocol fee:    0 ADA");
+  lines.push(`  Signed approvers: ${info.approvers.filter(k => info.signed.includes(k)).join(", ") || "none"}`);
+  lines.push(`  Missing approvers: ${info.missing.join(", ") || "none"}`);
+  lines.push(`  Quorum:           ${info.missing.length === 0 ? "MET" : "NOT YET MET"}`);
   return lines.join("\n");
 }
 

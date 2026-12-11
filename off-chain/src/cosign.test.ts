@@ -381,7 +381,7 @@ describe("Cosign exchange payload codec", () => {
       decodeCosignEnvelope(JSON.stringify({ v: 2, network: "preprod", cbor: "a0" })),
     ).toThrow(/version/i);
     expect(() =>
-      decodeCosignEnvelope(JSON.stringify({ v: 1, network: "preview", cbor: "a0" })),
+      decodeCosignEnvelope(JSON.stringify({ v: 1, network: "unknown", cbor: "a0" })),
     ).toThrow(/network/i);
     // Reject extra untrusted summary fields
     expect(() =>

@@ -44,7 +44,7 @@ import { chainTime, settingsRefFor } from "./settings.js";
 //      without MNEMONIC and report funding, deadlines, and payout/refund tables.
 //   5. `contribute` x2 (Ana 25 u, Bruno 75 u) funds the campaign to 100/100.
 //   6. `pay --out` (Approver 1) -> `sign --out` (Approver 2 with 0 UTxOs,
-//      verified via `inspectCosignTx`) -> `submit` (no MNEMONIC) pays exact
+//      verified via the strict inspection) -> `submit` (no MNEMONIC) pays exact
 //      294 ADA to developer + 6 ADA protocol fee; tampered `is_valid = false`
 //      payload is rejected by `sign`.
 //   7. Wait past M2 deadline -> `refund` by an unrelated 3rd party returns
@@ -362,7 +362,7 @@ function flipTxIsValidToFalse(cborHex: string): string {
       expect(showFunded.stdout).toContain(`25 units (250 ADA refundable) -> ${ana.address}`);
       expect(showFunded.stdout).toContain(`75 units (750 ADA refundable) -> ${bruno.address}`);
 
-      // 6. `pay` M1 -> `sign` (Approver 2, 0 UTxOs, verified via inspectCosignTx) -> `submit` (no MNEMONIC).
+      // 6. `pay` M1 -> `sign` (Approver 2, 0 UTxOs, strictly verified) -> `submit` (no MNEMONIC).
       const tx1Path = join(workDir, "tx1.json");
       const tx2Path = join(workDir, "tx2.json");
 
@@ -404,7 +404,15 @@ function flipTxIsValidToFalse(cborHex: string): string {
       expect(tamperedSign.exitCode).not.toBe(0);
       expect(tamperedSign.stderr).toContain("is_valid = false");
 
-      // Approver 2 verifies raw CBOR via `inspectCosignTx` and adds 2nd signature.
+      // An incomplete copy must not receive another signature or overwrite the exchange file.
+      const incomplete = join(workDir, "incomplete.json");
+      const refusedOutput = join(workDir, "refused.json");
+      writeFileSync(incomplete, JSON.stringify({ ...env1, cbor: env1.cbor.slice(0, -2) }));
+      const refused = await runCli(workDir, ["sign", incomplete, "--out", refusedOutput, "--yes"],
+        { mnemonic: approver2.mnemonic });
+      expect(refused.exitCode).not.toBe(0);
+      expect(existsSync(refusedOutput)).toBe(false);
+      // The second approver signs the intact transaction without supplying any spending inputs.
       const signRes = await runCli(
         workDir,
         ["sign", tx1Path, "--out", tx2Path, "--yes"],
@@ -430,6 +438,15 @@ function flipTxIsValidToFalse(cborHex: string): string {
       const payTxMatch = submitRes.stdout.match(/Transaction confirmed:\s+([0-9a-f]{64})/i);
       expect(payTxMatch).not.toBeNull();
       const payTxHash = payTxMatch![1]!.toLowerCase();
+
+      // The original, correctly signed first copy no longer describes the live campaign.
+      // Refusal must leave an existing exchange file untouched.
+      const sentinel = "keep the previous exchange";
+      writeFileSync(refusedOutput, sentinel);
+      const stale = await runCli(workDir, ["sign", tx1Path, "--out", refusedOutput, "--yes"], { mnemonic: approver2.mnemonic });
+      expect(stale.exitCode).not.toBe(0);
+      expect(stale.stderr).toContain("live campaign");
+      expect(readFileSync(refusedOutput, "utf8")).toBe(sentinel);
 
       const payOutputs = await provider.fetchUTxOs(payTxHash);
       expect(lovelaceOf(outputAt(payOutputs, 1))).toBe(294n * ADA);

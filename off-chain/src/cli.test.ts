@@ -38,11 +38,9 @@ import {
   formatCliError,
   formatCosignInspection,
   formatDeployOutputs,
-  formatPartialTxInspection,
   formatProviderLabel,
   formatTxSummary,
   formatUsage,
-  inspectPartialTx,
   parseCliArgs,
   parseTermsFileContent,
   parseTxPayload,
@@ -531,8 +529,8 @@ describe("partial-tx JSON exchange payload and inspection", () => {
     return { built, builder };
   }
 
-  it("serializes, parses, and inspects a valid partial tx and rejects is_valid = false", async () => {
-    const { built, builder } = await buildRealSampleTx();
+  it("serializes and parses a valid partial transaction and rejects is_valid = false", async () => {
+    const { built } = await buildRealSampleTx();
     const rawJson = serializeTxPayload({
       v: 1,
       network: "preprod",
@@ -562,29 +560,12 @@ describe("partial-tx JSON exchange payload and inspection", () => {
     // Rejects unsupported version and malformed payloads
     expect(() =>
       parseTxPayload(JSON.stringify({ v: 2, network: "preprod", cbor: built.tx })),
-    ).toThrow(/Unsupported transaction payload version/);
+    ).toThrow(/Unsupported cosign envelope version/);
     expect(() => parseTxPayload("not-hex-at-all")).toThrow(/even-length hex/);
 
-    // Inspect decoded tx details
-    const loaded = await builder.fromCbor(parsed.cbor);
-    const inspection = await inspectPartialTx({
-      cbor: parsed.cbor,
-      built: loaded,
-      network: "preprod",
-      myKeyHash: "22".repeat(28),
-    });
-    expect(inspection.txHash).toBe(built.txHash);
-    expect(inspection.isValid).toBe(true);
-    expect(inspection.requiredSigners).toContain(APPROVER_1);
-    expect(inspection.requiredSigners).toContain(APPROVER_2);
-    expect(inspection.missingSigners.length).toBeGreaterThanOrEqual(2);
-    expect(inspection.spendsMyWalletUtxo).toBe(true);
-
-    const rendered = formatPartialTxInspection(inspection);
-    expect(rendered).toContain("is_valid flag:    true (safe)");
-    expect(rendered).toContain("spends an input or collateral from your wallet");
-
-    // Strict cosign envelope rejects unexpected extra keys on preprod/devnet
+    expect(parseTxPayload(serializeTxPayload({ v: 1, network: "preview", cbor: built.tx })).network).toBe("preview");
+    expect(() => parseTxPayload(JSON.stringify({ v: 1, network: "preview", cbor: built.tx, extra: true }))).toThrow(/exact keys/);
+    // Strict cosign envelope rejects unexpected extra keys on every network
     expect(() =>
       parseTxPayload(
         JSON.stringify({ v: 1, network: "preprod", cbor: built.tx, extra: true }),
@@ -592,68 +573,22 @@ describe("partial-tx JSON exchange payload and inspection", () => {
     ).toThrow(/exact keys v, network, and cbor/);
   });
 
-  it("formats independent inspectCosignTx reports for passing and failing payloads", () => {
-    const passingText = formatCosignInspection(
-      {
-        ok: true,
-        issues: [],
-        action: "pay",
-        txHash: "ab".repeat(32),
-        fee: 267_737n,
-        validFrom: null,
-        validUntil: Date.UTC(2026, 11, 27, 18, 0, 0),
-        closesCampaign: false,
-        milestoneIndex: 0,
-        evidence: "milestone-1-report",
-        payouts: {
-          developer: { address: DEV_ADDR, lovelace: 294_000_000n },
-          protocolFee: { address: FEE_ADDR, lovelace: 6_000_000n },
-          sponsorReserve: null,
-          refunds: [],
-        },
-        requiredApprovers: [APPROVER_1, APPROVER_2],
-        signedApprovers: [APPROVER_1],
-        missingApprovers: [APPROVER_2],
-        verifiedSigners: [APPROVER_1],
-        quorumMet: false,
-        spendsApproverInputs: false,
-      },
-      { campaignId: DUMMY_CAMPAIGN_ID, title: "Epoch Reports", network: "devnet" },
-    );
-    expect(passingText).toContain("Verification:     PASSED");
-    expect(passingText).toContain("Pay milestone 1");
-    expect(passingText).toContain('Evidence:         "milestone-1-report"');
-    expect(passingText).toContain(`Developer:       294 ADA -> ${DEV_ADDR}`);
-    expect(passingText).toContain(`Protocol fee:    6 ADA -> ${FEE_ADDR}`);
-    expect(passingText).toContain("Quorum:           NOT YET MET");
-
-    const failingText = formatCosignInspection({
-      ok: false,
-      issues: ["Output 1 (developer payout) pays wrong address."],
-      action: "pay",
-      txHash: "cd".repeat(32),
-      fee: 250_000n,
-      validFrom: null,
-      validUntil: null,
-      closesCampaign: false,
-      milestoneIndex: 0,
-      evidence: "bad",
-      payouts: {
-        developer: null,
-        protocolFee: null,
-        sponsorReserve: null,
-        refunds: [],
-      },
-      requiredApprovers: [APPROVER_1, APPROVER_2],
-      signedApprovers: [],
-      missingApprovers: [APPROVER_1, APPROVER_2],
-      verifiedSigners: [],
-      quorumMet: false,
-      spendsApproverInputs: true,
-    });
-    expect(failingText).toContain("Verification:     FAILED (1 issue(s))");
-    expect(failingText).toContain("Output 1 (developer payout) pays wrong address.");
-    expect(failingText).toContain("spends an input or collateral belonging to your wallet");
+  it("prints the verified money, signers and exact bytes of opaque delivery evidence", () => {
+    const text = formatCosignInspection({
+      action: "pay", txHash: "ab".repeat(32), milestone: 1, evidence: { text: null, hex: "ff00" },
+      networkFee: 267_737n, collateralAtRisk: 500_000n, locked: 705_000_000n,
+      payer: DEV_ADDR, validUntil: Date.UTC(2026, 11, 27, 18), approvers: [APPROVER_1, APPROVER_2],
+      signed: [APPROVER_1], missing: [APPROVER_2],
+      payouts: [{ role: "developer", address: DEV_ADDR, lovelace: 294_000_000n },
+        { role: "protocol", address: FEE_ADDR, lovelace: 6_000_000n }],
+    }, { campaignId: DUMMY_CAMPAIGN_ID, network: "devnet" });
+    expect(text).toContain("Pay milestone 1");
+    expect(text).toContain("Evidence bytes:   ff00");
+    expect(text).toContain("Collateral risk:  0.5 ADA");
+    expect(text).toContain("Still locked:     705 ADA");
+    expect(text).toContain(`Developer:       294 ADA -> ${DEV_ADDR}`);
+    expect(text).toContain(`Protocol fee:    6 ADA -> ${FEE_ADDR}`);
+    expect(text).toContain("Quorum:           NOT YET MET");
   });
 });
 

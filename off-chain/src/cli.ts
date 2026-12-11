@@ -4,11 +4,6 @@ import { createInterface } from "node:readline/promises";
 import {
   type BuiltTx,
   deserializeAddress,
-  networkConfig,
-  type NetworkInput,
-  toMeshUtxo,
-  TxBuilder,
-  type UTxO,
   YaciProvider,
 } from "@meshsdk/core";
 
@@ -24,23 +19,17 @@ import {
   formatCampaignList,
   formatCliError,
   formatCosignInspection,
-  formatPartialTxInspection,
   formatProviderLabel,
   formatRules,
   formatTxSummary,
   formatUsage,
-  inspectPartialTx,
   parseCliArgs,
   parseTermsFileContent,
   parseTxPayload,
   runDeploy,
   serializeTxPayload,
 } from "./cli-format.js";
-import {
-  type CosignInspection,
-  inspectCosignTx,
-  mergeCosignWitness,
-} from "./cosign.js";
+import { confirmCampaignTransaction, inspectLiveCosignTx, submitReviewedCosign } from "./cosign-chain.js";
 import { verifyDeploymentScriptHash } from "./deployments.js";
 import {
   createProvider,
@@ -80,7 +69,7 @@ import {
   settingsRefFor,
 } from "./settings.js";
 import {
-  addCosignature,
+  acceptFeePayerWitness,
   buildContributeTx,
   buildCreateCampaignTx,
   buildPayTx,
@@ -96,7 +85,7 @@ import {
 
 const HASH32_RE = /^[0-9a-f]{64}$/i;
 
-function payloadNetworkName(env: ReadOnlyEnv): string {
+function payloadNetworkName(env: ReadOnlyEnv): ReadOnlyEnv["network"] | "devnet" {
   return env.provider.kind === "yaci" ? "devnet" : env.network;
 }
 
@@ -148,21 +137,14 @@ function requireCampaignProtocol(env: ReadOnlyEnv): {
     settings: settingsRef,
     networkId: env.networkId,
   });
+  if (resolved.registry) {
+    const checked = verifyDeploymentScriptHash(resolved.registry, protocol.scriptHash);
+    if (!checked.ok) throw new Error(checked.message);
+  }
   return {
     protocol,
     referenceHint: resolved.registry?.referenceScript,
   };
-}
-
-function tryResolveCampaignProtocol(env: ReadOnlyEnv): CampaignProtocol | null {
-  if (!hasCampaignValidator()) return null;
-  const resolved = resolveSettingsDeployment(env);
-  if (resolved === null) return null;
-  const settingsRef = settingsRefFor(resolved.deployment, env.networkId);
-  return resolveCampaignProtocol({
-    settings: settingsRef,
-    networkId: env.networkId,
-  });
 }
 
 async function ensureDevnetFunded(
@@ -192,79 +174,16 @@ async function ensureDevnetFunded(
   throw new Error("Timed out waiting for devnet faucet UTxOs to confirm.");
 }
 
-type CampaignCosignCheck =
-  | {
-      mode: "cosign";
-      report: CosignInspection;
-      protocol: CampaignProtocol;
-      live: Awaited<ReturnType<typeof listCampaigns>>[number];
-      knownUtxos: UTxO[];
-      now: number;
-    }
-  | {
-      mode: "partial";
-      report: Awaited<ReturnType<typeof inspectPartialTx>>;
-      knownUtxos: UTxO[];
-    };
-
-async function verifyCosignPayload(args: {
-  env: ReadOnlyEnv;
-  provider: ReturnType<typeof createProvider>;
-  network: NetworkInput;
-  cbor: string;
-  loaded: BuiltTx;
-  payloadNetwork?: string;
-  approverKeyHash?: string;
-}): Promise<CampaignCosignCheck> {
-  const knownUtxos: UTxO[] = [
-    ...args.loaded.inputs.map((u) => toMeshUtxo(u)),
-    ...(args.loaded.collateral?.inputs ?? []).map((u) => toMeshUtxo(u)),
-  ];
-  const protocol = tryResolveCampaignProtocol(args.env);
-  if (protocol === null) {
-    const report = await inspectPartialTx({
-      cbor: args.cbor,
-      built: args.loaded,
-      network: args.payloadNetwork,
-      myKeyHash: args.approverKeyHash,
-    });
-    return { mode: "partial", report, knownUtxos };
-  }
-
-  const [now, campaigns] = await Promise.all([
-    chainTime(args.provider),
-    listCampaigns(args.provider, protocol),
+async function cliWalletInventory(wallet: Awaited<ReturnType<typeof createWalletFromEnv>>["wallet"], provider: ReturnType<typeof createProvider>) {
+  const [address, used, unused, utxos] = await Promise.all([
+    wallet.getChangeAddress(), wallet.getUsedAddresses(), wallet.getUnusedAddresses(), wallet.getUtxos(),
   ]);
-  const spentKeys = new Set(
-    args.loaded.inputs.map((u) => `${u.txHash.toLowerCase()}#${u.outputIndex}`),
-  );
-  const live = campaigns.find((c) =>
-    spentKeys.has(`${c.utxo.input.txHash.toLowerCase()}#${c.utxo.input.outputIndex}`),
-  );
-  if (live === undefined) {
-    throw new Error(
-      `Transaction does not spend any live campaign UTxO on ${payloadNetworkName(args.env)} ` +
-        "(the campaign may have already been updated or closed).",
-    );
-  }
-
-  const nonCampaignUtxos = knownUtxos.filter(
-    (u) =>
-      u.input.txHash.toLowerCase() !== live.utxo.input.txHash.toLowerCase() ||
-      u.input.outputIndex !== live.utxo.input.outputIndex,
-  );
-  const report = await inspectCosignTx({
-    cbor: args.cbor,
-    campaignAddress: protocol.address,
-    policyId: protocol.policyId,
-    tokenName: live.id,
-    liveCampaignUtxo: live.utxo,
-    network: networkConfig(args.network),
-    now,
-    knownUtxos: nonCampaignUtxos,
-    approverKeyHash: args.approverKeyHash,
-  });
-  return { mode: "cosign", report, protocol, live, knownUtxos: nonCampaignUtxos, now };
+  // MeshWallet selects collateral from these same unspent outputs; a zero-balance
+  // approver has none and must not be asked to fund the transaction.
+  const addresses = [...new Set([address, ...used, ...unused, ...utxos.map(u => u.output.address)])];
+  const current = (await Promise.all(addresses.map(a => provider.fetchAddressUTxOs(a)))).flat();
+  const keys = addresses.map(paymentKeyHashOf);
+  return { paymentKeys: [...new Set(keys)], inputs: [...utxos, ...current].map(u => u.input) };
 }
 
 async function confirmOrAbort(yes: boolean, question: string): Promise<boolean> {
@@ -460,6 +379,7 @@ async function cmdCreate(file: string, yes: boolean): Promise<void> {
   await builtTx.built.sign();
   const txHash = await submitSignedTx({ tx: builtTx.built });
   console.log(`Submitted ${txHash}. Waiting for confirmation...`);
+  await confirmCampaignTransaction(txHash, provider);
   await waitForTx(provider, txHash, protocol.address);
   console.log(`Campaign created!`);
   console.log(`  ID: ${builtTx.summary.campaignId}`);
@@ -524,6 +444,7 @@ async function cmdContribute(
   await builtTx.built.sign();
   const txHash = await submitSignedTx({ tx: builtTx.built });
   console.log(`Submitted ${txHash}. Waiting for confirmation...`);
+  await confirmCampaignTransaction(txHash, provider);
   await waitForTx(provider, txHash, protocol.address);
   console.log(`Contribution confirmed!`);
   console.log(`  Campaign: ${live.id}`);
@@ -541,20 +462,23 @@ async function finishMultisigAction(options: {
   outPath?: string;
   actionName: string;
 }): Promise<void> {
-  const cosigned = await addCosignature({ tx: options.built, signer: options.wallet });
+  // This is the local fee payer signing the transaction just built and displayed.
+  const built = options.built;
+  const witness = await options.wallet.signTxWitnesses(built.tx, built.signers.keyHashes);
+  await acceptFeePayerWitness(built, witness);
   const status = await missingApprovers({
-    tx: cosigned.built,
+    tx: built,
     approvers: options.approvers,
   });
 
   const shouldExport =
-    options.outPath !== undefined || !cosigned.complete || options.quorum > 1;
+    options.outPath !== undefined || built.signedTx === undefined || options.quorum > 1;
 
   if (shouldExport) {
     const payloadJson = serializeTxPayload({
       v: 1,
       network: payloadNetworkName(options.env),
-      cbor: cosigned.cbor,
+      cbor: built.partialTx,
     });
     const writeInfo = options.outPath !== undefined ? console.log : console.error;
     if (options.outPath !== undefined) {
@@ -563,14 +487,14 @@ async function finishMultisigAction(options: {
     } else {
       process.stdout.write(payloadJson);
     }
-    writeInfo(`  txHash:           ${cosigned.txHash}`);
+    writeInfo(`  txHash:           ${built.txHash}`);
     writeInfo(
       `  Signed approvers: ${status.signed.length > 0 ? status.signed.join(", ") : "none"} (${status.signed.length}/${options.quorum})`,
     );
     writeInfo(
       `  Missing approvers: ${status.missing.length > 0 ? status.missing.join(", ") : "none"}`,
     );
-    if (cosigned.complete) {
+    if (built.signedTx !== undefined) {
       writeInfo(
         `  Ready to submit:  npm run --silent start -- submit ${options.outPath ?? "<tx-file>"}`,
       );
@@ -582,8 +506,9 @@ async function finishMultisigAction(options: {
     return;
   }
 
-  const txHash = await submitSignedTx({ tx: cosigned.built });
+  const txHash = await submitSignedTx({ tx: built });
   console.log(`Submitted ${txHash}. Waiting for confirmation...`);
+  await confirmCampaignTransaction(txHash, options.provider);
   await waitForTx(options.provider, txHash, options.walletAddress);
   console.log(`${options.actionName} confirmed!`);
   console.log(`  tx: ${txHash}`);
@@ -666,6 +591,13 @@ async function cmdPay(
   });
 }
 
+function assertExchangeFileUnchanged(file: string, reviewed: ReturnType<typeof parseTxPayload>) {
+  const current = parseTxPayload(readFileSync(file, "utf-8"));
+  if (current.cbor !== reviewed.cbor || current.network !== reviewed.network) {
+    throw new Error("The exchange file changed after review. Inspect it again.");
+  }
+}
+
 async function cmdSign(
   file: string,
   outPath: string | undefined,
@@ -686,128 +618,32 @@ async function cmdSign(
 
   const { wallet, provider } = await createWalletFromEnv(env);
   const network = await resolveNetwork(env, provider);
-  const walletAddress = await wallet.getChangeAddress();
-  const myKeyHash = paymentKeyHashOf(walletAddress);
-  const builder = new TxBuilder({ network, provider });
-  const loaded = await builder.fromCbor(payload.cbor);
-
-  const check = await verifyCosignPayload({
-    env,
-    provider,
-    network,
-    cbor: payload.cbor,
-    loaded,
-    payloadNetwork: payload.network,
-    approverKeyHash: myKeyHash,
+  const { protocol } = requireCampaignProtocol(env);
+  const inspect = async () => inspectLiveCosignTx(payload.cbor, {
+    provider, network, protocol, wallet: await cliWalletInventory(wallet, provider),
   });
-
-  if (check.mode === "cosign") {
-    console.log(
-      formatCosignInspection(check.report, {
-        campaignId: check.live.id,
-        title: check.live.campaign.terms.title,
-        network: payload.network,
-      }),
-    );
-    if (!check.report.ok) {
-      throw new Error(
-        `Refusing to sign: cosign verification failed (${check.report.issues.join("; ")}).`,
-      );
-    }
-    if (check.report.signedApprovers.includes(myKeyHash)) {
-      console.log("Note: your wallet key hash has already signed this transaction.");
-    }
-    if (!(await confirmOrAbort(yes, "Add your signature to this transaction?"))) {
-      return;
-    }
-
-    const witnessCbor = await wallet.signTxWitnesses(payload.cbor, [myKeyHash]);
-    const mergedCbor = await mergeCosignWitness(payload.cbor, witnessCbor, {
-      knownUtxos: check.knownUtxos,
-    });
-    const afterReport = await inspectCosignTx({
-      cbor: mergedCbor,
-      campaignAddress: check.protocol.address,
-      policyId: check.protocol.policyId,
-      tokenName: check.live.id,
-      liveCampaignUtxo: check.live.utxo,
-      network: networkConfig(network),
-      now: check.now,
-      knownUtxos: check.knownUtxos,
-      approverKeyHash: myKeyHash,
-    });
-    if (!afterReport.ok) {
-      throw new Error(
-        `Post-sign verification failed (${afterReport.issues.join("; ")}).`,
-      );
-    }
-
-    const targetPath = outPath ?? file;
-    writeFileSync(
-      targetPath,
-      serializeTxPayload({
-        v: 1,
-        network: payload.network ?? expectedNetwork,
-        cbor: mergedCbor,
-      }),
-    );
-
-    console.log(`Updated transaction written to ${targetPath}`);
-    console.log(`  txHash:  ${afterReport.txHash ?? loaded.txHash}`);
-    console.log(
-      `  Signed:  ${afterReport.verifiedSigners.length > 0 ? afterReport.verifiedSigners.join(", ") : "none"}`,
-    );
-    if (afterReport.quorumMet) {
-      console.log("  Quorum:  MET (all required signatures present)");
-      console.log(`  Submit:  npm run --silent start -- submit ${targetPath}`);
-    } else {
-      console.log(
-        `  Quorum:  NOT YET MET (still missing: ${afterReport.missingApprovers.join(", ")})`,
-      );
-    }
-    return;
+  const { review, campaign } = await inspect();
+  console.log(formatCosignInspection(review, { campaignId: campaign.id, network: expectedNetwork }));
+  if (!review.signer || !review.missing.includes(review.signer)) {
+    throw new Error("Your wallet has no pending approver signature on this transaction.");
   }
-
-  console.log(
-    "Note: protocol blueprint or Settings deployment not configured locally; running basic CBOR inspection.",
-  );
-  console.log(formatPartialTxInspection(check.report));
-
-  if (!check.report.myKeyIsRequired) {
-    console.log(
-      `Warning: your wallet key hash (${myKeyHash}) is not in this transaction's required signers.`,
-    );
-  }
-  if (check.report.myKeyAlreadySigned) {
-    console.log("Note: your wallet key hash has already signed this transaction.");
-  }
-
-  if (!(await confirmOrAbort(yes, "Add your signature to this transaction?"))) {
-    return;
-  }
-
-  const cosigned = await addCosignature({ tx: loaded, signer: wallet });
+  if (!(await confirmOrAbort(yes, "Add your signature to this transaction?"))) return;
+  const fresh = (await inspect()).review;
+  if (fresh.cbor !== review.cbor || fresh.signer !== review.signer) throw new Error("The transaction or wallet changed. Inspect it again.");
+  const signed = await fresh.signWith((bytes, key) => {
+    assertExchangeFileUnchanged(file, payload);
+    return wallet.signTxWitnesses(bytes, [key]);
+  });
   const targetPath = outPath ?? file;
-  writeFileSync(
-    targetPath,
-    serializeTxPayload({
-      v: 1,
-      network: payload.network ?? expectedNetwork,
-      cbor: cosigned.cbor,
-    }),
-  );
-
+  writeFileSync(targetPath, serializeTxPayload({ v: 1, network: expectedNetwork, cbor: signed.cbor }));
   console.log(`Updated transaction written to ${targetPath}`);
-  console.log(`  txHash:  ${cosigned.txHash}`);
-  console.log(
-    `  Signed:  ${cosigned.signedKeyHashes.length > 0 ? cosigned.signedKeyHashes.join(", ") : "none"}`,
-  );
-  if (cosigned.complete) {
+  console.log(`  txHash:  ${review.txHash}`);
+  console.log(`  Signed:  ${signed.signed.join(", ")}`);
+  if (signed.missing.length === 0) {
     console.log("  Quorum:  MET (all required signatures present)");
     console.log(`  Submit:  npm run --silent start -- submit ${targetPath}`);
   } else {
-    const missing = cosigned.missing.map((m) => m.keyHash).join(", ");
-    console.log(`  Quorum:  NOT YET MET (still missing: ${missing})`);
+    console.log(`  Quorum:  NOT YET MET (still missing: ${signed.missing.join(", ")})`);
   }
 }
 
@@ -827,57 +663,19 @@ async function cmdSubmit(file: string, yes: boolean): Promise<void> {
 
   const provider = createProvider(env.provider);
   const network = await resolveNetwork(env, provider);
-  const builder = new TxBuilder({ network, provider });
-  const loaded = await builder.fromCbor(payload.cbor);
-
-  const check = await verifyCosignPayload({
-    env,
-    provider,
-    network,
-    cbor: payload.cbor,
-    loaded,
-    payloadNetwork: payload.network,
-  });
-
-  if (check.mode === "cosign") {
-    console.log(
-      formatCosignInspection(check.report, {
-        campaignId: check.live.id,
-        title: check.live.campaign.terms.title,
-        network: payload.network,
-      }),
-    );
-    if (!check.report.ok) {
-      throw new Error(
-        `Refusing to submit: cosign verification failed (${check.report.issues.join("; ")}).`,
-      );
-    }
-    if (!check.report.quorumMet || loaded.missing.length > 0) {
-      const missingList =
-        loaded.missing.length > 0
-          ? loaded.missing.map((m) => m.keyHash)
-          : check.report.missingApprovers;
-      throw new Error(
-        `Cannot submit: transaction is missing ${missingList.length} required signature(s): ${missingList.join(", ")}.`,
-      );
-    }
-  } else {
-    console.log(formatPartialTxInspection(check.report));
-    if (check.report.missingSigners.length > 0) {
-      throw new Error(
-        `Cannot submit: transaction is missing ${check.report.missingSigners.length} required signature(s): ${check.report.missingSigners.join(", ")}.`,
-      );
-    }
-  }
-
-  if (!(await confirmOrAbort(yes, "Submit this signed transaction to the chain?"))) {
-    return;
-  }
-
-  const txHash = await submitSignedTx({ tx: loaded, submitter: provider });
-  console.log(`Submitted ${txHash}. Waiting for confirmation...`);
-  await waitForTx(provider, txHash, loaded.outputs[0]?.address);
-  console.log(`Transaction confirmed: ${txHash}`);
+  const { protocol } = requireCampaignProtocol(env);
+  const inspect = () => inspectLiveCosignTx(payload.cbor, { provider, network, protocol, wallet: null });
+  const { review, campaign } = await inspect();
+  console.log(formatCosignInspection(review, { campaignId: campaign.id, network: expectedNetwork }));
+  if (review.missing.length) throw new Error(`Cannot submit: missing signatures from ${review.missing.join(", ")}.`);
+  if (!(await confirmOrAbort(yes, "Submit this signed transaction to the chain?"))) return;
+  const fresh = (await inspect()).review;
+  if (fresh.cbor !== review.cbor || fresh.missing.length) throw new Error("Inspect the complete transaction again.");
+  assertExchangeFileUnchanged(file, payload);
+  await submitReviewedCosign(fresh, provider);
+  console.log(`Submitted ${review.txHash}. Waiting for confirmation...`);
+  await confirmCampaignTransaction(review.txHash, provider);
+  console.log(`Transaction confirmed: ${review.txHash}`);
 }
 
 async function cmdRefund(
@@ -929,6 +727,7 @@ async function cmdRefund(
     await builtTx.built.sign();
     const txHash = await submitSignedTx({ tx: builtTx.built });
     console.log(`Submitted ${txHash}. Waiting for confirmation...`);
+    await confirmCampaignTransaction(txHash, provider);
     await waitForTx(provider, txHash, walletAddress);
     console.log(`Refund confirmed! Campaign ${live.id} is now closed.`);
     console.log(`  tx: ${txHash}`);

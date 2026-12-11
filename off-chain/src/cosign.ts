@@ -46,7 +46,7 @@ export const MAX_COSIGN_FRAGMENT_CHARS = 8_192;
 export const COSIGN_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** Networks supported by the cosign exchange envelope. */
-export type CosignNetwork = "preprod" | "mainnet" | "devnet";
+export type CosignNetwork = "preprod" | "preview" | "mainnet" | "devnet";
 
 /** Minimal exchange envelope carrying only the authoritative transaction CBOR. */
 export type CosignEnvelope = {
@@ -161,7 +161,7 @@ export type MergeCosignOptions = {
 
 const HEX_RE = /^[0-9a-f]+$/i;
 const HASH32_RE = /^[0-9a-f]{64}$/i;
-const VALID_NETWORKS = new Set<string>(["preprod", "mainnet", "devnet"]);
+const VALID_NETWORKS = new Set<string>(["preprod", "preview", "mainnet", "devnet"]);
 const FRAGMENT_PREFIX = "cosign=";
 const MAX_ENVELOPE_CHARS = MAX_COSIGN_TX_BYTES * 2 + 256;
 
@@ -1700,3 +1700,5 @@ export async function combineCosignTransactions(
   }
   return combined;
 }
+
+export * from "./cosign-chain.js";
