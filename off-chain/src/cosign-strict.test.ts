@@ -184,6 +184,22 @@ it("shows the next milestone and keeps every previously signed byte", async () =
   expect(await again.mergeWitness(reply([w]))).toEqual(merged);
 });
 
+it("requests the wallet signature for the exact reviewed bytes", async () => {
+  const f = fixture();
+  const reviewed = await accepted(f);
+  const wallet = async (cbor: string, key: string) => {
+    expect(cbor).toBe(tx(f));
+    expect(key).toBe(me.key);
+    return reply([signature(me, map(f.body))]);
+  };
+  expect(await reviewed.signWith(wallet)).toMatchObject({ missing: [] });
+  f.ctx.wallet = { signer: null, paymentKeys: [], inputs: [] };
+  const readOnly = await accepted(f);
+  let prompted = false;
+  await expect(readOnly.signWith(async () => { prompted = true; return ""; })).rejects.toThrow(/no missing approver/);
+  expect(prompted).toBe(false);
+});
+
 it("shows the last delivery, including its leading byte-order mark", async () => {
   const r = await accepted(fixture("final", "efbbbf61"));
   expect(r).toMatchObject({ action: "pay", milestone: 2, evidence: { text: "\uFEFFa", hex: "efbbbf61" }, locked: 0n,

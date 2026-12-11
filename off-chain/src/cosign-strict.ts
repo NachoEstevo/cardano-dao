@@ -15,7 +15,7 @@ export type CosignContext = {
   maxFee: bigint;
   maxCollateral: bigint;
   payer: { changeAddress: string; paymentKeys: readonly string[] };
-  wallet: { signer: string; paymentKeys: readonly string[]; inputs: readonly Ref[] }; // Include collateral and HD keys.
+  wallet: { signer: string | null; paymentKeys: readonly string[]; inputs: readonly Ref[] }; // Include collateral and HD keys.
   params: Protocol;
   v3CostModel: readonly number[];
   /** On this chain, return the original creating body only for a currently unspent outpoint. */
@@ -324,12 +324,12 @@ export function inspectCosignTx(text: unknown, context: CosignContext) {
     const inputs = refs(body.get(0));
     const index = inputs.findIndex(r => refId(r) === refId(ctx.campaign.input));
     check(index >= 0, "This transaction does not spend the selected campaign.");
-    const signer = ctx.wallet.signer.toLowerCase();
+    const signer = ctx.wallet.signer?.toLowerCase() ?? null;
     const approvers = core.CborSet.fromCbor(body.get(14)!, core.Hash.fromCbor).values().map(k => k.value());
     const { terms } = live.model;
     check(approvers.length === terms.quorum && new Set(approvers).size === approvers.length && approvers.every(k => terms.approvers.includes(k)),
       "The requested signatures do not form an exact quorum of this campaign’s approvers.");
-    check(approvers.includes(signer) && ctx.wallet.paymentKeys.some(k => k.toLowerCase() === signer), "Your wallet is not one of the requested approvers.");
+    check(signer === null || (approvers.includes(signer) && ctx.wallet.paymentKeys.some(k => k.toLowerCase() === signer)), "Your wallet is not one of the requested approvers.");
 
     const redeemers = core.Redeemers.fromCbor(witness.get(5)!);
     const models = new core.Costmdls();
@@ -389,11 +389,20 @@ export function inspectCosignTx(text: unknown, context: CosignContext) {
       return status(merged, new Set([...signed.keys(), ...additions.keys()]));
     }
     const mergeWitness = (reply: unknown) => result(async () => {
+      check(signer !== null, "Connect a requested approver wallet before signing.");
       const incoming = fieldMap(pasted(reply, ctx.params.maxTxSize), [0], []);
       const w = signatures(incoming.get(0), txHash).get(signer);
       check(w, "The wallet did not return the requested approver’s signature.");
       return join(new Map([[signer, w]]));
     });
+    const signWith = async (sign: (reviewedCbor: string, key: string) => Promise<string>) => {
+      if (signer === null || !initial.missing.includes(signer)) {
+        throw new Error("This wallet has no missing approver signature to add.");
+      }
+      const merged = await mergeWitness(await sign(cbor, signer));
+      if (!merged.ok) throw new Error(merged.reason);
+      return merged;
+    };
     const combine = (copy: unknown) => result(async () => {
       const other = core.readTransactionItems(pasted(copy, ctx.params.maxTxSize));
       const ws = fieldMap(hex(other.top.items[1]), [5], [0, 7]);
@@ -401,9 +410,11 @@ export function inspectCosignTx(text: unknown, context: CosignContext) {
       return join(verified(ws.get(0)));
     });
     return { ...summary, ...money, ...initial, txHash, unit: ctx.unit, campaignInput: { ...ctx.campaign.input }, network: network.name,
-      approvers, payer: ctx.payer.changeAddress, validFrom, validUntil, mergeWitness, combine };
+      approvers, signer, payer: ctx.payer.changeAddress, validFrom, validUntil, mergeWitness, signWith, combine };
   });
 }
 
 export type StrictCosignContext = CosignContext;
 export const inspectCosignTxStrict = inspectCosignTx;
+
+export type StrictCosignReview = Extract<Awaited<ReturnType<typeof inspectCosignTxStrict>>, { ok: true }>;
