@@ -110,14 +110,14 @@ export function App() {
     const controller = new AbortController();
     tipAbortRef.current = controller;
 
+    setTip(null);
     setTipLoading(true);
     try {
       const latest = await fetchChainTip(providerPlan, fetch, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setTip(latest);
     } catch {
-      if (controller.signal.aborted) return;
-      setTip(null);
+      // Keep the connection unavailable until a fresh tip can be read.
     } finally {
       if (!controller.signal.aborted) {
         setTipLoading(false);
