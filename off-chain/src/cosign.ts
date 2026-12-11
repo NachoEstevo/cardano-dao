@@ -1,5 +1,6 @@
 import {
   core,
+  DEFAULT_V3_COST_MODEL_LIST,
   networkConfig,
   type NetworkConfig,
   type SlotConfig,
@@ -18,12 +19,14 @@ import {
   unitsLeft,
 } from "./campaign.js";
 import {
+  bytes,
   fields,
   parseAddress,
   parseDatum,
   requireHash28,
   sameAddress,
   utf8Text,
+  utf8ToHex,
 } from "./datum.js";
 
 // Independent raw-CBOR cosign verification, exchange codec, and body-preserving
@@ -91,8 +94,18 @@ export type InspectCosignTxInput = {
   knownUtxos?: readonly UTxO[];
   /** Optional 28-byte payment key hash of the inspecting approver. */
   approverKeyHash?: string;
+  /** Optional additional 28-byte payment key hashes belonging to the inspecting approver's wallet (e.g. HD accounts). */
+  approverPaymentKeyHashes?: readonly string[];
+  /** Optional wallet outpoints belonging to the inspecting approver (including collateral UTxOs). */
+  approverWalletInputs?: readonly { txHash: string; outputIndex: number }[];
+  /** Optional maximum acceptable transaction fee in lovelace. */
+  maxFee?: bigint;
+  /** Optional maximum acceptable collateral at risk in lovelace. */
+  maxCollateral?: bigint;
+  /** Optional Plutus V3 cost model parameters used to verify body field 11 (`script_data_hash`). */
+  v3CostModel?: readonly number[];
   /**
-   * Whether inputs or collateral belonging to `approverKeyHash` are expected
+   * Whether inputs or collateral belonging to the inspecting approver are expected
    * because the inspecting approver is also the fee payer. Defaults to `false`.
    */
   allowApproverAsPayer?: boolean;
@@ -110,6 +123,7 @@ export type CosignInspection = {
   closesCampaign: boolean;
   milestoneIndex: number | null;
   evidence: string | null;
+  evidenceHex?: string | null;
   payouts: CosignPayouts;
   requiredApprovers: string[];
   signedApprovers: string[];
@@ -320,6 +334,8 @@ export function decodeCosignEnvelope(raw: string): CosignEnvelope {
     );
   }
 
+  assertNoDuplicateTopLevelJsonKeys(raw);
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -449,43 +465,121 @@ function outRefKey(txHash: string, outputIndex: number): string {
   return `${txHash.toLowerCase()}#${outputIndex}`;
 }
 
+const ALLOWED_CONWAY_BODY_KEYS = new Set<number>([
+  0, 1, 2, 3, 8, 9, 11, 13, 14, 15, 16, 17, 18,
+]);
+const ALLOWED_CONWAY_WITNESS_KEYS = new Set<number>([0, 5, 7]);
+
+function assertNoDuplicateTopLevelJsonKeys(raw: string): void {
+  let i = 0;
+  const n = raw.length;
+  const skipWs = () => {
+    while (i < n && (raw[i] === " " || raw[i] === "\t" || raw[i] === "\n" || raw[i] === "\r")) {
+      i++;
+    }
+  };
+  const readJsonString = (): string => {
+    const start = i;
+    i++; // opening quote
+    while (i < n) {
+      const ch = raw[i]!;
+      if (ch === "\\") {
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        i++;
+        return JSON.parse(raw.slice(start, i)) as string;
+      }
+      i++;
+    }
+    throw new Error("Invalid cosign envelope: unterminated JSON string");
+  };
+
+  skipWs();
+  if (raw[i] !== "{") return;
+  i++;
+  const seen = new Set<string>();
+  let depth = 1;
+  let expectKey = true;
+
+  while (i < n && depth > 0) {
+    skipWs();
+    if (i >= n) break;
+    const ch = raw[i]!;
+    if (depth === 1 && expectKey) {
+      if (ch === "}") {
+        depth = 0;
+        i++;
+        break;
+      }
+      if (ch !== '"') return; // let JSON.parse report syntax error
+      const key = readJsonString();
+      if (seen.has(key)) {
+        throw new Error(`Invalid cosign envelope: duplicate JSON key "${key}"`);
+      }
+      seen.add(key);
+      skipWs();
+      if (raw[i] !== ":") return;
+      i++;
+      expectKey = false;
+      continue;
+    }
+    if (ch === '"') {
+      readJsonString();
+    } else if (ch === "{" || ch === "[") {
+      depth++;
+      i++;
+    } else if (ch === "}" || ch === "]") {
+      depth--;
+      i++;
+    } else if (ch === "," && depth === 1) {
+      expectKey = true;
+      i++;
+    } else {
+      i++;
+    }
+  }
+}
+
+function readCborMapUniqueKeys(hex: string, label: string): Map<number, core.HexBlob> {
+  const reader = new core.CborReader(core.HexBlob(hex));
+  const found = new Map<number, core.HexBlob>();
+  reader.readStartMap();
+  while (reader.peekState() !== core.Serialization.CborReaderState.EndMap) {
+    const rawKey = reader.readUInt();
+    if (rawKey > 255n) {
+      throw new Error(`${label} CBOR map contains out-of-range key ${rawKey.toString()}`);
+    }
+    const key = Number(rawKey);
+    if (found.has(key)) {
+      throw new Error(`${label} CBOR map repeats key ${key}`);
+    }
+    found.set(key, core.HexBlob.fromBytes(reader.readEncodedValue()));
+  }
+  reader.readEndMap();
+  if (reader.getBytesRemaining() !== 0) {
+    throw new Error(`${label} CBOR contains trailing bytes`);
+  }
+  return found;
+}
+
 function hasDuplicateWitnessMapKeys(items: core.TransactionItems): boolean {
   return new Set(items.entries.map((entry) => entry.key)).size !== items.entries.length;
 }
 
 function assertCleanWitnessSetCborMap(hex: string): void {
-  const reader = new core.CborReader(core.HexBlob(hex));
-  const length = reader.readStartMap();
-  const seen = new Set<bigint>();
-  if (length !== null) {
-    for (let i = 0; i < length; i++) {
-      const key = reader.readUInt();
-      if (seen.has(key)) {
-        throw new Error(`Witness set CBOR map repeats key ${key.toString()}`);
-      }
-      seen.add(key);
-      reader.skipValue();
-    }
-  } else {
-    while (reader.peekState() !== core.Serialization.CborReaderState.EndMap) {
-      const key = reader.readUInt();
-      if (seen.has(key)) {
-        throw new Error(`Witness set CBOR map repeats key ${key.toString()}`);
-      }
-      seen.add(key);
-      reader.skipValue();
-    }
-  }
-  reader.readEndMap();
-  if (reader.getBytesRemaining() !== 0) {
-    throw new Error("Witness set CBOR contains trailing bytes");
-  }
+  readCborMapUniqueKeys(hex, "Witness set");
 }
 
 type DecodedRawTx = {
   cbor: string;
   items: core.TransactionItems;
   bodyBytes: Uint8Array;
+  bodyMap: Map<number, core.HexBlob>;
+  witnessMap: Map<number, core.HexBlob>;
+  flagHex: string;
+  auxHex: string;
   txHash: string;
   tx: core.Transaction;
 };
@@ -493,10 +587,25 @@ type DecodedRawTx = {
 function decodeRawTx(cbor: string): DecodedRawTx {
   const normalized = validateCborHex(cbor, "transaction CBOR");
   const items = core.readTransactionItems(normalized);
+  if (items.top.items.length !== 4) {
+    throw new Error(
+      `Expected a 4-item Conway transaction CBOR array, found ${items.top.items.length} items.`,
+    );
+  }
   if (hasDuplicateWitnessMapKeys(items)) {
     throw new Error("Witness set contains duplicate CBOR map keys.");
   }
   const bodyBytes = items.top.items[0]!;
+  const witnessBytes = items.top.items[1]!;
+  const flagHex = bytesToHex(items.top.items[2]!);
+  const auxHex = bytesToHex(items.top.items[3]!);
+  if (flagHex !== "f5" && flagHex !== "f4") {
+    throw new Error(`Invalid transaction is_valid CBOR flag: ${flagHex}`);
+  }
+  // Validate unique CBOR map keys on both body and witness set before Mesh projection.
+  const bodyMap = readCborMapUniqueKeys(bytesToHex(bodyBytes), "Transaction body");
+  const witnessMap = readCborMapUniqueKeys(bytesToHex(witnessBytes), "Witness set");
+
   // Compute txHash from the untouched raw body CBOR bytes so non-canonical maps
   // never have their hash silently altered by re-serialization.
   const txHash = core.blake2b
@@ -504,7 +613,17 @@ function decodeRawTx(cbor: string): DecodedRawTx {
     .toString()
     .toLowerCase();
   const tx = core.Transaction.fromCbor(core.TxCBOR(normalized));
-  return { cbor: normalized, items, bodyBytes, txHash, tx };
+  return {
+    cbor: normalized,
+    items,
+    bodyBytes,
+    bodyMap,
+    witnessMap,
+    flagHex,
+    auxHex,
+    txHash,
+    tx,
+  };
 }
 
 type VerifiedWitness = {
@@ -542,9 +661,13 @@ function parseNonNegativeBigint(value: string, label: string): bigint {
 function campaignsEqual(a: Campaign, b: Campaign): boolean {
   const ta = a.terms;
   const tb = b.terms;
+  const aTitleHex = (ta.titleHex ?? utf8ToHex(ta.title)).toLowerCase();
+  const bTitleHex = (tb.titleHex ?? utf8ToHex(tb.title)).toLowerCase();
+  const aBriefHex = (ta.briefHex ?? utf8ToHex(ta.brief)).toLowerCase();
+  const bBriefHex = (tb.briefHex ?? utf8ToHex(tb.brief)).toLowerCase();
   if (
-    ta.title !== tb.title ||
-    ta.brief !== tb.brief ||
+    aTitleHex !== bTitleHex ||
+    aBriefHex !== bBriefHex ||
     !sameAddress(ta.developer, tb.developer) ||
     !sameAddress(ta.sponsor, tb.sponsor) ||
     ta.reserve !== tb.reserve ||
@@ -581,7 +704,9 @@ function campaignsEqual(a: Campaign, b: Campaign): boolean {
   }
   if (a.evidence.length !== b.evidence.length) return false;
   for (let i = 0; i < a.evidence.length; i++) {
-    if (a.evidence[i] !== b.evidence[i]) return false;
+    const aEvHex = (a.evidenceHex?.[i] ?? utf8ToHex(a.evidence[i]!)).toLowerCase();
+    const bEvHex = (b.evidenceHex?.[i] ?? utf8ToHex(b.evidence[i]!)).toLowerCase();
+    if (aEvHex !== bEvHex) return false;
   }
   return true;
 }
@@ -702,6 +827,32 @@ export async function inspectCosignTx(
     input.approverKeyHash !== undefined
       ? requireHash28(input.approverKeyHash, "approverKeyHash")
       : undefined;
+  const approverWalletKeySet = new Set<string>();
+  if (approverKeyHash !== undefined) approverWalletKeySet.add(approverKeyHash);
+  if (input.approverPaymentKeyHashes !== undefined) {
+    input.approverPaymentKeyHashes.forEach((h, i) => {
+      approverWalletKeySet.add(requireHash28(h, `approverPaymentKeyHashes[${i}]`));
+    });
+  }
+  const approverWalletOutpoints = new Set<string>();
+  if (input.approverWalletInputs !== undefined) {
+    for (const ref of input.approverWalletInputs) {
+      if (
+        !HASH32_RE.test(ref.txHash) ||
+        !Number.isSafeInteger(ref.outputIndex) ||
+        ref.outputIndex < 0
+      ) {
+        throw new Error("Invalid approverWalletInputs outpoint reference");
+      }
+      approverWalletOutpoints.add(outRefKey(ref.txHash, ref.outputIndex));
+    }
+  }
+  if (input.maxFee !== undefined && input.maxFee < 0n) {
+    throw new Error("Invalid maxFee: expected non-negative lovelace amount");
+  }
+  if (input.maxCollateral !== undefined && input.maxCollateral < 0n) {
+    throw new Error("Invalid maxCollateral: expected non-negative lovelace amount");
+  }
 
   // Validate live campaign UTxO supplied from chain lookup.
   const liveUtxo = input.liveCampaignUtxo;
@@ -779,9 +930,62 @@ export async function inspectCosignTx(
   const witnessSet = tx.witnessSet();
   const fee = body.fee();
 
-  // Check is_valid flag (not covered by txHash; flipping to false drains payer collateral).
-  if (!tx.isValid()) {
+  // Check is_valid flag and null auxiliary data (neither is covered by txHash).
+  if (!tx.isValid() || decoded.flagHex !== "f5") {
     issues.push("Transaction has is_valid = false (collateral-drain risk).");
+  }
+  if (decoded.auxHex !== "f6") {
+    issues.push("Transaction contains unexpected auxiliary data.");
+  }
+
+  // Enforce strict Conway body and witness CBOR field allow-lists.
+  for (const key of decoded.bodyMap.keys()) {
+    if (!ALLOWED_CONWAY_BODY_KEYS.has(key)) {
+      issues.push(`Transaction body contains disallowed CBOR field ${key}.`);
+    }
+  }
+  for (const key of decoded.witnessMap.keys()) {
+    if (!ALLOWED_CONWAY_WITNESS_KEYS.has(key)) {
+      issues.push(`Witness set contains disallowed CBOR field ${key}.`);
+    }
+  }
+
+  // Verify Plutus V3 script_data_hash (body key 11) against witness redeemers.
+  const bodyScriptDataHashCbor = decoded.bodyMap.get(11);
+  const witnessRedeemersCbor = decoded.witnessMap.get(5);
+  if (bodyScriptDataHashCbor === undefined) {
+    issues.push("Transaction body is missing script_data_hash (field 11).");
+  } else if (witnessRedeemersCbor === undefined) {
+    issues.push("Witness set is missing redeemers (field 5) for script_data_hash verification.");
+  } else {
+    try {
+      const rawRedeemers = core.Redeemers.fromCbor(witnessRedeemersCbor);
+      const models = new core.Costmdls();
+      models.insert(
+        core.CostModel.newPlutusV3([
+          ...(input.v3CostModel ?? DEFAULT_V3_COST_MODEL_LIST),
+        ]),
+      );
+      const committed = core.HexBlob.fromBytes(
+        new core.CborReader(bodyScriptDataHashCbor).readByteString(),
+      );
+      const expected = core.hashScriptData(models, rawRedeemers);
+      if (expected.toLowerCase() !== committed.toLowerCase()) {
+        issues.push(
+          "Transaction body script_data_hash does not match witness redeemers and Plutus V3 cost model.",
+        );
+      }
+    } catch (error) {
+      issues.push(
+        `Failed to verify script_data_hash: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  if (input.maxFee !== undefined && fee > input.maxFee) {
+    issues.push(
+      `Transaction fee (${fee} lovelace) exceeds maxFee (${input.maxFee} lovelace).`,
+    );
   }
 
   // Reject unexpected side effects on the transaction body.
@@ -867,7 +1071,10 @@ export async function inspectCosignTx(
       issues.push(`Unexpected duplicate campaign token on ${kind} ${ref}.`);
     }
     payerKeyHashes.add(parsed.payment.hash);
-    if (approverKeyHash !== undefined && parsed.payment.hash === approverKeyHash) {
+    if (
+      approverWalletKeySet.has(parsed.payment.hash) ||
+      approverWalletOutpoints.has(ref)
+    ) {
       approverSpentRefs.push(`${kind} ${ref}`);
     }
   };
@@ -875,11 +1082,45 @@ export async function inspectCosignTx(
   for (const inp of sortedInputs) {
     const ref = outRefKey(inp.transactionId().toString(), Number(inp.index()));
     if (ref === liveOutRef) continue;
+    if (approverWalletOutpoints.has(ref) && !knownMap.has(ref)) {
+      approverSpentRefs.push(`input ${ref}`);
+    }
     checkKeyInput(ref, "input");
   }
   for (const col of rawCollateral) {
     const ref = outRefKey(col.transactionId().toString(), Number(col.index()));
+    if (approverWalletOutpoints.has(ref) && !knownMap.has(ref)) {
+      approverSpentRefs.push(`collateral ${ref}`);
+    }
     checkKeyInput(ref, "collateral");
+  }
+
+  if (input.maxCollateral !== undefined) {
+    const declaredTotalCollateral = body.totalCollateral();
+    let collateralAtRisk: bigint | null = declaredTotalCollateral ?? null;
+    if (collateralAtRisk === null && rawCollateral.length > 0) {
+      let sumCol = 0n;
+      let allKnown = true;
+      for (const col of rawCollateral) {
+        const ref = outRefKey(col.transactionId().toString(), Number(col.index()));
+        const u = knownMap.get(ref);
+        if (!u) {
+          allKnown = false;
+          break;
+        }
+        const coin = u.output.amount.find((a) => a.unit === "lovelace");
+        sumCol += coin ? parseNonNegativeBigint(coin.quantity, `collateral ${ref}`) : 0n;
+      }
+      if (allKnown) {
+        const colRet = body.collateralReturn()?.amount().coin() ?? 0n;
+        collateralAtRisk = sumCol >= colRet ? sumCol - colRet : sumCol;
+      }
+    }
+    if (collateralAtRisk === null || collateralAtRisk > input.maxCollateral) {
+      issues.push(
+        `Transaction collateral at risk (${collateralAtRisk ?? "unknown"} lovelace) exceeds maxCollateral (${input.maxCollateral} lovelace).`,
+      );
+    }
   }
 
   const spendsApproverInputs = approverSpentRefs.length > 0;
@@ -911,6 +1152,10 @@ export async function inspectCosignTx(
   if (requiredApprovers.length < liveCampaign.terms.quorum) {
     issues.push(
       `required_signers lists ${requiredApprovers.length} approver(s), fewer than campaign quorum ${liveCampaign.terms.quorum}.`,
+    );
+  } else if (requiredApprovers.length > liveCampaign.terms.quorum) {
+    issues.push(
+      `required_signers lists ${requiredApprovers.length} approver(s), exceeding exact campaign quorum ${liveCampaign.terms.quorum}.`,
     );
   }
   if (approverKeyHash !== undefined && !requiredApprovers.includes(approverKeyHash)) {
@@ -957,8 +1202,8 @@ export async function inspectCosignTx(
   const signedApprovers = requiredApprovers.filter((h) => verifiedSignerSet.has(h));
   const missingApprovers = requiredApprovers.filter((h) => !verifiedSignerSet.has(h));
   const quorumMet =
-    requiredApprovers.length >= liveCampaign.terms.quorum &&
-    signedApprovers.length >= liveCampaign.terms.quorum &&
+    requiredApprovers.length === liveCampaign.terms.quorum &&
+    signedApprovers.length === liveCampaign.terms.quorum &&
     missingApprovers.length === 0;
 
   // 5. Decode and verify spend and mint redeemers.
@@ -987,6 +1232,7 @@ export async function inspectCosignTx(
 
   let action: CosignAction | null = null;
   let evidence: string | null = null;
+  let evidenceHex: string | null = null;
   let milestoneIndex: number | null = null;
 
   if (!campaignSpendRedeemer) {
@@ -1003,6 +1249,7 @@ export async function inspectCosignTx(
       } else if (redeemerData.constructor === 1n) {
         const [evidenceRaw] = fields(redeemerData, 1, 1n);
         action = "pay";
+        evidenceHex = bytes(evidenceRaw!);
         evidence = utf8Text(evidenceRaw!);
         milestoneIndex = liveCampaign.evidence.length;
       } else if (redeemerData.constructor === 2n) {
@@ -1163,7 +1410,18 @@ export async function inspectCosignTx(
           } else {
             try {
               const decodedNext = decodeCampaignDatum(inlineDatum.toCbor(), net.networkId);
-              if (!campaignsEqual(decodedNext, transition.campaign)) {
+              const expectedNext: Campaign = {
+                ...transition.campaign,
+                evidenceHex:
+                  evidenceHex !== null
+                    ? [
+                        ...(liveCampaign.evidenceHex ??
+                          liveCampaign.evidence.map((e) => utf8ToHex(e))),
+                        evidenceHex,
+                      ]
+                    : transition.campaign.evidenceHex,
+              };
+              if (!campaignsEqual(decodedNext, expectedNext)) {
                 issues.push(
                   "Continuing campaign output 0 datum does not match expected state transition (terms, positions, or evidence mismatch).",
                 );
@@ -1250,6 +1508,7 @@ export async function inspectCosignTx(
     closesCampaign,
     milestoneIndex,
     evidence,
+    evidenceHex,
     payouts,
     requiredApprovers,
     signedApprovers,
@@ -1312,8 +1571,11 @@ function extractIncomingVkeys(
 
   if (majorType === 4) {
     const other = decodeRawTx(normalized);
-    if (!other.tx.isValid()) {
+    if (!other.tx.isValid() || other.flagHex !== "f5") {
       throw new Error("Incoming transaction has is_valid = false (collateral-drain risk).");
+    }
+    if (other.auxHex !== "f6") {
+      throw new Error("Incoming transaction contains unexpected auxiliary data.");
     }
     if (!bytesEqual(other.bodyBytes, base.bodyBytes) || other.txHash !== base.txHash) {
       throw new Error(
@@ -1350,8 +1612,11 @@ export async function mergeCosignWitness(
   options: MergeCosignOptions = {},
 ): Promise<string> {
   const base = decodeRawTx(baseTxCbor);
-  if (!base.tx.isValid()) {
+  if (!base.tx.isValid() || base.flagHex !== "f5") {
     throw new Error("Base transaction has is_valid = false (collateral-drain risk).");
+  }
+  if (base.auxHex !== "f6") {
+    throw new Error("Base transaction contains unexpected auxiliary data.");
   }
 
   const allowedKeys = resolveAllowedKeyHashes(base, options);

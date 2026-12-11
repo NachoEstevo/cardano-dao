@@ -388,6 +388,7 @@ function expectScriptRejection(error: unknown, label: string): void {
     const signed2 = await addCosignature({
       tx: signed1.cbor,
       signer: approver2.wallet,
+      expectedTxHash: payEx1.txHash,
       network,
       provider,
     });
@@ -505,6 +506,7 @@ function expectScriptRejection(error: unknown, label: string): void {
     const fp1s2 = await addCosignature({
       tx: fp1s1.cbor,
       signer: approver3.wallet,
+      expectedTxHash: fullPay1.txHash,
       network,
       provider,
     });
@@ -527,6 +529,7 @@ function expectScriptRejection(error: unknown, label: string): void {
     const fp2s2 = await addCosignature({
       tx: fp2s1.cbor,
       signer: approver3.wallet,
+      expectedTxHash: fullPay2.txHash,
       network,
       provider,
     });

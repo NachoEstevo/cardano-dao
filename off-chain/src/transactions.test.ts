@@ -795,11 +795,32 @@ describe("minimal cosigning helpers", () => {
       submitSignedTx({ tx: step1.built, submitter: provider }),
     ).rejects.toThrow(/missing required signatures/i);
 
-    // Approver 2 cosigns from raw CBOR using offline knownUtxos.
+    // Approver 2 cannot blind-sign raw CBOR without inspection or expectedTxHash.
     const knownUtxos = [live.utxo, REF_SCRIPT_UTXO, ...payerSnapshot.utxos];
+    await expect(
+      addCosignature({
+        tx: step1.cbor,
+        signer: w2.wallet,
+        network: "preprod",
+        knownUtxos,
+      }),
+    ).rejects.toThrow(/blind-sign/i);
+
+    await expect(
+      addCosignature({
+        tx: step1.cbor,
+        signer: w2.wallet,
+        expectedTxHash: "00".repeat(32),
+        network: "preprod",
+        knownUtxos,
+      }),
+    ).rejects.toThrow(/does not match expectedTxHash/i);
+
+    // Approver 2 cosigns from raw CBOR using offline knownUtxos and verified txHash.
     const step2 = await addCosignature({
       tx: step1.cbor,
       signer: w2.wallet,
+      expectedTxHash: pay.txHash,
       network: "preprod",
       knownUtxos,
     });
@@ -842,5 +863,57 @@ describe("minimal cosigning helpers", () => {
     await expect(
       submitSignedTx({ tx: tamperedCbor, submitter: provider }),
     ).rejects.toThrow(/is_valid = false/i);
+  });
+
+  it("caps early-refund validity end at dueAt and rejects early refund once due", async () => {
+    const w1 = await freshWallet();
+    const w2 = await freshWallet();
+    const w3 = await freshWallet();
+    const terms = workedExampleTerms({
+      approvers: [w1.keyHash, w2.keyHash, w3.keyHash],
+      quorum: 2,
+    });
+    const funded: Campaign = {
+      terms,
+      positions: [
+        { refundTo: keyAddr("06"), units: 25 },
+        { refundTo: keyAddr("07"), units: 75 },
+      ],
+      evidence: [],
+    };
+    const live = makeLiveCampaign(funded, terms.reserve + 1_000_000_000n);
+    const payerSnapshot = makePayerSnapshot(w1.address);
+    const provider = makeMockProvider({ [PROTOCOL.address]: [REF_SCRIPT_UTXO] });
+    const dueAt = terms.milestones[0]!.deadline;
+
+    // 10 minutes before deadline with a 6-hour cosignTtlMs -> capped at <= dueAt.
+    const early = await buildRefundTx({
+      protocol: PROTOCOL,
+      network: "preprod",
+      provider,
+      payer: payerSnapshot,
+      builder: makeOfflineBuilder(),
+      live,
+      approvers: [w1.keyHash, w2.keyHash],
+      now: dueAt - 10 * 60_000,
+      cosignTtlMs: 6 * 60 * 60_000,
+    });
+    expect(early.summary.validUntil).toBeDefined();
+    expect(early.summary.validUntil!).toBeLessThanOrEqual(dueAt);
+    expect(early.summary.validUntil!).toBeGreaterThan(dueAt - 10 * 60_000);
+
+    // At or past deadline -> refuse early refund (must use public due refund).
+    await expect(
+      buildRefundTx({
+        protocol: PROTOCOL,
+        network: "preprod",
+        provider,
+        payer: payerSnapshot,
+        builder: makeOfflineBuilder(),
+        live,
+        approvers: [w1.keyHash, w2.keyHash],
+        now: dueAt,
+      }),
+    ).rejects.toThrow(/already passed/i);
   });
 });

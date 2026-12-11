@@ -1325,4 +1325,130 @@ describe("Adversarial cosign attack rejection", () => {
       }),
     ).rejects.toThrow(/slotConfig is required/i);
   });
+
+  it("rejects duplicate JSON keys in envelopes, duplicate CBOR body keys, unknown body fields, non-null aux, and tampered script_data_hash", async () => {
+    // 1. Duplicate top-level JSON key in envelope
+    expect(() =>
+      decodeCosignEnvelope(
+        '{"v":1,"network":"preprod","cbor":"84a0a0f5f6","cbor":"84a0a0f5f6"}',
+      ),
+    ).toThrow(/duplicate json key/i);
+
+    // 2. Duplicate CBOR body map key (key 2 repeated)
+    const fakeTxId = "ef".repeat(32);
+    const dupBodyHex = "a40081825820" + fakeTxId + "000180021a00029810021a00030000";
+    const dupBodyTx = "84" + dupBodyHex + "a0f5f6";
+    const rDupBody = await inspectCosignTx({
+      cbor: dupBodyTx,
+      campaignAddress: CAMPAIGN_ADDR,
+      policyId: POLICY_ID,
+      tokenName: TOKEN_NAME,
+      liveCampaignUtxo: makeCampaignUtxo(fullyFundedCampaign()),
+      network: "preprod",
+      now: NOW,
+    });
+    expect(rDupBody.ok).toBe(false);
+    expect(rDupBody.issues.some((m) => /transaction body cbor map repeats key 2/i.test(m))).toBe(true);
+    await expect(mergeCosignWitness(dupBodyTx, "a0")).rejects.toThrow(/repeats key 2/i);
+
+    // Build a real valid Pay tx to mutate cleanly at the raw CBOR level.
+    const { built, campaignUtxo, knownUtxos } = await buildPayMilestone1Tx();
+    const items = core.readTransactionItems(built.tx);
+    const bodyHex = core.HexBlob.fromBytes(items.top.items[0]!).toString();
+    const witHex = core.HexBlob.fromBytes(items.top.items[1]!).toString();
+
+    // 3. Non-null auxiliary data (aux = a0 instead of f6)
+    const withAuxTx = `84${bodyHex}${witHex}f5a0`;
+    const rAux = await inspectCosignTx({
+      cbor: withAuxTx,
+      campaignAddress: CAMPAIGN_ADDR,
+      policyId: POLICY_ID,
+      tokenName: TOKEN_NAME,
+      liveCampaignUtxo: campaignUtxo,
+      network: "preprod",
+      now: NOW,
+      knownUtxos,
+    });
+    expect(rAux.ok).toBe(false);
+    expect(rAux.issues.some((m) => /unexpected auxiliary data/i.test(m))).toBe(true);
+    await expect(mergeCosignWitness(withAuxTx, "a0")).rejects.toThrow(/auxiliary data/i);
+
+    // 4. Tampered script_data_hash (body field 11 flipped by 1 bit)
+    const reader = new core.CborReader(core.HexBlob(bodyHex));
+    const entries: Array<[number, string]> = [];
+    reader.readStartMap();
+    while (reader.peekState() !== core.Serialization.CborReaderState.EndMap) {
+      const k = Number(reader.readUInt());
+      const v = core.HexBlob.fromBytes(reader.readEncodedValue()).toString();
+      entries.push([k, v]);
+    }
+    reader.readEndMap();
+
+    const encodeMap = (pairs: Array<[number, string]>): string => {
+      const w = new core.CborWriter();
+      w.writeStartMap(pairs.length);
+      for (const [k, v] of pairs) {
+        w.writeInt(k);
+        w.writeEncodedValue(Buffer.from(v, "hex"));
+      }
+      return w.encodeAsHex().toString();
+    };
+
+    const tamperedHashEntries = entries.map(([k, v]): [number, string] => {
+      if (k !== 11) return [k, v];
+      const last = v.slice(-2);
+      const flipped = ((Number.parseInt(last, 16) ^ 0xff) & 0xff)
+        .toString(16)
+        .padStart(2, "0");
+      return [k, v.slice(0, -2) + flipped];
+    });
+    const tamperedHashTx = `84${encodeMap(tamperedHashEntries)}${witHex}f5f6`;
+    const rHash = await inspectCosignTx({
+      cbor: tamperedHashTx,
+      campaignAddress: CAMPAIGN_ADDR,
+      policyId: POLICY_ID,
+      tokenName: TOKEN_NAME,
+      liveCampaignUtxo: campaignUtxo,
+      network: "preprod",
+      now: NOW,
+      knownUtxos,
+    });
+    expect(rHash.ok).toBe(false);
+    expect(rHash.issues.some((m) => /script_data_hash/i.test(m))).toBe(true);
+
+    // 5. Unknown/disallowed body field (key 99)
+    const unknownFieldEntries: Array<[number, string]> = [...entries, [99, "01"]];
+    const unknownFieldTx = `84${encodeMap(unknownFieldEntries)}${witHex}f5f6`;
+    const rUnknown = await inspectCosignTx({
+      cbor: unknownFieldTx,
+      campaignAddress: CAMPAIGN_ADDR,
+      policyId: POLICY_ID,
+      tokenName: TOKEN_NAME,
+      liveCampaignUtxo: campaignUtxo,
+      network: "preprod",
+      now: NOW,
+      knownUtxos,
+    });
+    expect(rUnknown.ok).toBe(false);
+    expect(rUnknown.issues.some((m) => /disallowed cbor field 99/i.test(m))).toBe(true);
+
+    // 6. Multi-key/outpoint wallet-drain detection + maxFee / maxCollateral ceilings
+    const rCeilings = await inspectCosignTx({
+      cbor: built.tx,
+      campaignAddress: CAMPAIGN_ADDR,
+      policyId: POLICY_ID,
+      tokenName: TOKEN_NAME,
+      liveCampaignUtxo: campaignUtxo,
+      network: "preprod",
+      now: NOW,
+      knownUtxos,
+      approverWalletInputs: [knownUtxos[0]!.input],
+      maxFee: 1n,
+      maxCollateral: 1n,
+    });
+    expect(rCeilings.ok).toBe(false);
+    expect(rCeilings.spendsApproverInputs).toBe(true);
+    expect(rCeilings.issues.some((m) => /exceeds maxFee/i.test(m))).toBe(true);
+    expect(rCeilings.issues.some((m) => /exceeds maxCollateral/i.test(m))).toBe(true);
+  });
 });

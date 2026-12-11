@@ -50,6 +50,7 @@ import {
   type Terms,
   validateTerms,
 } from "./campaign.js";
+import type { CosignInspection } from "./cosign.js";
 import { encodeAddressData, isHash28, parseAddress, utf8ToHex } from "./datum.js";
 import type { ReferenceScriptLocation } from "./deployments.js";
 import {
@@ -235,6 +236,17 @@ export type AddCosignatureInput = {
   signer?: Signer;
   /** Pre-computed witness set (or full signed tx) CBOR hex to merge. */
   witness?: string;
+  /**
+   * Verified 32-byte hex transaction hash from independent inspection. Required
+   * (or supply `inspection`) whenever signing raw CBOR via `signer` to prevent
+   * blind-signing untrusted transaction bytes.
+   */
+  expectedTxHash?: string;
+  /**
+   * Passing `inspectCosignTx` report for `tx`. When provided, `addCosignature`
+   * requires `inspection.ok === true` and `inspection.txHash === rawTxHash`.
+   */
+  inspection?: CosignInspection;
   /** Network for `fromCbor` when `tx` is CBOR hex and `builder` is omitted. */
   network?: NetworkInput;
   /** Provider for `fromCbor` when `tx` is CBOR hex and `builder` is omitted. */
@@ -648,7 +660,52 @@ function assertLiveMatchesProtocol(live: LiveCampaign, protocol: CampaignProtoco
   }
 }
 
-function assertTxIsValidFlag(txCbor: string): void {
+function assertUniqueCborMapKeys(bytes: Uint8Array, label: string): void {
+  const reader = new core.CborReader(core.HexBlob.fromBytes(bytes));
+  const seen = new Set<bigint>();
+  reader.readStartMap();
+  while (reader.peekState() !== core.Serialization.CborReaderState.EndMap) {
+    const key = reader.readUInt();
+    if (seen.has(key)) {
+      throw new Error(`${label} CBOR map contains duplicate key ${key.toString()}.`);
+    }
+    seen.add(key);
+    reader.skipValue();
+  }
+  reader.readEndMap();
+  if (reader.getBytesRemaining() !== 0) {
+    throw new Error(`${label} CBOR contains trailing bytes.`);
+  }
+}
+
+function assertTxIsValidFlag(txCbor: string): string {
+  let items: core.TransactionItems;
+  try {
+    items = core.readTransactionItems(txCbor);
+  } catch (error) {
+    throw new Error("Invalid transaction CBOR hex.", { cause: error });
+  }
+  if (items.top.items.length !== 4) {
+    throw new Error("Invalid transaction CBOR: expected a 4-item Conway transaction array.");
+  }
+  const flagHex = core.HexBlob.fromBytes(items.top.items[2]!).toString().toLowerCase();
+  if (flagHex === "f4") {
+    throw new Error(
+      "Transaction has is_valid = false and cannot be signed or submitted safely.",
+    );
+  }
+  if (flagHex !== "f5") {
+    throw new Error(`Invalid transaction is_valid CBOR flag: ${flagHex}.`);
+  }
+  const auxHex = core.HexBlob.fromBytes(items.top.items[3]!).toString().toLowerCase();
+  if (auxHex !== "f6") {
+    throw new Error(
+      "Transaction carries unexpected auxiliary data and cannot be signed safely.",
+    );
+  }
+  assertUniqueCborMapKeys(items.top.items[0]!, "Transaction body");
+  assertUniqueCborMapKeys(items.top.items[1]!, "Witness set");
+
   let rawTx: ReturnType<typeof core.Transaction.fromCbor>;
   try {
     rawTx = core.Transaction.fromCbor(core.TxCBOR(txCbor));
@@ -660,6 +717,10 @@ function assertTxIsValidFlag(txCbor: string): void {
       "Transaction has is_valid = false and cannot be signed or submitted safely.",
     );
   }
+  return core.blake2b
+    .hash(core.HexBlob.fromBytes(items.top.items[0]!), 32)
+    .toString()
+    .toLowerCase();
 }
 
 // ------------------------ Transaction builders -------------------------------
@@ -1124,9 +1185,24 @@ export async function buildRefundTx(input: RefundInput): Promise<BuiltCampaignTx
       input.cosignTtlMs ?? input.txTtlMs ?? defaultCosignTtlMs(input.network),
       "cosignTtlMs",
     );
-    const rounded = roundValidityInward({ until: nowMs + ttlMs }, input.network);
-    validUntil = rounded.until!;
-    validityPart = validity({ invalidHereafter: rounded.invalidHereafter! });
+    if (nowMs >= dueAt) {
+      throw new Error(
+        "Refund deadline has already passed; use a public due refund instead of an early refund.",
+      );
+    }
+    const cappedEnd = Math.min(dueAt, nowMs + ttlMs);
+    const rounded = roundValidityInward({ until: cappedEnd }, input.network);
+    if (
+      rounded.until === undefined ||
+      rounded.invalidHereafter === undefined ||
+      rounded.until <= nowMs
+    ) {
+      throw new Error(
+        "Refund deadline is too close to build an early refund transaction.",
+      );
+    }
+    validUntil = rounded.until;
+    validityPart = validity({ invalidHereafter: rounded.invalidHereafter });
   } else {
     const ttlMs = requireValidTtl(
       input.txTtlMs ?? defaultTxTtlMs(input.network),
@@ -1224,7 +1300,40 @@ export async function addCosignature(
   }
 
   const rawCbor = input.tx instanceof BuiltTx ? input.tx.partialTx : input.tx;
-  assertTxIsValidFlag(rawCbor);
+  const rawTxHash = assertTxIsValidFlag(rawCbor);
+
+  if (input.expectedTxHash !== undefined) {
+    if (!/^[0-9a-f]{64}$/i.test(input.expectedTxHash)) {
+      throw new Error("Invalid expectedTxHash: expected 32-byte hex string.");
+    }
+    if (input.expectedTxHash.toLowerCase() !== rawTxHash) {
+      throw new Error(
+        `Transaction body hash (${rawTxHash}) does not match expectedTxHash (${input.expectedTxHash.toLowerCase()}).`,
+      );
+    }
+  }
+  if (input.inspection !== undefined) {
+    if (!input.inspection.ok) {
+      throw new Error(
+        `Refusing to cosign failed inspection: ${input.inspection.issues.join("; ")}`,
+      );
+    }
+    if (input.inspection.txHash?.toLowerCase() !== rawTxHash) {
+      throw new Error(
+        `Transaction body hash (${rawTxHash}) does not match inspection.txHash (${input.inspection.txHash ?? "null"}).`,
+      );
+    }
+  }
+  if (
+    typeof input.tx === "string" &&
+    input.signer !== undefined &&
+    input.expectedTxHash === undefined &&
+    input.inspection === undefined
+  ) {
+    throw new Error(
+      "Refusing to blind-sign raw CBOR in addCosignature: pass a verified `inspection` or `expectedTxHash` matching the transaction body hash.",
+    );
+  }
 
   let built: BuiltTx;
   if (input.tx instanceof BuiltTx) {
