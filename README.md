@@ -4,8 +4,8 @@
 
 Cardao Build lets Cardano communities pool ada to fund shared software. Named
 approvers release funds to the developer one milestone at a time. If funding
-falls short or a milestone goes unpaid past its deadline, anyone can submit
-one transaction that returns every contributor's unspent share.
+closes below the goal or a milestone expires unpaid, anyone can submit one
+transaction that returns every contributor's unspent share.
 
 Use test ada on Cardano Preprod.
 
@@ -35,21 +35,22 @@ at the repository root before starting the app. The local server reads the key.
 
 ### Contribute and get a refund
 
-The practice run needs creation to be open and a minimum quorum of one. Set
-your browser wallet to Preprod and fund it with 10 tADA for the contribution
-plus the reserve shown by the form, network fees, and collateral. Get test
-ada from the [Cardano faucet](https://docs.cardano.org/cardano-testnet/tools/faucet/).
+The practice run needs creation to be open and a minimum quorum of one. With
+a single payment key, the preset fills a separate test address as the developer.
+Your Preprod browser wallet still contributes and receives the refund. Fund it
+with 10 tADA for the contribution plus the reserve shown by the form, network
+fees, and collateral. Get test ada from the [Cardano faucet](https://docs.cardano.org/cardano-testnet/tools/faucet/).
 
 1. Select **Connect wallet**, then **Create** and **Fill practice campaign**.
    Review the reserve and both deadlines before selecting **Sign and create campaign**.
-2. Open the confirmed campaign and enter **5 units** before the funding
-   deadline. Select **Contribute 10 tADA**, sign, and wait for the app to show
-   all five units sold.
-3. Leave the milestone unpaid. When its deadline passes (about 20 minutes
-   after filling the form), reopen the campaign and select **Sign and submit
-   due refund**. The closing transaction returns 10 tADA to the contribution
-   address and the reserve to the sponsor. The submitting wallet pays the
-   network fee.
+2. After creation confirms, select **Open campaign**. Enter **5 units** and
+   select **Contribute 10 tADA** before the funding deadline. Sign and wait
+   until all five units are sold.
+3. Leave the milestone unpaid. When its deadline passes (about 20 minutes after
+   filling the form), select **Refresh on-chain state**, then
+   **Sign and submit due refund**. After **Campaign refunded**, check that the
+   closing transaction returned 10 tADA to the contribution address and the
+   reserve to the sponsor. The submitting wallet pays the network fee.
 
 Each practice run creates a separate campaign. Refunding a campaign closes it
 for everyone and removes it from the list of live campaigns.
