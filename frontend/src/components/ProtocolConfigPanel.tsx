@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { validateProviderKey, type ProviderPlan } from "../chain/config";
 import { shortenAddress, shortenHash } from "../chain/format";
@@ -9,6 +9,7 @@ import {
   type SessionProtocolOverride,
 } from "../chain/protocol";
 import { Badge, Button, Card, Field, Notice } from "../ui";
+import { getNextTabIndex } from "../ui/tabs";
 
 export interface ProtocolConfigPanelProps {
   readonly protocolState: ResolvedProtocolState;
@@ -40,8 +41,21 @@ export function ProtocolConfigPanel({
   const [expectedHash, setExpectedHash] = useState("");
   const [providerKeyInput, setProviderKeyInput] = useState(runtimeProviderKey);
   const [formError, setFormError] = useState<string | null>(null);
+  const editorId = useId();
+  const tabBaseId = useId();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const canConfigureProvider = Boolean(onApplyProviderKey) && providerPlan?.kind !== "devnet";
+  const tabOptions: readonly { readonly id: ConfigTab; readonly label: string }[] = canConfigureProvider
+    ? [
+        { id: "json", label: "Deployment JSON" },
+        { id: "manual", label: "Settings policy and token" },
+        { id: "provider", label: "Provider key" },
+      ]
+    : [
+        { id: "json", label: "Deployment JSON" },
+        { id: "manual", label: "Settings policy and token" },
+      ];
 
   const handleApplyProviderKey = () => {
     if (!onApplyProviderKey) return;
@@ -119,6 +133,7 @@ export function ProtocolConfigPanel({
             size="sm"
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
+            aria-controls={editorId}
           >
             {expanded ? "Hide config" : "Configure"}
           </Button>
@@ -162,50 +177,51 @@ export function ProtocolConfigPanel({
         ) : null}
 
         {expanded ? (
-          <div className="protocol-editor stack-md">
+          <div id={editorId} className="protocol-editor stack-md">
             <div className="segmented-tabs" role="tablist" aria-label="Protocol configuration mode">
-              <button
-                type="button"
-                role="tab"
-                className="segmented-tab"
-                aria-selected={tab === "json"}
-                onClick={() => {
-                  setTab("json");
-                  setFormError(null);
-                }}
-              >
-                Deployment JSON
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className="segmented-tab"
-                aria-selected={tab === "manual"}
-                onClick={() => {
-                  setTab("manual");
-                  setFormError(null);
-                }}
-              >
-                Settings policy and token
-              </button>
-              {canConfigureProvider ? (
-                <button
-                  type="button"
-                  role="tab"
-                  className="segmented-tab"
-                  aria-selected={tab === "provider"}
-                  onClick={() => {
-                    setTab("provider");
-                    setFormError(null);
-                  }}
-                >
-                  Provider key
-                </button>
-              ) : null}
+              {tabOptions.map((option, index) => {
+                const isSelected = tab === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    ref={(el) => {
+                      tabRefs.current[index] = el;
+                    }}
+                    id={`${tabBaseId}-tab-${option.id}`}
+                    type="button"
+                    role="tab"
+                    className="segmented-tab"
+                    aria-selected={isSelected}
+                    aria-controls={`${tabBaseId}-panel-${option.id}`}
+                    tabIndex={isSelected ? 0 : -1}
+                    onClick={() => {
+                      setTab(option.id);
+                      setFormError(null);
+                    }}
+                    onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => {
+                      const nextIndex = getNextTabIndex(e.key, index, tabOptions.length);
+                      if (nextIndex === null) return;
+                      e.preventDefault();
+                      const nextOption = tabOptions[nextIndex];
+                      if (!nextOption) return;
+                      setTab(nextOption.id);
+                      setFormError(null);
+                      tabRefs.current[nextIndex]?.focus();
+                    }}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
             </div>
 
             {tab === "provider" && canConfigureProvider ? (
-              <div className="stack-sm">
+              <div
+                id={`${tabBaseId}-panel-provider`}
+                role="tabpanel"
+                aria-labelledby={`${tabBaseId}-tab-provider`}
+                className="stack-sm"
+              >
                 <Field
                   label="Blockfrost project_id or Demeter key (session only)"
                   type="password"
@@ -240,7 +256,12 @@ export function ProtocolConfigPanel({
                 </div>
               </div>
             ) : tab === "json" ? (
-              <div className="stack-sm">
+              <div
+                id={`${tabBaseId}-panel-json`}
+                role="tabpanel"
+                aria-labelledby={`${tabBaseId}-tab-json`}
+                className="stack-sm"
+              >
                 <Field
                   label="Settings deployment or NetworkDeployment JSON (session only)"
                   id="protocol-json-input"
@@ -253,6 +274,12 @@ export function ProtocolConfigPanel({
                     rows={5}
                     value={jsonInput}
                     onChange={(e) => setJsonInput(e.target.value)}
+                    aria-invalid={formError ? true : undefined}
+                    aria-describedby={
+                      formError
+                        ? "protocol-json-input-error protocol-json-input-hint"
+                        : "protocol-json-input-hint"
+                    }
                     placeholder='{"settings":{"seedUtxo":{"txHash":"...","outputIndex":0},"authKeyHash":"...","applyDelay":0},"scriptHash":"..."}'
                   />
                 </Field>
@@ -275,7 +302,12 @@ export function ProtocolConfigPanel({
                 </div>
               </div>
             ) : (
-              <div className="stack-sm">
+              <div
+                id={`${tabBaseId}-panel-manual`}
+                role="tabpanel"
+                aria-labelledby={`${tabBaseId}-tab-manual`}
+                className="stack-sm"
+              >
                 <div className="form-grid-2">
                   <Field
                     label="Settings policy ID (28-byte hex)"

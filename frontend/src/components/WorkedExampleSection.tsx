@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
   formatAdaNumber,
@@ -7,6 +7,7 @@ import {
   type WorkedExampleOutcome,
 } from "../chain/format";
 import { Progress, Table, type TableColumn } from "../ui";
+import { getNextTabIndex } from "../ui/tabs";
 
 const OUTCOME_COLUMNS: readonly TableColumn<WorkedExampleOutcome>[] = [
   {
@@ -46,6 +47,7 @@ export function WorkedExampleSection() {
   const [selectedId, setSelectedId] = useState<WorkedExampleOutcome["id"]>(
     "second-milestone-missed",
   );
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const milestones = getWorkedMilestones();
   const m1 = milestones[0];
@@ -135,22 +137,45 @@ export function WorkedExampleSection() {
         </div>
 
         <div className="scenario-tabs" role="tablist" aria-label="Worked example outcomes">
-          {WORKED_EXAMPLE_OUTCOMES.map((outcome, index) => (
-            <button
-              key={outcome.id}
-              type="button"
-              role="tab"
-              aria-selected={outcome.id === active.id}
-              className="scenario-tab"
-              onClick={() => setSelectedId(outcome.id)}
-            >
-              <span className="scenario-tab__meta">Outcome {index + 1}</span>
-              <span className="scenario-tab__title">{outcome.label}</span>
-            </button>
-          ))}
+          {WORKED_EXAMPLE_OUTCOMES.map((outcome, index) => {
+            const isSelected = outcome.id === active.id;
+            return (
+              <button
+                key={outcome.id}
+                ref={(el) => {
+                  tabRefs.current[index] = el;
+                }}
+                id={`worked-tab-${outcome.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                aria-controls="worked-example-panel"
+                tabIndex={isSelected ? 0 : -1}
+                className="scenario-tab"
+                onClick={() => setSelectedId(outcome.id)}
+                onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => {
+                  const nextIndex = getNextTabIndex(e.key, index, WORKED_EXAMPLE_OUTCOMES.length);
+                  if (nextIndex === null) return;
+                  e.preventDefault();
+                  const nextOutcome = WORKED_EXAMPLE_OUTCOMES[nextIndex];
+                  if (!nextOutcome) return;
+                  setSelectedId(nextOutcome.id);
+                  tabRefs.current[nextIndex]?.focus();
+                }}
+              >
+                <span className="scenario-tab__meta">Outcome {index + 1}</span>
+                <span className="scenario-tab__title">{outcome.label}</span>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="outcome-stage" role="tabpanel" aria-label={active.label}>
+        <div
+          id="worked-example-panel"
+          className="outcome-stage"
+          role="tabpanel"
+          aria-labelledby={`worked-tab-${active.id}`}
+        >
           <Progress
             label={`Distribution of ${formatAdaNumber(active.totalPooledLovelace)}\u00A0tADA pooled`}
             valueText={`${active.anaUnits + active.brunoUnits} of 100 units sold`}

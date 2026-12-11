@@ -2,7 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { App, getRouteDocumentTitle } from "./App";
+import { ProtocolConfigPanel } from "./components/ProtocolConfigPanel";
 import { Dialog, getWrappedFocusIndex } from "./ui/Dialog";
+import { getNextTabIndex } from "./ui/tabs";
 import { TxStatus } from "./ui";
 
 describe("Cardao Build landing page and UI primitives", () => {
@@ -102,5 +104,37 @@ describe("Cardao Build landing page and UI primitives", () => {
     expect(getWrappedFocusIndex(0, 3, true)).toBe(2);
     expect(getWrappedFocusIndex(-1, 3, false)).toBe(0);
     expect(getWrappedFocusIndex(0, 0, false)).toBe(-1);
+  });
+
+  it("supports roving tabindex, arrow-key wrapping, and tabpanel linkage on tablists", () => {
+    expect(getNextTabIndex("ArrowRight", 0, 4)).toBe(1);
+    expect(getNextTabIndex("ArrowRight", 3, 4)).toBe(0);
+    expect(getNextTabIndex("ArrowLeft", 0, 4)).toBe(3);
+    expect(getNextTabIndex("Home", 2, 4)).toBe(0);
+    expect(getNextTabIndex("End", 1, 4)).toBe(3);
+    expect(getNextTabIndex("Enter", 1, 4)).toBeNull();
+
+    const landingHtml = renderToStaticMarkup(<App />);
+    expect(landingHtml).toContain('aria-controls="worked-example-panel"');
+    expect(landingHtml).toContain('aria-labelledby="worked-tab-second-milestone-missed"');
+    expect(landingHtml).toContain('tabindex="0"');
+    expect(landingHtml).toContain('tabindex="-1"');
+
+    const configHtml = renderToStaticMarkup(
+      <ProtocolConfigPanel
+        protocolState={{
+          status: "undeployed",
+          network: "preprod",
+          hasBlueprint: true,
+          message: "No deployment configured.",
+        }}
+        override={null}
+        onApplyOverride={() => {}}
+        defaultExpanded
+      />,
+    );
+    expect(configHtml).toContain('role="tabpanel"');
+    expect(configHtml).toContain('aria-controls="');
+    expect(configHtml).toContain('aria-describedby="protocol-json-input-hint"');
   });
 });
