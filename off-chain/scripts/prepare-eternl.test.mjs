@@ -2,7 +2,7 @@ import { mkdtemp, readFile, readdir, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  core, DEFAULT_PROTOCOL_PARAMETERS, DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST,
+  core, customNetwork, DEFAULT_PROTOCOL_PARAMETERS, DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST,
   DEFAULT_V3_COST_MODEL_LIST, pubKeyAddress, serializeAddressObj,
 } from "@meshsdk/core";
 import { expect, it } from "vitest";
@@ -23,8 +23,9 @@ it.skipIf(!hasBundledBlueprint())("recovers the same unsigned Settings draft aft
     fetchProtocolParameters: async () => DEFAULT_PROTOCOL_PARAMETERS,
     fetchCostModels: async () => [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST],
   };
+  const network = customNetwork({ name: "devnet", magic: 42, systemStart: 1_700_000_000_000, slotLengthMs: 1000, epochLength: 432000 });
   const prepare = () => prepareEternlDeployment({
-    owner, directory, provider, network: "preprod", readConfirmed: async () => null,
+    owner, directory, provider, network, readConfirmed: async () => null,
   });
   try {
     const first = await prepare();
