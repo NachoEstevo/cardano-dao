@@ -14,6 +14,7 @@ import type { Rules } from "./campaign.js";
 import { proposeTtlMs, resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import { defaultRules, launchSettings, ProtocolSettings } from "./settings.js";
 
+// Adapted from cardano-init v0.6.1 (Apache-2.0, src/contract.integration.test.ts); modified for Cardao Build.
 // End-to-end integration test against a live Yaci DevKit devnet:
 // launch Settings with default campaign Rules, read them back, propose updated
 // Rules (including a script feeTo address), read the pending proposal, wait

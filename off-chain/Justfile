@@ -1,5 +1,5 @@
 # Off-chain component (MeshJS + contracts-library, beta)
-# Part of cardao-build
+# Part of cardao-build (adapted from cardano-init v0.6.1, Apache-2.0; modified for Cardao Build)
 #
 # @meshsdk/core is pinned exactly in package.json, within the Mesh 2 peer
 # range of @contracts-library/meshjs, whose Settings parts src/settings.ts

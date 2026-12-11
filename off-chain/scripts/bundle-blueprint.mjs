@@ -1,3 +1,5 @@
+// Adapted from cardano-init v0.6.1 (Apache-2.0); modified for Cardao Build.
+//
 // Inlines the on-chain blueprint into a generated TypeScript module so the
 // built library carries the validators with it -- consumers importing the
 // package from a frontend or backend don't have to supply plutus.json.

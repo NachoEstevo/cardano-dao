@@ -1,5 +1,7 @@
 # Protocol specification
 
+<!-- Adapted from cardano-init v0.6.1 (Apache-2.0); modified for Cardao Build. -->
+
 This folder holds the **specification** of cardao-build: what the protocol
 does and why it is safe, written as plain text (Markdown) for people to read.
 Nothing in it is executed or built.

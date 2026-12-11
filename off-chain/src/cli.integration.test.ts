@@ -1,3 +1,4 @@
+// Devnet test harness pattern adapted from cardano-init v0.6.1 (Apache-2.0, src/contract.integration.test.ts).
 import { spawn } from "node:child_process";
 import {
   existsSync,

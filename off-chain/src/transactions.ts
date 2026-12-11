@@ -270,6 +270,7 @@ export function refundRedeemer(): Data {
 
 // --------------------------- Slot & TTL helpers ------------------------------
 
+// Devnet slot-clock helper adapted from cardano-init v0.6.1 (Apache-2.0, src/node.ts); modified for Cardao Build.
 /** Resolve the private chain's slot clock from its own genesis and latest block. */
 export async function resolveCampaignNetwork(
   network: "devnet" | "mainnet" | "preprod" | "preview",

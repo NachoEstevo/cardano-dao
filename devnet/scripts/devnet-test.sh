@@ -1,4 +1,5 @@
 # Ephemeral Yaci devnet lifecycle for `just test`.
+# Adapted from cardano-init v0.6.1 (Apache-2.0); modified for Cardao Build.
 #
 # Starts a throwaway devnet, waits until its Blockfrost-compatible API is
 # serving, runs the integration test against it, then ALWAYS tears it down —

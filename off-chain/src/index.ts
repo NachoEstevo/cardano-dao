@@ -1,3 +1,5 @@
+// Adapted from cardano-init v0.6.1 (Apache-2.0); modified for Cardao Build.
+//
 // Library entry point. Re-exports the browser-safe core so the package can be
 // imported from a backend or a frontend:
 //

@@ -1,5 +1,7 @@
 # Devnet — Yaci DevKit
 
+<!-- Adapted from cardano-init v0.6.1 (Apache-2.0); modified for Cardao Build. -->
+
 [Yaci DevKit](https://devkit.yaci.xyz) runs a private Cardano **devnet** on your
 machine: a local node plus the **Yaci Store** indexer, which exposes a
 **Blockfrost-compatible API** (`http://localhost:8080/api/v1/`). You deploy and

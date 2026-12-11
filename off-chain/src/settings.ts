@@ -53,6 +53,7 @@ import {
   sameAddress,
 } from "./datum.js";
 
+// Adapted from cardano-init v0.6.1 (Apache-2.0); modified for Cardao Build.
 // Version note: @contracts-library/meshjs (package.json) ships the Settings
 // validator that the on-chain code reads through contracts-library-aiken
 // (../on-chain/aiken.toml). Bump the two together.

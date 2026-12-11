@@ -1,4 +1,5 @@
 // Integration smoke test for the local Yaci DevKit devnet.
+// Adapted from cardano-init v0.6.1 (Apache-2.0); modified for Cardao Build.
 //
 // Standalone by design: no npm install, no dependencies — just Node's built-in
 // fetch (Node 18+). It exercises the seam the rest of the project relies on:

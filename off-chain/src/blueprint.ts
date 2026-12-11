@@ -2,6 +2,7 @@ import { applyCborEncoding, resolveScriptHash } from "@meshsdk/core";
 
 import { bundledBlueprint } from "./blueprint.generated.js";
 
+// Adapted from cardano-init v0.6.1 (Apache-2.0, src/contract.ts); modified for Cardao Build.
 // Loader for the CIP-57 Plutus blueprint inlined at build time from
 // ../blueprint/plutus.json by scripts/bundle-blueprint.mjs. No Node-only
 // imports are used so frontends can import this module directly.

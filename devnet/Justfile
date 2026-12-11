@@ -1,5 +1,5 @@
 # Devnet component (Yaci DevKit) — local devnet + integration smoke test
-# Part of cardao-build
+# Part of cardao-build (adapted from cardano-init v0.6.1, Apache-2.0; modified for Cardao Build)
 #
 # This component lives at devnet/, so the project root is one level up (../).
 #

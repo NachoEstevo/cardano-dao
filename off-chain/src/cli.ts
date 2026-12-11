@@ -1,3 +1,4 @@
+// Adapted from cardano-init v0.6.1 (Apache-2.0); modified for Cardao Build.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 

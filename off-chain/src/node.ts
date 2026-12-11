@@ -20,6 +20,7 @@ import {
   validateSettingsDeployment,
 } from "./settings.js";
 
+// Adapted from cardano-init v0.6.1 (Apache-2.0); modified for Cardao Build.
 // Node-only helpers: reading configuration from the environment, persisting the
 // Settings deployment, and wiring up a provider + wallet. Importing this in a
 // browser bundle would pull in `node:fs` (via dotenv); frontends import the
