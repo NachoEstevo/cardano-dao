@@ -1,0 +1,197 @@
+export type WalletErrorKind =
+  | "user-declined"
+  | "insufficient-balance"
+  | "missing-collateral"
+  | "wrong-network"
+  | "provider-unreachable"
+  | "expired-transaction"
+  | "stale-utxo"
+  | "wallet-missing"
+  | "unknown";
+
+export interface MappedError {
+  readonly kind: WalletErrorKind;
+  readonly title: string;
+  readonly message: string;
+  readonly action: string;
+}
+
+interface ErrorShape {
+  readonly code?: unknown;
+  readonly info?: unknown;
+  readonly message?: unknown;
+  readonly name?: unknown;
+  readonly cause?: unknown;
+  readonly status?: unknown;
+}
+
+function readErrorShape(error: unknown): ErrorShape {
+  if (typeof error === "object" && error !== null) {
+    return error as ErrorShape;
+  }
+  return {};
+}
+
+function collectErrorText(error: unknown, depth = 0): string {
+  if (depth > 3 || error == null) return "";
+  if (typeof error === "string") return error;
+  if (error instanceof Error) {
+    const causeText = "cause" in error ? collectErrorText(error.cause, depth + 1) : "";
+    return `${error.name} ${error.message} ${causeText}`.trim();
+  }
+  if (typeof error === "object") {
+    const shape = readErrorShape(error);
+    const parts: string[] = [];
+    if (typeof shape.name === "string") parts.push(shape.name);
+    if (typeof shape.code === "string" || typeof shape.code === "number") {
+      parts.push(String(shape.code));
+    }
+    if (typeof shape.info === "string") parts.push(shape.info);
+    if (typeof shape.message === "string") parts.push(shape.message);
+    if (shape.cause !== undefined) parts.push(collectErrorText(shape.cause, depth + 1));
+    return parts.join(" ").trim();
+  }
+  return String(error);
+}
+
+/**
+ * Translate raw CIP-30 wallet, Mesh TxBuilder, and chain provider errors
+ * into plain English messages without exposing internal URLs or keys.
+ */
+export function mapChainError(error: unknown): MappedError {
+  const shape = readErrorShape(error);
+  const codeStr = typeof shape.code === "string" ? shape.code.toUpperCase() : "";
+  const codeNum = typeof shape.code === "number" ? shape.code : null;
+  const text = collectErrorText(error);
+  const lower = text.toLowerCase();
+
+  // CIP-30 user declined (TxSignError.UserDeclined = 2, APIError.Refused = -3, DataSignError.UserDeclined = 3)
+  if (
+    codeNum === -3 ||
+    (codeNum === 2 && /declin|cancel|reject|sign|user/i.test(lower)) ||
+    /user declined|user rejected|user cancel|declined to sign|request was rejected|txsignerror.*2|refused by user/i.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: "user-declined",
+      title: "Signature declined",
+      message: "You cancelled the request in your Cardano wallet.",
+      action: "Retry the action when you are ready to approve it in your wallet.",
+    };
+  }
+
+  // Wrong network (Mainnet vs Preprod / Preview)
+  if (
+    codeStr === "NETWORK_MISMATCH" ||
+    /network.?mismatch|wrong network|mainnet.*preprod|preprod.*mainnet|different test network|expected network/i.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: "wrong-network",
+      title: "Wrong Cardano network",
+      message: "Your wallet is connected to a different Cardano network than this app expects.",
+      action: "Switch your wallet extension to Cardano Preprod and reconnect.",
+    };
+  }
+
+  // Missing or unusable collateral
+  if (
+    codeStr === "INSUFFICIENT_COLLATERAL" ||
+    codeStr === "INVALID_COLLATERAL" ||
+    /collateral|no pure ada utxo/i.test(lower)
+  ) {
+    return {
+      kind: "missing-collateral",
+      title: "Collateral is not set",
+      message: "Your wallet does not have an ADA-only collateral UTxO available for script transactions.",
+      action: "Set collateral (usually 5 tADA) in your wallet settings, then try again.",
+    };
+  }
+
+  // Insufficient balance or below min-UTxO
+  if (
+    codeStr === "INSUFFICIENT_FUNDS" ||
+    codeStr === "OUTPUT_BELOW_MIN_COIN" ||
+    /insufficient.?funds|not enough ada|not enough lovelace|utxo balance insufficient|wallet has no ada|no utxos/i.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: "insufficient-balance",
+      title: "Insufficient tADA balance",
+      message: "Your wallet does not hold enough tADA to cover the amount, minimum UTxO deposit, and network fee.",
+      action: "Request test ADA from the Cardano Preprod faucet and retry.",
+    };
+  }
+
+  // Expired or outside validity window
+  if (
+    codeStr === "NOT_YET_VALID" ||
+    codeStr === "CONFIRM_TIMEOUT" ||
+    codeStr === "EXPIRED" ||
+    /outsidevalidityinterval|expired|validity interval|ttl|slot.*passed|transaction timed out/i.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: "expired-transaction",
+      title: "Transaction window expired",
+      message: "The transaction validity window closed before it was included on chain.",
+      action: "Rebuild the transaction so it uses the current slot and sign again.",
+    };
+  }
+
+  // Stale or already-spent UTxO (concurrent campaign update)
+  if (
+    codeStr === "UTXO_NOT_FOUND" ||
+    /badinputsutxo|unknown transaction input|input.*already spent|utxo.*not found/i.test(lower)
+  ) {
+    return {
+      kind: "stale-utxo",
+      title: "Chain state changed",
+      message: "One of the UTxOs in this transaction was already spent by a newer transaction.",
+      action: "Refresh the latest chain state and build the transaction again.",
+    };
+  }
+
+  // Missing wallet extension
+  if (/no cardano wallet|wallet.*not found|extension.*not installed/i.test(lower)) {
+    return {
+      kind: "wallet-missing",
+      title: "Wallet extension not found",
+      message: "No compatible CIP-30 Cardano wallet extension responded in this browser.",
+      action: "Install a Cardano wallet (such as Eternl, Lace, or Yoroi) configured for Preprod and reload.",
+    };
+  }
+
+  // Provider unreachable / network failure / rate limit / auth
+  if (
+    codeStr === "PROVIDER_FAILED" ||
+    shape.status === 401 ||
+    shape.status === 403 ||
+    shape.status === 429 ||
+    shape.status === 502 ||
+    shape.status === 503 ||
+    shape.status === 504 ||
+    /failed to fetch|network error|econnrefused|enotfound|etimedout|http 401|http 403|http 429|http 50\d|cors|provider.*unreachable|unauthorized auth token|rate limit/i.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: "provider-unreachable",
+      title: "Chain provider unreachable",
+      message: "The browser could not read from the configured Cardano endpoint.",
+      action:
+        "Check your network connection, confirm your Demeter key if you entered one, or wait briefly for Koios rate limits to clear.",
+    };
+  }
+
+  return {
+    kind: "unknown",
+    title: "Action could not be completed",
+    message: "The wallet or chain provider returned an unexpected error.",
+    action: "Check your wallet network and balance, then try again.",
+  };
+}

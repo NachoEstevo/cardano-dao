@@ -1,0 +1,210 @@
+export const LOVELACE_PER_ADA = 1_000_000n;
+export const PROTOCOL_FEE_DENOMINATOR = 10_000n;
+export const DEFAULT_PROTOCOL_FEE_BPS = 200n; // 2%
+export const MIN_PROTOCOL_FEE_LOVELACE = 2_000_000n; // Spec: fee under 2 ada is zero
+
+export interface FormatAdaOptions {
+  readonly unit?: "tADA" | "ADA";
+  readonly maxDecimals?: number;
+  readonly nonBreakingSpace?: boolean;
+}
+
+function addThousandsSeparators(digits: string): string {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/**
+ * Format lovelace as exact ADA / tADA using bigint arithmetic (no floating point drift).
+ */
+export function formatAda(lovelace: bigint, options: FormatAdaOptions = {}): string {
+  const unit = options.unit ?? "tADA";
+  const maxDecimals = Math.min(6, Math.max(0, options.maxDecimals ?? 6));
+  const sep = options.nonBreakingSpace ? "\u00A0" : " ";
+
+  const negative = lovelace < 0n;
+  const abs = negative ? -lovelace : lovelace;
+  const whole = abs / LOVELACE_PER_ADA;
+  const fracRaw = (abs % LOVELACE_PER_ADA).toString().padStart(6, "0").slice(0, maxDecimals);
+  const fracTrimmed = fracRaw.replace(/0+$/, "");
+
+  const prefix = negative ? "-" : "";
+  const wholeText = addThousandsSeparators(whole.toString());
+  const numberText = fracTrimmed ? `${wholeText}.${fracTrimmed}` : wholeText;
+  return `${prefix}${numberText}${sep}${unit}`;
+}
+
+export function formatAdaNumber(lovelace: bigint, maxDecimals = 6): string {
+  const negative = lovelace < 0n;
+  const abs = negative ? -lovelace : lovelace;
+  const whole = abs / LOVELACE_PER_ADA;
+  const fracRaw = (abs % LOVELACE_PER_ADA).toString().padStart(6, "0").slice(0, maxDecimals);
+  const fracTrimmed = fracRaw.replace(/0+$/, "");
+  const prefix = negative ? "-" : "";
+  const wholeText = addThousandsSeparators(whole.toString());
+  return fracTrimmed ? `${prefix}${wholeText}.${fracTrimmed}` : `${prefix}${wholeText}`;
+}
+
+export function shortenAddress(address: string, head = 12, tail = 8): string {
+  if (address.length <= head + tail + 3) return address;
+  return `${address.slice(0, head)}...${address.slice(-tail)}`;
+}
+
+export function shortenHash(hash: string, head = 10, tail = 8): string {
+  if (hash.length <= head + tail + 3) return hash;
+  return `${hash.slice(0, head)}...${hash.slice(-tail)}`;
+}
+
+/**
+ * Spec rule: the fee of a payment is floor(payment * fee / 10,000).
+ * A fee under 2 ADA is zero because the ledger rejects tiny outputs.
+ */
+export function computeProtocolFee(
+  paymentLovelace: bigint,
+  feeBps: bigint = DEFAULT_PROTOCOL_FEE_BPS,
+): bigint {
+  if (paymentLovelace <= 0n || feeBps <= 0n) return 0n;
+  const rawFee = (paymentLovelace * feeBps) / PROTOCOL_FEE_DENOMINATOR;
+  return rawFee < MIN_PROTOCOL_FEE_LOVELACE ? 0n : rawFee;
+}
+
+export interface WorkedMilestone {
+  readonly id: string;
+  readonly name: string;
+  readonly unitPriceLovelace: bigint;
+  readonly grossLovelace: bigint;
+  readonly developerLovelace: bigint;
+  readonly protocolFeeLovelace: bigint;
+}
+
+export interface WorkedExampleOutcome {
+  readonly id: "funding-shortfall" | "first-milestone-missed" | "second-milestone-missed" | "both-paid";
+  readonly label: string;
+  readonly summary: string;
+  readonly anaUnits: number;
+  readonly brunoUnits: number;
+  readonly paidMilestones: number;
+  readonly developerLovelace: bigint;
+  readonly protocolLovelace: bigint;
+  readonly anaRefundLovelace: bigint;
+  readonly brunoRefundLovelace: bigint;
+  readonly totalPooledLovelace: bigint;
+}
+
+export const WORKED_EXAMPLE_SPEC = {
+  goalUnits: 100,
+  unitPriceLovelace: 10n * LOVELACE_PER_ADA,
+  feeBps: DEFAULT_PROTOCOL_FEE_BPS,
+  milestones: [
+    { id: "m1", name: "Milestone 1", unitPriceLovelace: 3n * LOVELACE_PER_ADA },
+    { id: "m2", name: "Milestone 2", unitPriceLovelace: 7n * LOVELACE_PER_ADA },
+  ] as const,
+  contributors: [
+    { name: "Ana", units: 25 },
+    { name: "Bruno", units: 75 },
+  ] as const,
+};
+
+export function getWorkedMilestones(): readonly WorkedMilestone[] {
+  const goal = BigInt(WORKED_EXAMPLE_SPEC.goalUnits);
+  return WORKED_EXAMPLE_SPEC.milestones.map((m) => {
+    const grossLovelace = goal * m.unitPriceLovelace;
+    const protocolFeeLovelace = computeProtocolFee(grossLovelace, WORKED_EXAMPLE_SPEC.feeBps);
+    return {
+      id: m.id,
+      name: m.name,
+      unitPriceLovelace: m.unitPriceLovelace,
+      grossLovelace,
+      developerLovelace: grossLovelace - protocolFeeLovelace,
+      protocolFeeLovelace,
+    };
+  });
+}
+
+export function calculateWorkedOutcome(params: {
+  readonly id: WorkedExampleOutcome["id"];
+  readonly label: string;
+  readonly summary: string;
+  readonly anaUnits: number;
+  readonly brunoUnits: number;
+  readonly paidMilestones: number;
+}): WorkedExampleOutcome {
+  const milestones = WORKED_EXAMPLE_SPEC.milestones;
+  const totalPricePerUnit = milestones.reduce((acc, m) => acc + m.unitPriceLovelace, 0n);
+  const soldUnits = BigInt(params.anaUnits + params.brunoUnits);
+  const totalPooledLovelace = soldUnits * totalPricePerUnit;
+
+  let developerLovelace = 0n;
+  let protocolLovelace = 0n;
+
+  for (let i = 0; i < params.paidMilestones && i < milestones.length; i++) {
+    const milestone = milestones[i];
+    if (!milestone) continue;
+    const gross = BigInt(WORKED_EXAMPLE_SPEC.goalUnits) * milestone.unitPriceLovelace;
+    const fee = computeProtocolFee(gross, WORKED_EXAMPLE_SPEC.feeBps);
+    developerLovelace += gross - fee;
+    protocolLovelace += fee;
+  }
+
+  let unpaidRate = 0n;
+  for (let i = params.paidMilestones; i < milestones.length; i++) {
+    const milestone = milestones[i];
+    if (!milestone) continue;
+    unpaidRate += milestone.unitPriceLovelace;
+  }
+
+  const anaRefundLovelace = BigInt(params.anaUnits) * unpaidRate;
+  const brunoRefundLovelace = BigInt(params.brunoUnits) * unpaidRate;
+
+  return {
+    id: params.id,
+    label: params.label,
+    summary: params.summary,
+    anaUnits: params.anaUnits,
+    brunoUnits: params.brunoUnits,
+    paidMilestones: params.paidMilestones,
+    developerLovelace,
+    protocolLovelace,
+    anaRefundLovelace,
+    brunoRefundLovelace,
+    totalPooledLovelace,
+  };
+}
+
+export const WORKED_EXAMPLE_OUTCOMES: readonly WorkedExampleOutcome[] = [
+  calculateWorkedOutcome({
+    id: "funding-shortfall",
+    label: "Funding closed at 99 units, 74 of them Bruno's",
+    summary:
+      "The funding deadline passes one unit short of the 100-unit goal. Anyone can send one refund transaction returning every contributor's full deposit with zero protocol fee.",
+    anaUnits: 25,
+    brunoUnits: 74,
+    paidMilestones: 0,
+  }),
+  calculateWorkedOutcome({
+    id: "first-milestone-missed",
+    label: "All units sold, first milestone never paid",
+    summary:
+      "All 100 units are sold, but approvers do not pay Milestone 1 by its deadline. Anyone can trigger the refund so Ana recovers 250 tADA and Bruno recovers 750 tADA.",
+    anaUnits: 25,
+    brunoUnits: 75,
+    paidMilestones: 0,
+  }),
+  calculateWorkedOutcome({
+    id: "second-milestone-missed",
+    label: "First milestone paid, second never paid",
+    summary:
+      "Approvers release Milestone 1 (300 tADA: 294 to the developer and 6 to the protocol). Milestone 2 misses its deadline, so the remaining 700 tADA splits proportionally: 175 to Ana and 525 to Bruno.",
+    anaUnits: 25,
+    brunoUnits: 75,
+    paidMilestones: 1,
+  }),
+  calculateWorkedOutcome({
+    id: "both-paid",
+    label: "Both milestones paid",
+    summary:
+      "Approvers sign both deliveries. The developer receives 980 tADA across the two payouts, the protocol receives 20 tADA (2%), and the campaign closes while returning the reserve to the sponsor.",
+    anaUnits: 25,
+    brunoUnits: 75,
+    paidMilestones: 2,
+  }),
+];

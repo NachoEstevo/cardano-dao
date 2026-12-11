@@ -8,4 +8,6 @@ export interface BuildChainConfig {
   readonly hasClientDemeterKey: boolean;
 }
 
-declare const __CARDAO_CHAIN_CONFIG__: BuildChainConfig;
+declare global {
+  const __CARDAO_CHAIN_CONFIG__: BuildChainConfig;
+}

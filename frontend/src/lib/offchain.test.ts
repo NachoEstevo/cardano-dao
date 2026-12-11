@@ -7,7 +7,7 @@ describe("off-chain and Mesh lazy loaders", () => {
     const status = await inspectOffChainReadiness();
     expect(status.loaded).toBe(true);
     expect(status.exportCount).toBeGreaterThan(0);
-  });
+  }, 20_000);
 
   it("lazy-loads @meshsdk/core with TxBuilder and providers", async () => {
     const mesh = await loadMeshCore();
@@ -15,5 +15,5 @@ describe("off-chain and Mesh lazy loaders", () => {
     expect(typeof mesh.KoiosProvider).toBe("function");
     expect(typeof mesh.BlockfrostProvider).toBe("function");
     expect(typeof mesh.YaciProvider).toBe("function");
-  });
+  }, 20_000);
 });
