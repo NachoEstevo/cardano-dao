@@ -273,10 +273,9 @@ function createChainProxyGuardPlugin(proxyMode: ProxyMode): Plugin {
     delete req.headers["x-forwarded-for"];
     delete req.headers["x-forwarded-host"];
     delete req.headers["x-forwarded-proto"];
-    if (proxyMode === "koios-proxy") {
-      // Mesh sends an empty Bearer header for custom Koios URLs.
-      delete req.headers.authorization;
-    }
+    // Provider credentials are configured on the proxy. Strip page credentials
+    // and the empty Bearer header Mesh sends for custom Koios URLs.
+    delete req.headers.authorization;
     if ((req.method ?? "GET").toUpperCase() === "POST" && decision.maxBodyBytes !== undefined) {
       let seen = 0;
       const limit = decision.maxBodyBytes;
