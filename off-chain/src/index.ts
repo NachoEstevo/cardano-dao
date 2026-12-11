@@ -9,6 +9,7 @@
 export * from "./blueprint.js";
 export * from "./campaign.js";
 export * from "./cosign.js";
+export { inspectCosignTxStrict, type StrictCosignContext } from "./cosign-strict.js";
 export * from "./deployments.js";
 export * from "./protocol.js";
 export * from "./settings.js";
