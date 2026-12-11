@@ -127,15 +127,16 @@ export function createPracticeCampaignDraft(params: {
 
   const note = usedFallbackDeveloper
     ? "Pre-filled a 10 tADA practice campaign (+10 min funding, +20 min milestone). " +
-      "Because the contract forbids the developer and an approver from sharing a payment key, " +
-      "the developer field uses a separate Preprod test recipient address that you can replace with any second Preprod wallet address."
+      "The default developer is a separate test address. To keep the test ADA, let the milestone " +
+      "deadline pass and submit a refund, or enter a different developer address you control before creating the campaign."
     : "Pre-filled a 10 tADA practice campaign (+10 min funding, +20 min milestone) using a secondary address from your wallet with a distinct payment credential for the developer field.";
 
   return {
     draft: {
-      title: "Preprod practice campaign",
-      brief:
-        "10 tADA practice run: contribute 10 tADA (5 units), then approve the milestone payout or wait for the deadline refund.",
+      title: "Practice campaign",
+      brief: usedFallbackDeveloper
+        ? "10 tADA practice run. Contribute 10 tADA (5 units), then wait for the milestone deadline and submit a refund. A milestone payment sends the test ADA to the developer address."
+        : "10 tADA practice run. Contribute 10 tADA (5 units), then approve the milestone payout or wait for the deadline refund.",
       developer: developerAddr,
       sponsor,
       approvers,

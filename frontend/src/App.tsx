@@ -232,15 +232,18 @@ export function App() {
               size="sm"
               pill
               onClick={() => setWalletDialogOpen(true)}
+              className="wallet-trigger"
             >
-              {wallet.session
-                ? wallet.session.balanceReadError
-                  ? `${wallet.session.walletName} (balance unreadable)`
-                  : `${wallet.session.walletName} (${formatAda(wallet.session.balanceLovelace, {
-                      maxDecimals: 1,
-                      unit: wallet.session.networkId === 1 ? "ADA" : "tADA",
-                    })})`
-                : "Connect wallet"}
+              <span className="wallet-trigger__label">
+                {wallet.session
+                  ? wallet.session.balanceReadError
+                    ? `${wallet.session.walletName} (balance unreadable)`
+                    : `${wallet.session.walletName} (${formatAda(wallet.session.balanceLovelace, {
+                        maxDecimals: 1,
+                        unit: wallet.session.networkId === 1 ? "ADA" : "tADA",
+                      })})`
+                  : "Connect wallet"}
+              </span>
             </Button>
           </div>
         </div>
@@ -306,9 +309,7 @@ export function App() {
                     </a>
                   </div>
                   <p className="hero__caveat">
-                    Preprod testnet only. Unaudited protocol in development. Public Preprod
-                    deployment is pending; supply a session deployment under Campaigns to test
-                    against a devnet or test instance.
+                    Use test ADA for contributions. The contracts are unaudited.
                   </p>
                 </div>
 
@@ -471,7 +472,7 @@ export function App() {
         <div className="container site-footer__inner">
           <span>Cardao Build</span>
           <span>
-            Preprod test funds only. Unaudited contracts. Specification in spec/campaign.md.
+            Test funds only. Specification in spec/campaign.md.
           </span>
         </div>
       </footer>

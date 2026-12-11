@@ -98,6 +98,8 @@ export function CampaignDetailView({
       setError(null);
     }
   }, [initialLive, protocolState, loadCampaign]);
+  const walletPositions = positions.filter((position) => position.isConnectedWallet);
+  const walletRefund = walletPositions.reduce((sum, position) => sum + position.recoverableLovelace, 0n);
 
   const overview = useMemo(
     () => (live ? computeCampaignOverview(live.campaign, clockMs) : null),
@@ -239,6 +241,45 @@ export function CampaignDetailView({
             may have already completed, refunded, or belong to a different deployment.
           </Notice>
         ) : (
+          <>
+            <Card title="What happens to my contribution?">
+              <div className="stack-sm">
+                {overview.stage.kind === "funding" ? (
+                  <p>
+                    Your contribution stays in the campaign. If it falls short of {overview.goal} units
+                    by {formatUtcDateTime(live.campaign.terms.fundingDeadline)}, anyone can send all
+                    contributors their full deposits back.
+                  </p>
+                ) : overview.stage.kind === "active" && overview.stage.nextDeadlineMs !== null ? (
+                  <p>
+                    Approvers can release the next payment to the developer. If it is unpaid at{" "}
+                    {formatUtcDateTime(overview.stage.nextDeadlineMs)}, anyone can send each contributor
+                    their remaining share.
+                  </p>
+                ) : overview.stage.kind === "refund-due" ? (
+                  <p>
+                    The campaign missed its deadline. Anyone can send the remaining funds back to
+                    every contributor’s refund address.
+                  </p>
+                ) : null}
+                <dl className="kv-list">
+                  <dt>Contributor funds held</dt>
+                  <dd className="tabular">{formatAda(live.lovelace - live.campaign.terms.reserve, { unit })}</dd>
+                  <dt>Refund per unit</dt>
+                  <dd className="tabular">{formatAda(overview.remainingRate, { unit })}</dd>
+                  {walletPositions.length > 0 ? (
+                    <>
+                      <dt>Your share if refunded now</dt>
+                      <dd className="tabular">{formatAda(walletRefund, { unit })}</dd>
+                    </>
+                  ) : null}
+                </dl>
+                <p className="field__hint">
+                  Each milestone payment reduces the refundable amount. The protocol fee applies to
+                  payouts only. The sponsor’s reserve returns to them when the campaign closes.
+                </p>
+              </div>
+            </Card>
           <div className="detail-grid">
             <div className="stack-lg">
               <Card title="Campaign brief and immutable terms">
@@ -437,6 +478,7 @@ export function CampaignDetailView({
               />
             </div>
           </div>
+          </>
         )}
       </div>
     </section>
