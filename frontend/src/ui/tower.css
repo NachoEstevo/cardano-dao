@@ -1,0 +1,263 @@
+/*
+ * Buildings. --hue is the color of the walls and --sky the color behind them.
+ * Both come from the campaign. Light is day and dark is night.
+ */
+.scene {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: light-dark(oklch(0.91 0.065 var(--sky)), oklch(0.27 0.07 var(--sky)));
+}
+
+.scene__tower {
+  position: relative;
+  width: auto;
+  height: 100%;
+  margin-inline: auto;
+}
+
+.sky {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.sky__cloud {
+  fill: light-dark(rgb(255 255 255 / 0.8), transparent);
+}
+
+.sky__star {
+  fill: light-dark(transparent, rgb(255 255 255 / 0.75));
+}
+
+.sky__sun {
+  fill: light-dark(#fff3b8, #f4efd9);
+}
+
+.tower-svg {
+  display: block;
+  overflow: visible;
+}
+
+.tower__wall-left {
+  fill: light-dark(oklch(0.8 0.13 var(--hue)), oklch(0.53 0.13 var(--hue)));
+}
+
+.tower__wall-right {
+  fill: light-dark(oklch(0.66 0.145 var(--hue)), oklch(0.39 0.115 var(--hue)));
+}
+
+.tower__wall-top {
+  fill: light-dark(oklch(0.9 0.085 var(--hue)), oklch(0.64 0.12 var(--hue)));
+}
+
+.tower__terrace {
+  fill: light-dark(oklch(0.8 0.13 var(--hue)), oklch(0.53 0.13 var(--hue)));
+}
+
+.tower__glass-left {
+  fill: light-dark(#eef8ff, #272b45);
+}
+
+.tower__glass-right {
+  fill: light-dark(#bfdcf5, #1d2138);
+}
+
+.tower__glow {
+  fill: #ffe27a;
+}
+
+.tower__door {
+  fill: oklch(0.28 0.05 var(--hue));
+}
+
+.tower__awning {
+  fill: var(--brand);
+}
+
+.tower__garden,
+.tower__lawn {
+  fill: light-dark(#bfe0a6, #37614a);
+}
+
+/* Raised but not delivered: a structure with no walls */
+.tower__void-left {
+  fill: light-dark(oklch(0.6 0.09 var(--hue)), oklch(0.34 0.06 var(--hue)));
+}
+
+.tower__void-right {
+  fill: light-dark(oklch(0.48 0.09 var(--hue)), oklch(0.26 0.05 var(--hue)));
+}
+
+.tower__beam-left {
+  fill: light-dark(#f1efe9, #a8a9b3);
+}
+
+.tower__beam-right {
+  fill: light-dark(#cfccc4, #7b7c88);
+}
+
+.tower__void-top,
+.tower__deck {
+  fill: light-dark(#fbfaf6, #c2c3cb);
+}
+
+.tower__part--yours .tower__beam-left,
+.tower__part--yours .tower__deck {
+  fill: var(--brand);
+}
+
+.tower__part--yours .tower__beam-right {
+  fill: #e0a800;
+}
+
+/* Not raised yet: a dashed plan */
+.tower__plan-left,
+.tower__plan-right,
+.tower__plan-top {
+  fill: light-dark(oklch(0.55 0.13 var(--hue) / 0.1), oklch(0.74 0.12 var(--hue) / 0.1));
+  stroke: light-dark(oklch(0.5 0.13 var(--hue)), oklch(0.78 0.12 var(--hue)));
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  stroke-dasharray: 4 3;
+}
+
+.tower__plan-floors {
+  fill: none;
+  stroke: light-dark(oklch(0.5 0.13 var(--hue) / 0.35), oklch(0.78 0.12 var(--hue) / 0.35));
+  stroke-width: 0.8;
+}
+
+/* Going back to contributors: boarded up, with tape around it */
+.tower__shut-left {
+  fill: light-dark(#b9b6b1, #55575f);
+}
+
+.tower__shut-right {
+  fill: light-dark(#989590, #3e4047);
+}
+
+.tower__shut-top {
+  fill: light-dark(#cfccc7, #6a6c75);
+}
+
+.tower__boarded {
+  fill: rgb(0 0 0 / 0.32);
+}
+
+.tower__tape path {
+  fill: var(--brand);
+}
+
+.tower__tape .tower__tape-stripe {
+  fill: var(--brand-ink);
+}
+
+.tower__lot-top {
+  fill: light-dark(#f4f1ea, #565a66);
+}
+
+.tower__lot-left {
+  fill: light-dark(#dcd6ca, #3b3e48);
+}
+
+.tower__lot-right {
+  fill: light-dark(#c4bcad, #2c2f37);
+}
+
+.tower__shade {
+  fill: light-dark(rgb(20 30 20 / 0.13), rgb(0 0 0 / 0.28));
+}
+
+.tower__trunk {
+  stroke: light-dark(#8a6a4a, #5c4836);
+  stroke-width: 2.4;
+}
+
+.tower__leaf {
+  fill: light-dark(#4fa46a, #3f8a5b);
+}
+
+.tower__leaf-light {
+  fill: light-dark(#78c48b, #5cab78);
+}
+
+.tower__crane path {
+  fill: none;
+  stroke: #f5b301;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.tower__crane .tower__crane-weight {
+  fill: #f5b301;
+}
+
+.tower__flag path {
+  fill: none;
+  stroke: light-dark(#8d8577, #a8a9b3);
+  stroke-width: 1.8;
+}
+
+.tower__flag .tower__flag-cloth {
+  fill: #ff5a4f;
+  stroke: none;
+}
+
+.city {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.city__ground {
+  fill: light-dark(#6f7480, #23262e);
+}
+
+.city__side-left {
+  fill: light-dark(#b98b5e, #4b3b33);
+}
+
+.city__side-right {
+  fill: light-dark(#94693f, #382b26);
+}
+
+.city__street {
+  fill: none;
+  stroke: light-dark(#f5f5f0, #7d8290);
+  stroke-width: 1.4;
+  stroke-dasharray: 7 7;
+}
+
+.city__water {
+  fill: light-dark(#8fd3f2, #2b5f86);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .city__rise {
+    animation: city-rise 700ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  .tower__hook {
+    animation: tower-hook 6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes city-rise {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+
+@keyframes tower-hook {
+  from {
+    transform: translateX(-16px);
+  }
+
+  to {
+    transform: translateX(10px);
+  }
+}
