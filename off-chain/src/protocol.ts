@@ -369,30 +369,23 @@ function scriptRefHash(scriptRefCbor: string): string | null {
   }
 }
 
-/**
- * Check whether `utxo` is a tokenless output at `protocol.address` carrying a
- * reference script whose hash explicitly matches `protocol.scriptHash`.
- */
-export function isMatchingReferenceScriptUtxo(
+function referenceScriptStatus(
   utxo: UTxO,
   protocol: CampaignProtocol,
-): boolean {
-  if (!sameAddress(utxo.output.address, protocol.address)) return false;
+): "verified" | "unverified" | "unrelated" {
+  if (!sameAddress(utxo.output.address, protocol.address)) return "unrelated";
   // Must be tokenless so the campaign spending validator can never spend it.
-  if (utxo.output.amount.some((a) => a.unit !== "lovelace")) return false;
+  if (utxo.output.amount.some((a) => a.unit !== "lovelace")) return "unrelated";
+  const declaredHash = utxo.output.scriptHash?.toLowerCase();
+  if (utxo.output.scriptRef && scriptRefHash(utxo.output.scriptRef) === protocol.scriptHash) {
+    return declaredHash && declaredHash !== protocol.scriptHash ? "unverified" : "verified";
+  }
+  return declaredHash === protocol.scriptHash ? "unverified" : "unrelated";
+}
 
-  const declaredHash = utxo.output.scriptHash
-    ? utxo.output.scriptHash.toLowerCase()
-    : undefined;
-  const refCbor = utxo.output.scriptRef || undefined;
-  if (declaredHash === undefined && refCbor === undefined) return false;
-  if (declaredHash !== undefined && declaredHash !== protocol.scriptHash) {
-    return false;
-  }
-  if (refCbor !== undefined && scriptRefHash(refCbor) !== protocol.scriptHash) {
-    return false;
-  }
-  return true;
+/** Verify the address, assets and actual Plutus V3 bytes before using a reference. */
+export function isMatchingReferenceScriptUtxo(utxo: UTxO, protocol: CampaignProtocol): boolean {
+  return referenceScriptStatus(utxo, protocol) === "verified";
 }
 
 /**
@@ -406,15 +399,20 @@ export async function findReferenceScript(
   hint?: ReferenceScriptLocation,
 ): Promise<UTxO | null> {
   const utxos = await fetchAddressUtxosChecked(fetcher, protocol.address);
-  if (hint !== undefined) {
-    const hintedHash = hint.txHash.toLowerCase();
-    const hinted = utxos.find(
-      (u) =>
-        u.input.txHash.toLowerCase() === hintedHash &&
-        u.input.outputIndex === hint.outputIndex &&
-        isMatchingReferenceScriptUtxo(u, protocol),
-    );
-    if (hinted !== undefined) return hinted;
+  let first: UTxO | null = null;
+  let unverified = false;
+  for (const utxo of utxos) {
+    const status = referenceScriptStatus(utxo, protocol);
+    if (status === "unverified") unverified = true;
+    if (status !== "verified") continue;
+    if (!hint || (
+      utxo.input.txHash.toLowerCase() === hint.txHash.toLowerCase() &&
+      utxo.input.outputIndex === hint.outputIndex
+    )) return utxo;
+    first ??= utxo;
   }
-  return utxos.find((u) => isMatchingReferenceScriptUtxo(u, protocol)) ?? null;
+  if (first === null && unverified) {
+    throw new Error("Cannot verify the campaign reference script bytes reported by the provider.");
+  }
+  return first;
 }

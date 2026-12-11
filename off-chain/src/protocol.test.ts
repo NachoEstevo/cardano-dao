@@ -28,6 +28,7 @@ import {
   findReferenceScript,
   getCampaign,
   hasCampaignValidator,
+  isMatchingReferenceScriptUtxo,
   listCampaigns,
   parseLiveCampaign,
   resolveCampaignProtocol,
@@ -441,13 +442,18 @@ describe("listCampaigns, getCampaign and findReferenceScript", () => {
       },
     };
 
-    const onlyBad = mockFetcher(
-      vi.fn(async () => [tokenizedRef, wrongHashRef, spoofedHashRef]),
-    );
+    const onlyBad = mockFetcher(vi.fn(async () => [tokenizedRef, wrongHashRef]));
     expect(await findReferenceScript(onlyBad, realProtocol)).toBeNull();
+    const hashOnly = { ...goodRef1, output: { ...goodRef1.output, scriptRef: undefined } };
+    const inconsistent = { ...goodRef1, output: { ...goodRef1.output, scriptHash: otherProtocol.scriptHash } };
+    for (const incomplete of [hashOnly, spoofedHashRef, inconsistent]) {
+      expect(isMatchingReferenceScriptUtxo(incomplete, realProtocol)).toBe(false);
+      const fetcher = mockFetcher(vi.fn(async () => [incomplete]));
+      await expect(findReferenceScript(fetcher, realProtocol)).rejects.toThrow(/verify.*reference script/i);
+    }
 
     const withGood = mockFetcher(
-      vi.fn(async () => [tokenizedRef, wrongHashRef, goodRef1, goodRef2]),
+      vi.fn(async () => [tokenizedRef, wrongHashRef, hashOnly, goodRef1, goodRef2]),
     );
     expect(await findReferenceScript(withGood, realProtocol)).toEqual(goodRef1);
     expect(
