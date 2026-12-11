@@ -322,6 +322,18 @@ describe("listCampaigns, getCampaign and findReferenceScript", () => {
     expect(live[0]!.lovelace).toBe(260_000_000n);
     expect(live[0]!.campaign).toEqual(campaignA);
     expect(parseLiveCampaign(junkUtxos[0]!, protocol)).toBeNull();
+
+    // Live BlockfrostProvider / YaciProvider responses set scriptHash to null
+    // when no reference script is attached.
+    const liveProviderShapeUtxo: UTxO = {
+      ...validUtxoA,
+      output: {
+        ...validUtxoA.output,
+        scriptHash: null as unknown as string,
+      },
+    };
+    const parsedFromProvider = parseLiveCampaign(liveProviderShapeUtxo, protocol);
+    expect(parsedFromProvider?.id).toBe(tokenA);
   });
 
   it("distinguishes missing/closed campaign (null) from provider errors in getCampaign", async () => {

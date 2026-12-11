@@ -129,6 +129,14 @@ function lovelaceOf(utxo: UTxO): bigint {
   return item ? BigInt(item.quantity) : 0n;
 }
 
+function outputAt(utxos: UTxO[], index: number): UTxO {
+  const found = utxos.find((u) => u.input.outputIndex === index);
+  if (found === undefined) {
+    throw new Error(`Expected transaction output at index ${index}`);
+  }
+  return found;
+}
+
 function sumToAddress(utxos: UTxO[], address: string): bigint {
   return utxos
     .filter((u) => sameAddress(u.output.address, address))
@@ -411,16 +419,16 @@ function expectScriptRejection(error: unknown, label: string): void {
       referenceScriptUtxo: refScriptUtxo,
       live: liveEx,
     });
-    const refundExHash = await signAndConfirm(provider, refundEx.built);
+    const refundExHash = await signAndConfirm(provider, refundEx.built, sponsor.address);
 
     // Verify exact on-chain payouts: reserve to sponsor, 175 ada to Ana, 525 ada to Bruno.
     const refundExOutputs = await provider.fetchUTxOs(refundExHash);
-    expect(lovelaceOf(refundExOutputs[0]!)).toBe(exReserve);
-    expect(sameAddress(refundExOutputs[0]!.output.address, sponsor.address)).toBe(true);
-    expect(lovelaceOf(refundExOutputs[1]!)).toBe(175n * ADA);
-    expect(sameAddress(refundExOutputs[1]!.output.address, ana.address)).toBe(true);
-    expect(lovelaceOf(refundExOutputs[2]!)).toBe(525n * ADA);
-    expect(sameAddress(refundExOutputs[2]!.output.address, bruno.address)).toBe(true);
+    expect(lovelaceOf(outputAt(refundExOutputs, 0))).toBe(exReserve);
+    expect(sameAddress(outputAt(refundExOutputs, 0).output.address, sponsor.address)).toBe(true);
+    expect(lovelaceOf(outputAt(refundExOutputs, 1))).toBe(175n * ADA);
+    expect(sameAddress(outputAt(refundExOutputs, 1).output.address, ana.address)).toBe(true);
+    expect(lovelaceOf(outputAt(refundExOutputs, 2))).toBe(525n * ADA);
+    expect(sameAddress(outputAt(refundExOutputs, 2).output.address, bruno.address)).toBe(true);
     expect(await getCampaign(provider, protocol, exId)).toBeNull();
 
     // =========================================================================
@@ -523,7 +531,7 @@ function expectScriptRejection(error: unknown, label: string): void {
       provider,
     });
     const fullPay2Hash = await submitSignedTx({ tx: fp2s2.built, submitter: provider });
-    await waitForTx(provider, fullPay2Hash);
+    await waitForTx(provider, fullPay2Hash, sponsor.address);
 
     const fp1Outs = await provider.fetchUTxOs(fullPay1Hash);
     const fp2Outs = await provider.fetchUTxOs(fullPay2Hash);
@@ -535,8 +543,8 @@ function expectScriptRejection(error: unknown, label: string): void {
       sumToAddress(fp2Outs, feeRecipient.address);
     expect(totalDev).toBe(980n * ADA);
     expect(totalFee).toBe(20n * ADA);
-    expect(lovelaceOf(fp2Outs[0]!)).toBe(fullReserve);
-    expect(sameAddress(fp2Outs[0]!.output.address, sponsor.address)).toBe(true);
+    expect(lovelaceOf(outputAt(fp2Outs, 0))).toBe(fullReserve);
+    expect(sameAddress(outputAt(fp2Outs, 0).output.address, sponsor.address)).toBe(true);
     expect(await getCampaign(provider, protocol, fullId)).toBeNull();
 
     // =========================================================================
@@ -689,15 +697,15 @@ function expectScriptRejection(error: unknown, label: string): void {
       referenceScriptUtxo: refScriptUtxo,
       live: liveUf,
     });
-    const refundUfHash = await signAndConfirm(provider, refundUf.built);
+    const refundUfHash = await signAndConfirm(provider, refundUf.built, sponsor.address);
 
     const refundUfOutputs = await provider.fetchUTxOs(refundUfHash);
-    expect(lovelaceOf(refundUfOutputs[0]!)).toBe(ufReserve);
-    expect(sameAddress(refundUfOutputs[0]!.output.address, sponsor.address)).toBe(true);
-    expect(lovelaceOf(refundUfOutputs[1]!)).toBe(250n * ADA);
-    expect(sameAddress(refundUfOutputs[1]!.output.address, ana.address)).toBe(true);
-    expect(lovelaceOf(refundUfOutputs[2]!)).toBe(740n * ADA);
-    expect(sameAddress(refundUfOutputs[2]!.output.address, bruno.address)).toBe(true);
+    expect(lovelaceOf(outputAt(refundUfOutputs, 0))).toBe(ufReserve);
+    expect(sameAddress(outputAt(refundUfOutputs, 0).output.address, sponsor.address)).toBe(true);
+    expect(lovelaceOf(outputAt(refundUfOutputs, 1))).toBe(250n * ADA);
+    expect(sameAddress(outputAt(refundUfOutputs, 1).output.address, ana.address)).toBe(true);
+    expect(lovelaceOf(outputAt(refundUfOutputs, 2))).toBe(740n * ADA);
+    expect(sameAddress(outputAt(refundUfOutputs, 2).output.address, bruno.address)).toBe(true);
     expect(await getCampaign(provider, protocol, ufId)).toBeNull();
   }, 600_000);
 });

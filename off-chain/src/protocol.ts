@@ -10,6 +10,7 @@ import {
   serializeAddressObj,
   serializePlutusScript,
   type UTxO,
+  YaciProvider,
 } from "@meshsdk/core";
 
 import {
@@ -161,10 +162,13 @@ export function parseLiveCampaign(
   protocol: CampaignProtocol,
 ): LiveCampaign | null {
   if (!sameAddress(utxo.output.address, protocol.address)) return null;
-  if (utxo.output.scriptRef !== undefined || utxo.output.scriptHash !== undefined) {
+  // BlockfrostProvider and YaciProvider pass JSON null through into scriptHash
+  // when an output carries no reference script, so check truthiness rather than
+  // strict undefined.
+  if (utxo.output.scriptRef || utxo.output.scriptHash) {
     return null;
   }
-  if (utxo.output.plutusData === undefined) return null;
+  if (!utxo.output.plutusData) return null;
 
   let lovelace = 0n;
   let campaignAsset: { id: string; unit: string } | null = null;
@@ -202,9 +206,9 @@ export function parseLiveCampaign(
 }
 
 /**
- * BlockfrostProvider.fetchAddressUTxOs catches every HTTP/network failure and
- * returns `[]` so unused addresses do not throw on 404. Probe `blocks/latest`
- * when an empty result comes back from BlockfrostProvider so provider failures
+ * Both BlockfrostProvider and YaciProvider catch every HTTP/network failure in
+ * fetchAddressUTxOs and return `[]` so unused addresses do not throw on 404.
+ * Probe the latest block when an empty result comes back so provider failures
  * propagate instead of looking like zero campaigns.
  */
 async function fetchAddressUtxosChecked(
@@ -216,8 +220,12 @@ async function fetchAddressUtxosChecked(
     asset === undefined
       ? await fetcher.fetchAddressUTxOs(address)
       : await fetcher.fetchAddressUTxOs(address, asset);
-  if (utxos.length === 0 && fetcher instanceof BlockfrostProvider) {
-    await fetcher.get("blocks/latest");
+  if (utxos.length === 0) {
+    if (fetcher instanceof BlockfrostProvider) {
+      await fetcher.get("blocks/latest");
+    } else if (fetcher instanceof YaciProvider) {
+      await fetcher.fetchLatestBlock();
+    }
   }
   return utxos;
 }
@@ -289,8 +297,10 @@ export function isMatchingReferenceScriptUtxo(
   // Must be tokenless so the campaign spending validator can never spend it.
   if (utxo.output.amount.some((a) => a.unit !== "lovelace")) return false;
 
-  const declaredHash = utxo.output.scriptHash?.toLowerCase();
-  const refCbor = utxo.output.scriptRef;
+  const declaredHash = utxo.output.scriptHash
+    ? utxo.output.scriptHash.toLowerCase()
+    : undefined;
+  const refCbor = utxo.output.scriptRef || undefined;
   if (declaredHash === undefined && refCbor === undefined) return false;
   if (declaredHash !== undefined && declaredHash !== protocol.scriptHash) {
     return false;
