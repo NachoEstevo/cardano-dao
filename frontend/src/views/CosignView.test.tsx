@@ -30,6 +30,7 @@ const MINIMAL_V3_BLUEPRINT = {
 
 async function createReal2of3PayFixture() {
   const [mesh, offchain] = await Promise.all([loadMeshCore(), loadOffChainLibrary()]);
+  await mesh.core.Crypto.ready();
 
   const mkKey = (seedByte: number) => {
     const seed = new Uint8Array(32).fill(seedByte);
