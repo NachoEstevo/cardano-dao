@@ -33,13 +33,24 @@ The app uses public Koios by default. To use your own Preprod provider, set
 either `DEMETER_API_KEY` or `BLOCKFROST_API_KEY` in the git-ignored `.env.local`
 at the repository root before starting the app. The local server reads the key.
 
+### Connect Eternl to the app
+
+In the Eternl browser extension, choose **Pre-Production Testnet** under
+**Settings → App Settings → Network** and activate your test account.
+[Eternl network settings](https://wiki.eternl.io/using-eternl/settings/app-settings)
+
+Open the Vite URL in a regular tab in the same browser. In Cardao Build, choose
+**Connect wallet → Eternl** and approve the site's CIP-30 connection in the
+extension. [Eternl extension connections](https://wiki.eternl.io/using-eternl/dapp-connection-options)
+
 ### Contribute and get a refund
 
 The practice run needs creation to be open and a minimum quorum of one. With
 a single payment key, the preset fills a separate test address as the developer.
 Your Preprod browser wallet still contributes and receives the refund. Fund it
 with 10 tADA for the contribution plus the reserve shown by the form, network
-fees, and collateral. Get test ada from the [Cardano faucet](https://docs.cardano.org/cardano-testnet/tools/faucet/).
+fees, and collateral. Select **Preprod** and enter your wallet's receive address
+at the [Cardano testnet faucet](https://docs.cardano.org/cardano-testnets/tools/faucet).
 
 1. Select **Connect wallet**, then **Create** and **Fill practice campaign**.
    Review the reserve and both deadlines before selecting **Sign and create campaign**.
@@ -87,6 +98,35 @@ The tests cover the Aiken validator and transaction budgets, off-chain builders
 and signatures, frontend behavior, and transactions on an ephemeral devnet.
 `CARDANO_INIT_REQUIRE_DEVNET=1` makes an unavailable devnet fail the run.
 A cold run may spend extra time downloading devnet components.
+
+## Sign a deployment with Eternl (optional)
+
+Use a Preprod address from your Eternl account with two separate outputs
+containing only test ada at that address. The helper uses public Koios.
+
+```bash
+just build-on-chain
+read -r -p "Funded Eternl Preprod address: " OWNER_ADDRESS
+OUTPUT_DIR="$HOME/cardao-preprod"
+mkdir -p "$OUTPUT_DIR"
+just -f off-chain/Justfile prepare-eternl "$OWNER_ADDRESS" "$OUTPUT_DIR"
+```
+
+The helper writes unsigned transaction hex to `settings.cbor` in `$OUTPUT_DIR`
+and shows the transaction ID and amounts. In Eternl, open
+**Send → Transaction options** and paste the hex into the import option.
+Compare the transaction ID, output #0 address and deposit, fee, change back to
+your address, and any collateral with the helper's summary. Then sign and
+submit with the same account.
+[Eternl transaction import](https://wiki.eternl.io/eternl-updates-release-notes)
+
+After it confirms, repeat the last command with the same address and directory
+to get `campaign-reference.cbor`. The deposit for publishing the reference
+script stays locked at the campaign address. The helper shows the exact
+deposit before signing. It was about 26 tADA in the local devnet rehearsal.
+Import, review, sign, and submit the reference transaction the same way.
+After it confirms, repeat the command to verify both transactions and write
+`settings.json`.
 
 ## Contract guarantees and trust
 
