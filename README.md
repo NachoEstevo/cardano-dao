@@ -1,5 +1,7 @@
 # Cardao Build
 
+[![CI](https://github.com/NachoEstevo/cardao-build/actions/workflows/ci.yml/badge.svg)](https://github.com/NachoEstevo/cardao-build/actions/workflows/ci.yml)
+
 Cardao Build is a crowdfunding launchpad for Cardano communities that want to hire a developer together. Contributors see what each delivery costs and how much they could recover if the work stops. Community reviewers decide whether the work meets the brief.
 
 **Team**

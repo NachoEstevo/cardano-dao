@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      JUST_VERSION: 1.59.0
+      JUST_SHA256: 409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
+      AIKEN_VERSION: v1.1.24
+      AIKEN_SHA256: c378acccdaf9533f3375ea623c948d3dcb21f7e8c5ecbb741162c53653470b13
+      YACI_DEVKIT_VERSION: 0.12.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install just and Aiken
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o just.tar.gz "https://github.com/casey/just/releases/download/$JUST_VERSION/just-$JUST_VERSION-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o aiken.tar.gz "https://github.com/aiken-lang/aiken/releases/download/$AIKEN_VERSION/aiken-x86_64-unknown-linux-musl.tar.gz"
+          sha256sum -c <<EOF
+          $JUST_SHA256  just.tar.gz
+          $AIKEN_SHA256  aiken.tar.gz
+          EOF
+          tar -xzf just.tar.gz just
+          tar -xzf aiken.tar.gz --strip-components=1 --wildcards '*/aiken'
+          sudo install -m 0755 just aiken /usr/local/bin
+
+      - name: Install Yaci DevKit
+        run: npm install -g --ignore-scripts "@bloxbean/yaci-devkit@$YACI_DEVKIT_VERSION"
+
+      # Binaries only: the devnet's chain data and PID file must not be cached.
+      - name: Restore devnet binaries
+        id: devnet
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.yaci-cli/cardano-node
+            ~/.yaci-cli/components
+          key: yaci-devnet-${{ env.YACI_DEVKIT_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+      # `just test` gives the devnet 150 s to start, downloads included, so fetch
+      # the binaries beforehand. Piping `exit` into the prompt closes yaci-cli
+      # cleanly because `yaci-devkit download` keeps its server running.
+      - name: Download devnet binaries
+        if: steps.devnet.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        run: |
+          printf 'download -c node,yaci-store,ogmios,yano\nexit\n' | yaci-devkit
+          cd ~/.yaci-cli
+          test -x cardano-node/bin/cardano-node
+          test -x components/store/yaci-store-n2c
+          test -x components/store/yaci-store-all
+          test -x components/ogmios/bin/ogmios
+          test -x components/yano/yano
+
+      - name: Save devnet binaries
+        if: steps.devnet.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.yaci-cli/cardano-node
+            ~/.yaci-cli/components
+          key: ${{ steps.devnet.outputs.cache-primary-key }}
+
+      - name: Build
+        run: just build
+
+      - name: Test
+        run: just test
+        env:
+          # Without a devnet, the integration tests self-skip; enforce a hard failure.
+          CARDANO_INIT_REQUIRE_DEVNET: "1"
+
+      - name: Upload devnet log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: devnet-log
+          path: devnet/.yaci-devnet.log
+          include-hidden-files: true
+          if-no-files-found: ignore
