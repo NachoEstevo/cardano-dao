@@ -187,7 +187,18 @@ export function ContributePanel({
           )}
         </div>
 
-        <TxStatus state={txState} />
+        <TxStatus
+          state={txState}
+          plan={providerPlan}
+          summary={
+            check.ok
+              ? {
+                  what: `Contribution of ${formatAda(check.preview.totalCostLovelace, { unit })}`,
+                  to: "this campaign's contract",
+                }
+              : undefined
+          }
+        />
       </form>
     </Card>
   );

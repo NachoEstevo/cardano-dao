@@ -376,7 +376,14 @@ export function PayMilestonePanel({
           )}
         </div>
 
-        <TxStatus state={txState} />
+        <TxStatus
+          state={txState}
+          plan={providerPlan}
+          summary={{
+            what: `Milestone ${next.number} payment of ${formatAda(next.developerLovelace, { unit })}`,
+            to: `the developer, ${shortenAddress(terms.developer, 12, 8)}`,
+          }}
+        />
 
         {shareBundle ? <CosignShareCard bundle={shareBundle} network={providerPlan.network} /> : null}
       </form>

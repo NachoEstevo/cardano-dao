@@ -379,7 +379,14 @@ export function RefundPanel({
           )}
         </div>
 
-        <TxStatus state={txState} />
+        <TxStatus
+          state={txState}
+          plan={providerPlan}
+          summary={{
+            what: `Refund of ${formatAda(refundPreview.totalContributorRefundLovelace, { unit })}`,
+            to: live.campaign.positions.length === 1 ? "1 contributor" : `${live.campaign.positions.length} contributors`,
+          }}
+        />
 
         {shareBundle ? <CosignShareCard bundle={shareBundle} network={providerPlan.network} /> : null}
       </form>

@@ -437,7 +437,7 @@ export async function submitCampaignTx(params: {
     if (!isRecord(error) || error.code !== "SUBMIT_FAILED") throw error;
   }
 
-  onProgress({ phase: "confirming", txHash: tx.txHash });
+  onProgress({ phase: "confirming", txHash: tx.txHash, acknowledged });
   try {
     await confirmCampaignTransaction(tx.txHash, provider);
   } catch (error) {

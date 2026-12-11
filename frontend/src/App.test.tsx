@@ -48,7 +48,7 @@ describe("Cardao Build landing page and UI primitives", () => {
         }}
       />,
     );
-    expect(signedHtml).toContain("Transaction signed in wallet");
+    expect(signedHtml).toContain("Signed, not sent yet");
     expect(signedHtml).toContain("0.175 tADA");
 
     const failedHtml = renderToStaticMarkup(

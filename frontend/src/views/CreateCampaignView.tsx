@@ -825,7 +825,11 @@ export function CreateCampaignView({
                   )}
                 </div>
 
-                <TxStatus state={txState} />
+                <TxStatus
+                  state={txState}
+                  plan={providerPlan}
+                  summary={{ what: "New campaign", to: "Cardano" }}
+                />
 
                 {createdCampaignId ? (
                   <Notice

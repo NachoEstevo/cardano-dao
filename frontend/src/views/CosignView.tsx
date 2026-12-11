@@ -133,7 +133,7 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
     return () => { generation.current++; };
   }, [initialFragment, inspect, reset]);
 
-  const busy = state.phase === "building" || state.phase === "awaiting-signature" || state.phase === "submitting";
+  const busy = state.phase === "building" || state.phase === "awaiting-signature" || state.phase === "submitting" || state.phase === "confirming";
   const review = reviewed?.review;
   const act = async (action: "sign" | "submit") => {
     if (!protocol || !reviewed || !review || busy) return;
@@ -175,6 +175,7 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
         submitted = txHash;
         current();
         setSubmission("submitted");
+        setState({ phase: "confirming", txHash: review.txHash });
         await lib.confirmCampaignTransaction(txHash, fresh.provider);
         current();
         setState({ phase: "confirmed", txHash: review.txHash, feeLovelace: review.networkFee });
@@ -233,6 +234,6 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
         value={reviewed.envelope} /></details>
       {copied && <p role="status">{copied}</p>}
     </>}
-    <TxStatus state={state} />
+    <TxStatus state={state} plan={providerPlan} />
   </div></section>;
 }

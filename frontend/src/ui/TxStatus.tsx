@@ -1,6 +1,11 @@
+import type { ReactNode } from "react";
+
+import type { ProviderPlan } from "../chain/config";
+import { explorerTxUrl } from "../chain/explorer";
 import { formatAda, shortenHash } from "../chain/format";
 import type { MappedError } from "../wallet/errors";
-import { Notice } from "./Notice";
+import { CopyButton } from "./CopyButton";
+import { Icon, type IconName } from "./Icon";
 
 export type TxLifecycleState =
   | { readonly phase: "idle" }
@@ -8,7 +13,12 @@ export type TxLifecycleState =
   | { readonly phase: "awaiting-signature"; readonly label: string }
   | { readonly phase: "signed"; readonly txHash: string; readonly feeLovelace: bigint; readonly note?: string }
   | { readonly phase: "submitting"; readonly txHash: string }
-  | { readonly phase: "confirming"; readonly txHash: string }
+  | {
+      readonly phase: "confirming";
+      readonly txHash: string;
+      /** False when the provider never said that it received the transaction. */
+      readonly acknowledged?: boolean;
+    }
   | TxReceipt
   | { readonly phase: "failed"; readonly error: MappedError };
 
@@ -20,89 +30,217 @@ export type TxReceipt = {
   readonly closingAction?: "pay" | "refund";
 };
 
-export interface TxStatusProps {
-  readonly state: TxLifecycleState;
+/** What the transaction does, repeated next to its status so that nobody has to scroll back. */
+export interface TxSummary {
+  readonly what: string;
+  readonly to: string;
 }
 
-export function TxStatus({ state }: TxStatusProps) {
+export interface TxStatusProps {
+  readonly state: TxLifecycleState;
+  readonly summary?: TxSummary;
+  /** Adds a link to the public explorer when the network has one. */
+  readonly plan?: Pick<ProviderPlan, "kind" | "network">;
+}
+
+type StepState = "done" | "current" | "todo" | "failed" | "unknown";
+type Steps = readonly [StepState, StepState, StepState, StepState];
+
+/** Each step says in words whether it happened, so the state never depends on color. */
+const STEP_LABELS: readonly Record<StepState, string>[] = [
+  { done: "Prepared", current: "Preparing", todo: "Prepare", failed: "Not prepared", unknown: "Prepare" },
+  { done: "Signed", current: "Signing", todo: "Sign", failed: "Not signed", unknown: "Sign" },
+  { done: "Sent", current: "Sending", todo: "Send", failed: "Not sent", unknown: "Sent?" },
+  { done: "Confirmed", current: "Confirming", todo: "Confirm", failed: "Failed", unknown: "Not confirmed" },
+];
+
+const STEP_ICONS: Partial<Record<StepState, IconName>> = {
+  done: "check",
+  failed: "close",
+  unknown: "question",
+};
+
+interface TxView {
+  readonly tone: "info" | "success" | "warning" | "danger";
+  readonly title: string;
+  readonly steps: Steps | null;
+  readonly body: ReactNode;
+}
+
+function describe(state: Exclude<TxLifecycleState, { readonly phase: "idle" }>): TxView {
   switch (state.phase) {
-    case "idle":
-      return null;
     case "building":
-      return (
-        <Notice tone="info" title="Building transaction">
-          {state.label}
-        </Notice>
-      );
+      return {
+        tone: "info",
+        title: "Preparing the transaction",
+        steps: ["current", "todo", "todo", "todo"],
+        body: <p>{state.label}</p>,
+      };
     case "awaiting-signature":
-      return (
-        <Notice tone="info" title="Waiting for wallet signature">
-          {state.label}
-        </Notice>
-      );
+      return {
+        tone: "info",
+        title: "Waiting for your signature",
+        steps: ["done", "current", "todo", "todo"],
+        body: <p>{state.label} Nothing has been sent yet.</p>,
+      };
     case "signed":
-      return (
-        <Notice tone="success" title="Transaction signed in wallet">
-          <div className="stack-sm">
-            <p>
-              Tx hash: <span className="mono">{shortenHash(state.txHash, 12, 10)}</span>
-            </p>
-            <p className="tabular">Estimated fee: {formatAda(state.feeLovelace)}</p>
+      return {
+        tone: "info",
+        title: "Signed, not sent yet",
+        steps: ["done", "done", "todo", "todo"],
+        body: (
+          <>
             {state.note ? <p>{state.note}</p> : null}
-          </div>
-        </Notice>
-      );
+            <p className="tabular">Network fee: {formatAda(state.feeLovelace)}</p>
+          </>
+        ),
+      };
     case "submitting":
-      return (
-        <Notice tone="info" title="Submitting transaction">
-          Broadcasting <span className="mono">{shortenHash(state.txHash, 12, 10)}</span> to the network.
-        </Notice>
-      );
+      return {
+        tone: "info",
+        title: "Sending to Cardano",
+        steps: ["done", "done", "current", "todo"],
+        body: <p>Your signature is done. Keep this page open.</p>,
+      };
     case "confirming":
-      return (
-        <Notice tone="info" title="Waiting for chain confirmation">
-          <p>Checking the transaction and waiting for your wallet to update.</p>
-          <p className="mono">{state.txHash}</p>
-        </Notice>
-      );
+      return state.acknowledged === false
+        ? {
+            tone: "info",
+            title: "Checking whether it was sent",
+            steps: ["done", "done", "unknown", "current"],
+            body: <p>The network did not answer, so we are looking for the transaction on chain.</p>,
+          }
+        : {
+            tone: "info",
+            title: "Sent, not confirmed yet",
+            steps: ["done", "done", "done", "current"],
+            body: <p>Waiting for Cardano to include it in a block. Keep this page open.</p>,
+          };
     case "submitted":
-    case "submission-uncertain":
-      return (
-        <Notice
-          tone="warning"
-          title={state.phase === "submitted" ? "Transaction submitted" : "Submission status unknown"}
-        >
-          <p>Check this transaction hash on chain before signing again.</p>
-          <p className="mono">{state.txHash}</p>
-        </Notice>
-      );
-    case "rejected":
-      return (
-        <Notice tone="danger" title="Transaction script failed on chain">
-          <p>The chain used the transaction collateral. Refresh the campaign before trying again.</p>
-          <p className="mono">{state.txHash}</p>
-        </Notice>
-      );
-    case "confirmed":
-      return (
-        <Notice tone="success" title="Transaction confirmed">
+      return {
+        tone: "warning",
+        title: "Sent, not confirmed yet",
+        steps: ["done", "done", "done", "unknown"],
+        body: (
           <p>
-            Transaction hash <span className="mono">{state.txHash}</span>
-            {state.feeLovelace !== undefined ? ` (fee ${formatAda(state.feeLovelace)})` : ""}
+            We stopped waiting before Cardano confirmed it. Check the transaction before signing
+            again, so that you do not pay twice.
           </p>
-          {state.walletSynced === false ? (
-            <p>Your transaction confirmed. Refresh your wallet balance before signing again.</p>
-          ) : null}
-        </Notice>
-      );
+        ),
+      };
+    case "submission-uncertain":
+      return {
+        tone: "warning",
+        title: "We could not tell whether it was sent",
+        steps: ["done", "done", "unknown", "unknown"],
+        body: <p>Check the transaction before signing again, so that you do not pay twice.</p>,
+      };
+    case "rejected":
+      return {
+        tone: "danger",
+        title: "Failed on chain",
+        steps: ["done", "done", "done", "failed"],
+        body: (
+          <p>
+            The campaign rejected the transaction and the chain took its collateral. Refresh the
+            campaign before trying again.
+          </p>
+        ),
+      };
+    case "confirmed":
+      return {
+        tone: "success",
+        title: "Confirmed on chain",
+        steps: ["done", "done", "done", "done"],
+        body: (
+          <>
+            {state.feeLovelace !== undefined ? (
+              <p className="tabular">Network fee: {formatAda(state.feeLovelace)}</p>
+            ) : null}
+            {state.walletSynced === false ? (
+              <p>Your wallet still shows the old balance. Refresh it before signing again.</p>
+            ) : null}
+          </>
+        ),
+      };
     case "failed":
-      return (
-        <Notice tone="danger" title={state.error.title}>
-          <div className="stack-sm">
+      return {
+        tone: "danger",
+        title: state.error.title,
+        steps: null,
+        body: (
+          <>
             <p>{state.error.message}</p>
             <p>{state.error.action}</p>
-          </div>
-        </Notice>
-      );
+            <p>
+              <strong>No funds moved.</strong>
+            </p>
+          </>
+        ),
+      };
   }
+}
+
+export function TxStatus({ state, summary, plan }: TxStatusProps) {
+  if (state.phase === "idle") return null;
+
+  const view = describe(state);
+  const txHash = "txHash" in state ? state.txHash : null;
+  const explorerUrl = txHash && plan ? explorerTxUrl(plan, txHash) : null;
+  const urgent = view.tone === "danger" || view.tone === "warning";
+
+  return (
+    <section
+      className={`tx tx--${view.tone}`}
+      role={urgent ? "alert" : "status"}
+      data-tx-status={state.phase}
+    >
+      <div className="tx__head">
+        <p className="tx__title">{view.title}</p>
+        {summary ? (
+          <p className="tx__summary">
+            <strong>{summary.what}</strong> to {summary.to}
+          </p>
+        ) : null}
+      </div>
+
+      {view.steps ? (
+        <ol className="tx__steps">
+          {view.steps.map((step, index) => {
+            const icon = STEP_ICONS[step];
+            return (
+              <li
+                key={index}
+                className="tx__step"
+                data-step={step}
+                aria-current={step === "current" ? "step" : undefined}
+              >
+                <span className="tx__dot" aria-hidden="true">
+                  {icon ? <Icon icon={icon} size={14} strokeWidth={3} /> : step === "todo" ? index + 1 : null}
+                </span>
+                <span className="tx__label">{STEP_LABELS[index]?.[step]}</span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
+
+      <div className="tx__body">{view.body}</div>
+
+      {txHash ? (
+        <div className="tx__ref">
+          <span className="mono" title={txHash}>
+            {shortenHash(txHash, 10, 8)}
+          </span>
+          <CopyButton value={txHash} label="Copy transaction ID" iconOnly />
+          {explorerUrl ? (
+            <a className="tx__link" href={explorerUrl} target="_blank" rel="noreferrer noopener">
+              View on Cardanoscan
+              <Icon icon="external" size={14} />
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
 }

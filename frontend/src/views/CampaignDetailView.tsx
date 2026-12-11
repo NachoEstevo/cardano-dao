@@ -182,7 +182,7 @@ export function CampaignDetailView({
           </div>
         </header>
 
-        {receipt ? <TxStatus state={receipt} /> : null}
+        {receipt ? <TxStatus state={receipt} plan={providerPlan} /> : null}
 
         {closingAction ? (
           <Notice
