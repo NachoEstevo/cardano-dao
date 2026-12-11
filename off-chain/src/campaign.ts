@@ -3,9 +3,11 @@ import { type Data, mConStr0, serializeData } from "@meshsdk/core";
 import {
   decodeAddress,
   decodeKeyAddress,
+  decodeTextBytes,
   encodeAddressData,
   fields,
   hash,
+  hexToUtf8Lossy,
   integer,
   isHash28,
   list,
@@ -15,9 +17,9 @@ import {
   parseDatum,
   positiveInt,
   requireHash28,
+  requireHexBytes,
   sameAddress,
   utf8ByteLength,
-  utf8Text,
   utf8ToHex,
 } from "./datum.js";
 
@@ -90,10 +92,14 @@ export type Position = {
 
 /** Immutable terms fixed when a campaign is created. */
 export type Terms = {
-  /** Campaign title (1..64 UTF-8 bytes). */
+  /** Campaign title (1..64 bytes; display text when decoded from arbitrary bytes). */
   title: string;
-  /** Deliverable description and acceptance criteria (1..1,000 UTF-8 bytes). */
+  /** Exact raw hex bytes for `title` when on-chain bytes are not lossless UTF-8. */
+  titleHex?: string;
+  /** Deliverable description and acceptance criteria (1..1,000 bytes). */
   brief: string;
+  /** Exact raw hex bytes for `brief` when on-chain bytes are not lossless UTF-8. */
+  briefHex?: string;
   /** Bech32 key address that receives milestone payments. */
   developer: string;
   /** Bech32 key address that lends the reserve and receives it back on close. */
@@ -125,6 +131,8 @@ export type Campaign = {
   positions: Position[];
   /** Delivery evidence for each paid milestone, oldest first. */
   evidence: string[];
+  /** Exact raw hex bytes for each `evidence` entry when any entry is not lossless UTF-8. */
+  evidenceHex?: string[];
 };
 
 /** Current lifecycle stage of a campaign at a given POSIX timestamp. */
@@ -199,18 +207,41 @@ function encodeMilestone(m: Milestone): Data {
   ]);
 }
 
+function encodeKeyAddress(bech32: string, label: string): Data {
+  const parsed = parseAddress(bech32);
+  if (parsed === null || parsed.payment.kind !== "key") {
+    throw new Error(`Invalid ${label}: expected a valid Shelley key address`);
+  }
+  return encodeAddressData(bech32);
+}
+
+function resolveRawTextHex(
+  display: string,
+  rawHex: string | undefined,
+  label: string,
+): string {
+  if (rawHex === undefined) return utf8ToHex(display);
+  const normalized = requireHexBytes(rawHex, label);
+  if (hexToUtf8Lossy(normalized) !== display) {
+    throw new Error(`Conflicting ${label}: display text does not match raw hex bytes`);
+  }
+  return normalized;
+}
+
 function encodePosition(p: Position): Data {
   const units = requireSafeInt(p.units, "position.units");
   if (units < 1) throw new Error("Invalid position.units: expected a positive integer");
-  return mConStr0([encodeAddressData(p.refundTo), units]);
+  return mConStr0([encodeKeyAddress(p.refundTo, "position.refundTo"), units]);
 }
 
 function encodeTerms(t: Terms): Data {
+  const titleHex = resolveRawTextHex(t.title, t.titleHex, "terms.titleHex");
+  const briefHex = resolveRawTextHex(t.brief, t.briefHex, "terms.briefHex");
   return mConStr0([
-    utf8ToHex(t.title),
-    utf8ToHex(t.brief),
-    encodeAddressData(t.developer),
-    encodeAddressData(t.sponsor),
+    titleHex,
+    briefHex,
+    encodeKeyAddress(t.developer, "terms.developer"),
+    encodeKeyAddress(t.sponsor, "terms.sponsor"),
     requireNonNegativeBigint(t.reserve, "terms.reserve"),
     t.approvers.map((h, i) => requireHash28(h, `terms.approvers[${i}]`)),
     requireSafeInt(t.quorum, "terms.quorum"),
@@ -225,10 +256,21 @@ function encodeTerms(t: Terms): Data {
 
 /** Encode a `Campaign` as Mesh Plutus `Data` (`Constr 0 [terms, positions, evidence]`). */
 export function campaignDatum(campaign: Campaign): Data {
+  let evidenceBytes: string[];
+  if (campaign.evidenceHex !== undefined) {
+    if (campaign.evidenceHex.length !== campaign.evidence.length) {
+      throw new Error("Invalid campaign.evidenceHex: length must match campaign.evidence");
+    }
+    evidenceBytes = campaign.evidenceHex.map((hex, i) =>
+      resolveRawTextHex(campaign.evidence[i]!, hex, `campaign.evidenceHex[${i}]`),
+    );
+  } else {
+    evidenceBytes = campaign.evidence.map(utf8ToHex);
+  }
   return mConStr0([
     encodeTerms(campaign.terms),
     campaign.positions.map(encodePosition),
-    campaign.evidence.map(utf8ToHex),
+    evidenceBytes,
   ]);
 }
 
@@ -240,8 +282,11 @@ export function encodeCampaignDatum(campaign: Campaign): string {
 /**
  * Strictly decode a `Campaign` inline datum from CBOR hex. Rejects malformed
  * CBOR, wrong constructors or field counts, non-safe integers, negative
- * lovelace, non-28-byte hashes, invalid UTF-8, pointer addresses, and script
- * addresses in key-only fields (`developer`, `sponsor`, `refundTo`).
+ * lovelace, non-28-byte hashes, pointer addresses, and script addresses in
+ * key-only fields (`developer`, `sponsor`, `refundTo`). Per spec/campaign.md,
+ * `title`, `brief`, and `evidence` accept arbitrary byte sequences: display
+ * text is decoded lossily when needed while exact raw hex is preserved for
+ * lossless CBOR round-trips.
  */
 export function decodeCampaignDatum(datumCbor: string, networkId: 0 | 1): Campaign {
   const [termsRaw, positionsRaw, evidenceRaw] = fields(parseDatum(datumCbor), 3);
@@ -261,9 +306,14 @@ export function decodeCampaignDatum(datumCbor: string, networkId: 0 | 1): Campai
     feeToRaw,
   ] = fields(termsRaw!, 13);
 
+  const titleDecoded = decodeTextBytes(titleRaw!);
+  const briefDecoded = decodeTextBytes(briefRaw!);
+
   const terms: Terms = {
-    title: utf8Text(titleRaw!),
-    brief: utf8Text(briefRaw!),
+    title: titleDecoded.text,
+    ...(titleDecoded.validUtf8 ? {} : { titleHex: titleDecoded.rawHex }),
+    brief: briefDecoded.text,
+    ...(briefDecoded.validUtf8 ? {} : { briefHex: briefDecoded.rawHex }),
     developer: decodeKeyAddress(developerRaw!, networkId),
     sponsor: decodeKeyAddress(sponsorRaw!, networkId),
     reserve: lovelace(reserveRaw!),
@@ -291,9 +341,16 @@ export function decodeCampaignDatum(datumCbor: string, networkId: 0 | 1): Campai
     };
   });
 
-  const evidence: string[] = list(evidenceRaw!).map(utf8Text);
+  const evidenceDecoded = list(evidenceRaw!).map(decodeTextBytes);
+  const evidence: string[] = evidenceDecoded.map((e) => e.text);
+  const hasRawEvidence = evidenceDecoded.some((e) => !e.validUtf8);
 
-  return { terms, positions, evidence };
+  return {
+    terms,
+    positions,
+    evidence,
+    ...(hasRawEvidence ? { evidenceHex: evidenceDecoded.map((e) => e.rawHex) } : {}),
+  };
 }
 
 /** Sum of `unitPrice` across all milestones (price of one unit). */
@@ -303,7 +360,16 @@ export function campaignPrice(terms: Terms): bigint {
 
 /** Total units sold across all contributor positions. */
 export function unitsSold(campaign: Campaign): number {
-  return campaign.positions.reduce((sum, p) => sum + p.units, 0);
+  let total = 0n;
+  for (const p of campaign.positions) {
+    const units = requireSafeInt(p.units, "position.units");
+    if (units < 0) throw new Error("Invalid position.units: expected a non-negative integer");
+    total += BigInt(units);
+  }
+  if (total > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("Total units sold exceeds safe integer range");
+  }
+  return Number(total);
 }
 
 /** Units remaining to reach the campaign goal (`goal - sold`). */
@@ -362,6 +428,9 @@ export function refundAmounts(campaign: Campaign): RefundPayout[] {
  * and refund becomes due starting at that exact millisecond.
  */
 export function campaignStage(campaign: Campaign, now: number): CampaignStage {
+  if (!Number.isSafeInteger(now)) {
+    throw new Error("Invalid timestamp: expected a safe integer");
+  }
   const left = unitsLeft(campaign);
   if (left > 0) {
     if (now < campaign.terms.fundingDeadline) {
@@ -415,8 +484,15 @@ export function contributionBounds(
 export function paymentSplit(campaign: Campaign): PaymentSplit | null {
   const next = nextMilestone(campaign);
   if (next === null) return null;
-  const total = BigInt(campaign.terms.goal) * next.unitPrice;
-  const rawFee = (total * BigInt(campaign.terms.fee)) / FEE_DENOMINATOR;
+  const goal = requireSafeInt(campaign.terms.goal, "terms.goal");
+  if (goal < 0) throw new Error("Invalid terms.goal: expected a non-negative integer");
+  const feeBps = requireSafeInt(campaign.terms.fee, "terms.fee");
+  if (feeBps < 0 || feeBps > MAX_FEE_BPS) {
+    throw new Error(`Invalid terms.fee: expected an integer between 0 and ${MAX_FEE_BPS}`);
+  }
+  const unitPrice = requireNonNegativeBigint(next.unitPrice, "milestone.unitPrice");
+  const total = BigInt(goal) * unitPrice;
+  const rawFee = (total * BigInt(feeBps)) / FEE_DENOMINATOR;
   const fee = rawFee >= MIN_FEE_LOVELACE ? rawFee : 0n;
   return { total, fee, developer: total - fee };
 }
@@ -434,6 +510,10 @@ export function applyContribution(
   if (parsed === null || parsed.payment.kind !== "key") {
     throw new Error("Refund address must be a valid key address.");
   }
+  const devParsed = parseAddress(campaign.terms.developer);
+  if (devParsed !== null && parsed.networkId !== devParsed.networkId) {
+    throw new Error("Refund address network does not match campaign network.");
+  }
   const left = unitsLeft(campaign);
   if (left <= 0) {
     throw new Error("Campaign is already fully funded.");
@@ -448,6 +528,12 @@ export function applyContribution(
   }
 
   const index = campaign.positions.findIndex((p) => sameAddress(p.refundTo, refundTo));
+  if (index >= 0) {
+    const updatedUnits = BigInt(campaign.positions[index]!.units) + BigInt(units);
+    if (updatedUnits > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error("Position units overflow safe integer range.");
+    }
+  }
   const positions =
     index >= 0
       ? campaign.positions.map((p, i) =>
@@ -474,13 +560,21 @@ export function applyPayment(campaign: Campaign, evidence: string): PaymentTrans
   if (evidenceBytes < 1 || evidenceBytes > MAX_EVIDENCE_BYTES) {
     throw new Error(`Evidence must be between 1 and ${MAX_EVIDENCE_BYTES} UTF-8 bytes.`);
   }
-  if (campaign.evidence.includes(evidence)) {
+  const newEvidenceHex = utf8ToHex(evidence);
+  const existingEvidenceHex =
+    campaign.evidenceHex !== undefined
+      ? campaign.evidenceHex.map((hex, i) => requireHexBytes(hex, `campaign.evidenceHex[${i}]`))
+      : campaign.evidence.map(utf8ToHex);
+  if (existingEvidenceHex.includes(newEvidenceHex)) {
     throw new Error("Evidence has already been recorded for an earlier milestone.");
   }
 
   const updated: Campaign = {
     ...campaign,
     evidence: [...campaign.evidence, evidence],
+    ...(campaign.evidenceHex !== undefined
+      ? { evidenceHex: [...existingEvidenceHex, newEvidenceHex] }
+      : {}),
   };
   return {
     campaign: updated,
@@ -505,18 +599,58 @@ export function validateTerms(
     errors.push("New campaigns are currently closed by protocol settings.");
   }
 
-  const titleBytes = utf8ByteLength(terms.title);
-  if (titleBytes < 1) {
-    errors.push("Title cannot be empty.");
-  } else if (titleBytes > MAX_TITLE_BYTES) {
-    errors.push(`Title must be at most ${MAX_TITLE_BYTES} UTF-8 bytes.`);
+  if (terms.titleHex !== undefined) {
+    let normalizedTitleHex: string | null = null;
+    try {
+      normalizedTitleHex = requireHexBytes(terms.titleHex, "terms.titleHex");
+    } catch {
+      errors.push("Title raw hex must be even-length hex bytes.");
+    }
+    if (normalizedTitleHex !== null) {
+      if (hexToUtf8Lossy(normalizedTitleHex) !== terms.title) {
+        errors.push("Title display text conflicts with titleHex raw bytes.");
+      }
+      const rawLen = normalizedTitleHex.length / 2;
+      if (rawLen < 1) {
+        errors.push("Title cannot be empty.");
+      } else if (rawLen > MAX_TITLE_BYTES) {
+        errors.push(`Title must be at most ${MAX_TITLE_BYTES} UTF-8 bytes.`);
+      }
+    }
+  } else {
+    const titleBytes = utf8ByteLength(terms.title);
+    if (titleBytes < 1) {
+      errors.push("Title cannot be empty.");
+    } else if (titleBytes > MAX_TITLE_BYTES) {
+      errors.push(`Title must be at most ${MAX_TITLE_BYTES} UTF-8 bytes.`);
+    }
   }
 
-  const briefBytes = utf8ByteLength(terms.brief);
-  if (briefBytes < 1) {
-    errors.push("Brief cannot be empty.");
-  } else if (briefBytes > MAX_BRIEF_BYTES) {
-    errors.push(`Brief must be at most ${MAX_BRIEF_BYTES} UTF-8 bytes.`);
+  if (terms.briefHex !== undefined) {
+    let normalizedBriefHex: string | null = null;
+    try {
+      normalizedBriefHex = requireHexBytes(terms.briefHex, "terms.briefHex");
+    } catch {
+      errors.push("Brief raw hex must be even-length hex bytes.");
+    }
+    if (normalizedBriefHex !== null) {
+      if (hexToUtf8Lossy(normalizedBriefHex) !== terms.brief) {
+        errors.push("Brief display text conflicts with briefHex raw bytes.");
+      }
+      const rawLen = normalizedBriefHex.length / 2;
+      if (rawLen < 1) {
+        errors.push("Brief cannot be empty.");
+      } else if (rawLen > MAX_BRIEF_BYTES) {
+        errors.push(`Brief must be at most ${MAX_BRIEF_BYTES} UTF-8 bytes.`);
+      }
+    }
+  } else {
+    const briefBytes = utf8ByteLength(terms.brief);
+    if (briefBytes < 1) {
+      errors.push("Brief cannot be empty.");
+    } else if (briefBytes > MAX_BRIEF_BYTES) {
+      errors.push(`Brief must be at most ${MAX_BRIEF_BYTES} UTF-8 bytes.`);
+    }
   }
 
   const devAddr = parseAddress(terms.developer);
@@ -529,7 +663,7 @@ export function validateTerms(
     errors.push("Sponsor address must be a valid key address.");
   }
 
-  if (terms.reserve <= 0n) {
+  if (typeof terms.reserve !== "bigint" || terms.reserve <= 0n) {
     errors.push("Reserve must be positive.");
   }
 
@@ -608,7 +742,7 @@ export function validateTerms(
     );
   }
   terms.milestones.forEach((m, i) => {
-    if (m.unitPrice < MIN_MILESTONE_UNIT_PRICE) {
+    if (typeof m.unitPrice !== "bigint" || m.unitPrice < MIN_MILESTONE_UNIT_PRICE) {
       errors.push(`Milestone ${i + 1} unit price must be at least 2 ada.`);
     }
   });
@@ -650,7 +784,7 @@ export function validateTerms(
     validRange &&
     lastMilestone !== undefined &&
     Number.isSafeInteger(lastMilestone.deadline) &&
-    lastMilestone.deadline > txRange.start + MAX_CAMPAIGN_SPAN_MS
+    BigInt(lastMilestone.deadline) > BigInt(txRange.start) + BigInt(MAX_CAMPAIGN_SPAN_MS)
   ) {
     errors.push("Last milestone deadline must be at most 365 days after validity start.");
   }
@@ -666,6 +800,16 @@ export function validateTerms(
     errors.push("Fee recipient address must be a valid key or script address.");
   } else if (!sameAddress(terms.feeTo, rules.feeTo)) {
     errors.push("Fee recipient address must match protocol settings.");
+  }
+
+  const rulesFeeToAddr = parseAddress(rules.feeTo);
+  const parsedNetworks = new Set(
+    [devAddr, sponsorAddr, feeToAddr, rulesFeeToAddr]
+      .filter((a): a is NonNullable<typeof a> => a !== null)
+      .map((a) => a.networkId),
+  );
+  if (parsedNetworks.size > 1) {
+    errors.push("All campaign and settings addresses must belong to the same Cardano network.");
   }
 
   return errors;

@@ -72,7 +72,9 @@ import {
   chainTime,
   decodeSettings,
   defaultRules,
+  type DeploymentNetwork,
   findSettingsUtxo,
+  isScriptFeeRecipient,
   launchSettings,
   rulesEqual,
   settingsRefFor,
@@ -983,6 +985,31 @@ async function cmdRefund(
 
 // --------------------------- Idempotent Deploy -------------------------------
 
+const STRICT_UINT_RE = /^\d+$/;
+
+function parseNonNegativeInt(raw: string, label: string): number {
+  if (!STRICT_UINT_RE.test(raw)) {
+    throw new Error(`${label} must be a non-negative base-10 integer.`);
+  }
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`${label} exceeds safe integer range.`);
+  }
+  return parsed;
+}
+
+function deploymentNetworkOf(env: ReadOnlyEnv): DeploymentNetwork {
+  return env.provider.kind === "yaci" ? "devnet" : env.network;
+}
+
+function requireMainnetConfirmation(env: ReadOnlyEnv, confirmMainnet: boolean): void {
+  if (env.network === "mainnet" && env.provider.kind !== "yaci" && !confirmMainnet) {
+    throw new Error(
+      "Refusing to submit a mainnet governance transaction without --confirm-mainnet.",
+    );
+  }
+}
+
 async function cmdDeploy(opts: {
   fee?: number;
   minQuorum?: number;
@@ -990,6 +1017,8 @@ async function cmdDeploy(opts: {
   feeTo?: string;
   delay: number;
   yes: boolean;
+  confirmMainnet?: boolean;
+  allowScriptFeeTo?: boolean;
 }): Promise<void> {
   if (!hasCampaignValidator()) {
     throw new Error(
@@ -998,6 +1027,7 @@ async function cmdDeploy(opts: {
   }
 
   const env = requireEnv();
+  requireMainnetConfirmation(env, opts.confirmMainnet ?? false);
   const { wallet, provider } = await createWalletFromEnv(env);
   const network = await resolveNetwork(env, provider);
   const walletAddress = await wallet.getChangeAddress();
@@ -1012,6 +1042,12 @@ async function cmdDeploy(opts: {
     fee: opts.fee ?? baseRules.fee,
     feeTo: opts.feeTo ?? baseRules.feeTo,
   };
+
+  if (isScriptFeeRecipient(requestedRules.feeTo) && !opts.allowScriptFeeTo) {
+    throw new Error(
+      "Refusing script feeTo address without --allow-script-fee-to: campaign payouts send ADA-only outputs with NoDatum, which permanently locks fees at datum-requiring scripts.",
+    );
+  }
 
   const resolved = resolveSettingsDeployment(env);
 
@@ -1073,10 +1109,28 @@ async function cmdDeploy(opts: {
 
 // --------------------------- Legacy Settings commands ------------------------
 
-function parseRuleFlags(args: string[], base: Rules): Rules {
+type ParsedRuleArgs = {
+  rules: Rules;
+  confirmMainnet: boolean;
+  allowScriptFeeTo: boolean;
+};
+
+function parseRuleFlags(args: string[], base: Rules): ParsedRuleArgs {
   const next: Rules = { ...base };
-  for (let i = 0; i < args.length; i += 2) {
+  let confirmMainnet = false;
+  let allowScriptFeeTo = false;
+  for (let i = 0; i < args.length; ) {
     const flag = args[i];
+    if (flag === "--confirm-mainnet") {
+      confirmMainnet = true;
+      i += 1;
+      continue;
+    }
+    if (flag === "--allow-script-fee-to") {
+      allowScriptFeeTo = true;
+      i += 1;
+      continue;
+    }
     const value = args[i + 1];
     if (value === undefined) {
       throw new Error(`Missing value for ${flag}`);
@@ -1089,30 +1143,36 @@ function parseRuleFlags(args: string[], base: Rules): Rules {
         next.open = value === "true";
         break;
       case "--min-quorum":
-        next.minQuorum = Number(value);
+        next.minQuorum = parseNonNegativeInt(value, "--min-quorum");
         break;
       case "--max-contributors":
-        next.maxContributors = Number(value);
+        next.maxContributors = parseNonNegativeInt(value, "--max-contributors");
         break;
       case "--fee":
-        next.fee = Number(value);
+        next.fee = parseNonNegativeInt(value, "--fee");
         break;
       case "--fee-to":
         next.feeTo = value;
         break;
       default:
         throw new Error(
-          `Unknown option "${flag}". Use --open, --min-quorum, --max-contributors, --fee, --fee-to.`,
+          `Unknown option "${flag}". Use --open, --min-quorum, --max-contributors, --fee, --fee-to, --confirm-mainnet, --allow-script-fee-to.`,
         );
     }
+    i += 2;
   }
-  return next;
+  return { rules: next, confirmMainnet, allowScriptFeeTo };
 }
 
-async function connectSettings() {
+async function connectSettings(confirmMainnet = false) {
   const env = requireEnv();
+  requireMainnetConfirmation(env, confirmMainnet);
   const deployment =
-    resolveSettingsDeployment(env)?.deployment ?? loadDeployment();
+    resolveSettingsDeployment(env)?.deployment ??
+    loadDeployment(DEPLOYMENT_FILE, {
+      network: deploymentNetworkOf(env),
+      networkId: env.networkId,
+    });
   if (deployment === null) {
     throw new Error(
       `No Settings instance (${DEPLOYMENT_FILE} missing). Launch one first: npm run --silent start -- settings-init`,
@@ -1121,8 +1181,18 @@ async function connectSettings() {
   return createSettingsFromEnv({ env, deployment });
 }
 
-async function settingsInit(applyDelay: number): Promise<void> {
+async function settingsInit(
+  applyDelay: number,
+  options: { force?: boolean; confirmMainnet?: boolean } = {},
+): Promise<void> {
   const env = requireEnv();
+  requireMainnetConfirmation(env, options.confirmMainnet ?? false);
+  if (existsSync(DEPLOYMENT_FILE) && !options.force) {
+    throw new Error(
+      `${DEPLOYMENT_FILE} already exists. Refusing to overwrite without --force.`,
+    );
+  }
+
   const { wallet, provider } = await createWalletFromEnv(env);
 
   const address = await wallet.getChangeAddress();
@@ -1136,32 +1206,53 @@ async function settingsInit(applyDelay: number): Promise<void> {
     rules: initialRules,
     applyDelay,
   });
+  const ref = settingsRefFor(deployment, env.networkId);
+  const persistedDeployment = {
+    ...deployment,
+    network: deploymentNetworkOf(env),
+    networkId: env.networkId,
+    policyId: ref.policyId,
+  };
+
   await built.sign();
   await built.submit();
+  // Persist immediately after submit so a timeout in waitForTx cannot lose the on-chain coordinates.
+  saveDeployment(persistedDeployment);
+
   const { txHash } = built;
   await waitForTx(provider, txHash, address);
-  saveDeployment(deployment);
 
   console.log(`Settings launched: ${formatRules(rules)}`);
   console.log(`  tx: ${txHash}`);
   console.log(`  saved to ${DEPLOYMENT_FILE}.`);
 }
 
-async function settingsPropose(args: string[]): Promise<number | null> {
-  const { settings, provider, wallet } = await connectSettings();
+async function settingsPropose(args: string[]): Promise<{
+  applyAfter: number | null;
+  confirmMainnet: boolean;
+}> {
+  const confirmMainnet = args.includes("--confirm-mainnet");
+  const { settings, provider, wallet } = await connectSettings(confirmMainnet);
   const address = await wallet.getChangeAddress();
   const state = await settings.read();
-  const nextRules = parseRuleFlags(args, state.rules);
+  const parsed = parseRuleFlags(args, state.rules);
+  const nextRules = parsed.rules;
+
+  if (isScriptFeeRecipient(nextRules.feeTo) && !parsed.allowScriptFeeTo) {
+    throw new Error(
+      "Refusing script feeTo address without --allow-script-fee-to: campaign payouts send ADA-only outputs with NoDatum, which permanently locks fees at datum-requiring scripts.",
+    );
+  }
 
   if (rulesEqual(state.rules, nextRules) && state.pending === null) {
     console.log(`Settings already match (${formatRules(nextRules)}); nothing to do.`);
-    return null;
+    return { applyAfter: null, confirmMainnet: parsed.confirmMainnet };
   }
   if (state.pending && rulesEqual(state.pending.rules, nextRules)) {
     console.log(
       `Proposal already pending (${formatRules(nextRules)}); apply after ${new Date(state.pending.applyAfter).toISOString()}.`,
     );
-    return state.pending.applyAfter;
+    return { applyAfter: state.pending.applyAfter, confirmMainnet: parsed.confirmMainnet };
   }
 
   const proposal = await settings.propose(nextRules, proposeTtlMs(provider));
@@ -1172,11 +1263,15 @@ async function settingsPropose(args: string[]): Promise<number | null> {
   console.log(`  tx: ${proposeTx}`);
   console.log(`  apply after: ${new Date(proposal.applyAfter).toISOString()}`);
   await waitForTx(provider, proposeTx, address);
-  return proposal.applyAfter;
+  return { applyAfter: proposal.applyAfter, confirmMainnet: parsed.confirmMainnet };
 }
 
-async function settingsApply(): Promise<void> {
-  const { settings, provider, wallet } = await connectSettings();
+async function settingsApply(
+  options: { confirmMainnet?: boolean } = {},
+): Promise<void> {
+  const { settings, provider, wallet } = await connectSettings(
+    options.confirmMainnet ?? false,
+  );
   const address = await wallet.getChangeAddress();
   const state = await settings.read();
   if (state.pending === null) {
@@ -1197,8 +1292,10 @@ async function settingsApply(): Promise<void> {
 }
 
 async function settingsSet(args: string[]): Promise<void> {
-  const applyAfter = await settingsPropose(args);
-  if (applyAfter !== null) await settingsApply();
+  const { applyAfter, confirmMainnet } = await settingsPropose(args);
+  if (applyAfter !== null) {
+    await settingsApply({ confirmMainnet });
+  }
 }
 
 // --------------------------- Entry point -------------------------------------
@@ -1241,13 +1338,16 @@ async function main(): Promise<void> {
       await cmdDeploy(cmd);
       return;
     case "settings-init":
-      await settingsInit(cmd.delay);
+      await settingsInit(cmd.delay, {
+        force: cmd.force,
+        confirmMainnet: cmd.confirmMainnet,
+      });
       return;
     case "settings-propose":
       await settingsPropose(cmd.args);
       return;
     case "settings-apply":
-      await settingsApply();
+      await settingsApply({ confirmMainnet: cmd.confirmMainnet });
       return;
     case "settings-set":
       await settingsSet(cmd.args);

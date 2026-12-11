@@ -91,12 +91,15 @@ export function formatRules(rules: Rules): string {
   );
 }
 
-/** Safe provider description that never leaks Demeter API keys. */
+/** Safe provider description that never leaks Demeter or Blockfrost API keys. */
 export function formatProviderLabel(
   provider: ProviderConfig,
   network: Network,
 ): string {
   if (provider.kind === "yaci") return `yaci (${provider.url})`;
+  if (provider.projectId !== undefined || provider.url.includes(".blockfrost.io/")) {
+    return `blockfrost (${network})`;
+  }
   return `demeter (${network})`;
 }
 
@@ -111,10 +114,10 @@ export function formatCliError(err: unknown): string {
   const safe = redactSecrets(raw || "Unknown error");
 
   if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|fetch failed|network error/i.test(safe)) {
-    return `Provider error: could not reach the chain endpoint (${safe}). Check INDEXER_URL or DEMETER_API_KEY.`;
+    return `Provider error: could not reach the chain endpoint (${safe}). Check INDEXER_URL, DEMETER_API_KEY, or BLOCKFROST_API_KEY.`;
   }
   if (/status code 40[13]|\b401\b|\b403\b|unauthorized|forbidden/i.test(safe)) {
-    return `Provider error: authentication failed (${safe}). Check that DEMETER_API_KEY matches CARDANO_NETWORK.`;
+    return `Provider error: authentication failed (${safe}). Check that DEMETER_API_KEY or BLOCKFROST_API_KEY matches CARDANO_NETWORK.`;
   }
   if (/status code 429|\b429\b|rate limit/i.test(safe)) {
     return `Provider error: rate limited by the chain endpoint (${safe}). Wait and retry.`;
@@ -166,10 +169,12 @@ export type ParsedCommand =
       feeTo?: string;
       delay: number;
       yes: boolean;
+      confirmMainnet?: boolean;
+      allowScriptFeeTo?: boolean;
     }
-  | { kind: "settings-init"; delay: number }
+  | { kind: "settings-init"; delay: number; force?: boolean; confirmMainnet?: boolean }
   | { kind: "settings-propose"; args: string[] }
-  | { kind: "settings-apply" }
+  | { kind: "settings-apply"; confirmMainnet?: boolean }
   | { kind: "settings-set"; args: string[] };
 
 function requireFlagValue(args: readonly string[], index: number, flag: string): string {
@@ -419,6 +424,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCommand {
       let feeTo: string | undefined;
       let delay = 0;
       let yes = false;
+      let confirmMainnet = false;
+      let allowScriptFeeTo = false;
       for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]!;
         if (arg === "--yes" || arg === "-y") {
@@ -444,31 +451,74 @@ export function parseCliArgs(argv: readonly string[]): ParsedCommand {
         } else if (arg === "--delay") {
           delay = parseStrictNonNegInt(requireFlagValue(rest, i, "--delay"), "--delay");
           i++;
+        } else if (arg === "--confirm-mainnet") {
+          confirmMainnet = true;
+        } else if (arg === "--allow-script-fee-to") {
+          allowScriptFeeTo = true;
         } else {
           throw new Error(
-            `Unknown option "${arg}" for deploy. Use --fee, --min-quorum, --max-contributors, --fee-to, --delay, --yes.`,
+            `Unknown option "${arg}" for deploy. Use --fee, --min-quorum, --max-contributors, --fee-to, --delay, --yes, --confirm-mainnet, --allow-script-fee-to.`,
           );
         }
       }
-      return { kind: "deploy", fee, minQuorum, maxContributors, feeTo, delay, yes };
+      return {
+        kind: "deploy",
+        fee,
+        minQuorum,
+        maxContributors,
+        feeTo,
+        delay,
+        yes,
+        ...(confirmMainnet ? { confirmMainnet: true } : {}),
+        ...(allowScriptFeeTo ? { allowScriptFeeTo: true } : {}),
+      };
     }
 
     case "settings-init": {
-      if (rest.length > 1) {
-        throw new Error("usage: settings-init [applyDelayMs]");
+      let force = false;
+      let confirmMainnet = false;
+      const positional: string[] = [];
+      for (const arg of rest) {
+        if (arg === "--force") {
+          force = true;
+        } else if (arg === "--confirm-mainnet") {
+          confirmMainnet = true;
+        } else if (arg.startsWith("-")) {
+          throw new Error(`Unknown option "${arg}" for settings-init. Use --force or --confirm-mainnet.`);
+        } else {
+          positional.push(arg);
+        }
       }
-      const delay = rest[0] === undefined ? 0 : parseStrictNonNegInt(rest[0], "applyDelayMs");
-      return { kind: "settings-init", delay };
+      if (positional.length > 1) {
+        throw new Error("usage: settings-init [applyDelayMs] [--force] [--confirm-mainnet]");
+      }
+      const delay =
+        positional[0] === undefined ? 0 : parseStrictNonNegInt(positional[0], "applyDelayMs");
+      return {
+        kind: "settings-init",
+        delay,
+        ...(force ? { force: true } : {}),
+        ...(confirmMainnet ? { confirmMainnet: true } : {}),
+      };
     }
 
     case "settings-propose":
       return { kind: "settings-propose", args: [...rest] };
 
-    case "settings-apply":
-      if (rest.length > 0) {
-        throw new Error("usage: settings-apply");
+    case "settings-apply": {
+      let confirmMainnet = false;
+      for (const arg of rest) {
+        if (arg === "--confirm-mainnet") {
+          confirmMainnet = true;
+        } else {
+          throw new Error(`Unknown option "${arg}" for settings-apply. Use --confirm-mainnet.`);
+        }
       }
-      return { kind: "settings-apply" };
+      return {
+        kind: "settings-apply",
+        ...(confirmMainnet ? { confirmMainnet: true } : {}),
+      };
+    }
 
     case "settings-set":
       return { kind: "settings-set", args: [...rest] };

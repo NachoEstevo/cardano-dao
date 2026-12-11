@@ -8,9 +8,11 @@
 # contracts share one provider object (see src/node.ts). Re-run the devnet
 # integration test before bumping either package.
 
-# Install the locked dependencies only when needed.
+set positional-arguments
+
+# Install the locked dependencies only when needed (lifecycle scripts disabled).
 _install:
-    @if [ ! -d node_modules ] || [ package-lock.json -nt node_modules ]; then npm ci --no-fund --no-audit --loglevel=error; fi
+    @if [ ! -d node_modules ] || [ package-lock.json -nt node_modules ] || [ package.json -nt node_modules ]; then npm ci --ignore-scripts --no-fund --no-audit --loglevel=error; fi
 
 # Build the importable library into dist/ (JS + type declarations).
 build: _install
@@ -33,54 +35,54 @@ campaigns: _install
 
 # Inspect one live campaign in full detail (no MNEMONIC required).
 campaign id: _install
-    npm run --silent start -- campaign {{id}}
+    npm run --silent start -- campaign "$1"
 
 # Create a campaign from a JSON terms file (e.g. examples/epoch-reports.json).
 create file *args: _install
-    npm run --silent start -- create {{file}} {{args}}
+    npm run --silent start -- create "$@"
 
 # Buy units in an open campaign (optional: --refund-to <addr> --yes).
 contribute id units *args: _install
-    npm run --silent start -- contribute {{id}} {{units}} {{args}}
+    npm run --silent start -- contribute "$@"
 
 # Pay the next milestone (optional: --approvers <h1,h2,...> --out <tx.json> --yes).
 pay id evidence *args: _install
-    npm run --silent start -- pay {{id}} {{evidence}} {{args}}
+    npm run --silent start -- pay "$@"
 
 # Verify and add your wallet signature to a partial transaction file.
 sign file *args: _install
-    npm run --silent start -- sign {{file}} {{args}}
+    npm run --silent start -- sign "$@"
 
 # Verify and submit a fully signed transaction file.
 submit file *args: _install
-    npm run --silent start -- submit {{file}} {{args}}
+    npm run --silent start -- submit "$@"
 
 # Refund all contributors and close a campaign (optional: --early --approvers ... --out ... --yes).
 refund id *args: _install
-    npm run --silent start -- refund {{id}} {{args}}
+    npm run --silent start -- refund "$@"
 
 # Idempotently launch Settings and publish the campaign reference script.
 deploy *args: _install
-    npm run --silent start -- deploy {{args}}
+    npm run --silent start -- deploy "$@"
 
 # Launch the Settings instance with default campaign Rules, owned by your
 # wallet's key, and save it to settings.json. <delay> is the minimum ms
 # between proposing and applying a change.
-settings-init delay="0": _install
-    npm run --silent start -- settings-init {{delay}}
+settings-init delay="0" *args: _install
+    npm run --silent start -- settings-init "$@"
 
 # Propose updated campaign Rules (flags: --open, --min-quorum,
 # --max-contributors, --fee, --fee-to).
 settings-propose *args: _install
-    npm run --silent start -- settings-propose {{args}}
+    npm run --silent start -- settings-propose "$@"
 
 # Wait for any pending Settings proposal's window to close, then apply it.
-settings-apply: _install
-    npm run --silent start -- settings-apply
+settings-apply *args: _install
+    npm run --silent start -- settings-apply "$@"
 
 # Propose updated campaign Rules, wait for the window, and apply them.
 settings-set *args: _install
-    npm run --silent start -- settings-set {{args}}
+    npm run --silent start -- settings-set "$@"
 
 clean:
-    @rm -rf node_modules dist
+    @rm -rf node_modules dist src/blueprint.generated.ts

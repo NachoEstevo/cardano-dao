@@ -24,14 +24,10 @@
   },
   "scripts": {
     "bundle-blueprint": "node scripts/bundle-blueprint.mjs",
-    "prebuild": "npm run bundle-blueprint",
-    "build": "tsc",
-    "pretypecheck": "npm run bundle-blueprint",
-    "typecheck": "tsc --noEmit",
-    "prestart": "npm run bundle-blueprint",
-    "start": "tsx src/cli.ts",
-    "pretest": "npm run bundle-blueprint",
-    "test": "vitest run --passWithNoTests --no-file-parallelism"
+    "build": "node scripts/bundle-blueprint.mjs && tsc",
+    "typecheck": "node scripts/bundle-blueprint.mjs && tsc --noEmit",
+    "start": "node scripts/bundle-blueprint.mjs && tsx src/cli.ts",
+    "test": "node scripts/bundle-blueprint.mjs && vitest run --passWithNoTests --no-file-parallelism"
   },
   "dependencies": {
     "@contracts-library/meshjs": "0.2.0",

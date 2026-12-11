@@ -39,12 +39,14 @@ import {
   encodeBool,
   fields,
   integer,
+  isHash28,
   nonNegativeInt,
   option,
   parseAddress,
   parseDatum,
   type PlutusJson,
   positiveInt,
+  requireHash28,
   sameAddress,
 } from "./datum.js";
 
@@ -69,16 +71,68 @@ export type SettingsRef = {
   address: string;
 };
 
+const TX_HASH_RE = /^[0-9a-f]{64}$/i;
+const VALID_DEPLOYMENT_NETWORKS = new Set(["preview", "preprod", "mainnet", "devnet"] as const);
+
+// Pinned Blake2b-224 hash of @contracts-library/meshjs@0.2.0 settingsTypedScript
+// applied to canonical zero-probe params.
+const EXPECTED_SETTINGS_TYPED_PROBE_HASH =
+  "9d673c965314c61e962d845c9272266d5d8f338c88d8c745bce9dc38";
+
+let settingsTypedVerified = false;
+
+/**
+ * Verify that the bundled `@contracts-library/meshjs` precompiled
+ * `settingsTypedScript` matches the expected Plutus V3 validator bytecode.
+ */
+export function verifySettingsTypedScript(): void {
+  if (settingsTypedVerified) return;
+  const probe = settingsTypedScript({
+    seedUtxo: { txHash: "0".repeat(64), outputIndex: 0 },
+    proposeAuth: { kind: "key", hash: "0".repeat(56) },
+    applyAuth: { kind: "key", hash: "0".repeat(56) },
+    applyDelay: 0,
+    settingsTokenName: SETTINGS_TOKEN_NAME,
+  });
+  if (probe.version !== "V3") {
+    throw new Error(`Unexpected Settings script Plutus version "${probe.version}": expected "V3".`);
+  }
+  const actualHash = resolveScriptHash(probe.code, probe.version).toLowerCase();
+  if (actualHash !== EXPECTED_SETTINGS_TYPED_PROBE_HASH) {
+    throw new Error(
+      `Settings validator integrity check failed: expected probe hash ${EXPECTED_SETTINGS_TYPED_PROBE_HASH}, got ${actualHash}.`,
+    );
+  }
+  settingsTypedVerified = true;
+}
+
+/** Whether `feeTo` parses as a script payment address (paid with NoDatum ADA-only outputs). */
+export function isScriptFeeRecipient(feeTo: string): boolean {
+  return parseAddress(feeTo)?.payment.kind === "script";
+}
+
 /** The UTxO holding the settings NFT, or undefined if it is not on chain. */
 export async function findSettingsUtxo(
   fetcher: IFetcher,
   settings: SettingsRef,
 ): Promise<UTxO | undefined> {
+  const assetUnit = (settings.policyId + settings.tokenName).toLowerCase();
   const utxos = await fetcher.fetchAddressUTxOs(
     settings.address,
     settings.policyId + settings.tokenName,
   );
-  return utxos.find((u) => u.output.plutusData !== undefined);
+  const matches = utxos.filter(
+    (u) =>
+      u.output.plutusData !== undefined &&
+      Array.isArray(u.output.amount) &&
+      u.output.amount.some(
+        (asset) => asset.unit.toLowerCase() === assetUnit && asset.quantity === "1",
+      ),
+  );
+  if (matches.length > 1) {
+    throw new Error(`Multiple UTxOs at ${settings.address} claim to hold Settings NFT ${assetUnit}.`);
+  }
+  return matches[0];
 }
 
 /**
@@ -149,8 +203,21 @@ export function validateRules(rules: Rules): string[] {
  */
 export async function chainTime(fetcher: IFetcher): Promise<number> {
   const block = await fetcher.get("blocks/latest");
-  return Number(block.time) * 1000;
+  const seconds =
+    block !== null && typeof block === "object" && "time" in block
+      ? Number((block as { time: unknown }).time)
+      : Number.NaN;
+  if (
+    !Number.isSafeInteger(seconds) ||
+    seconds <= 0 ||
+    !Number.isSafeInteger(seconds * 1000)
+  ) {
+    throw new Error("Invalid block.time timestamp returned by chain provider.");
+  }
+  return seconds * 1000;
 }
+
+export type DeploymentNetwork = "preview" | "preprod" | "mainnet" | "devnet";
 
 /**
  * Everything needed to re-derive a Settings instance: its one-shot seed UTxO,
@@ -163,7 +230,116 @@ export type SettingsDeployment = {
   authKeyHash: string;
   /** Minimum ms between a proposal's validity window and its apply. */
   applyDelay: number;
+  /** Network the Settings instance was deployed on (optional for legacy files). */
+  network?: DeploymentNetwork;
+  /** Network id (0 for testnets/devnet, 1 for mainnet). */
+  networkId?: 0 | 1;
+  /** Derived Settings policy id (28-byte hex hash) for integrity verification. */
+  policyId?: string;
 };
+
+/** Validate a `SettingsDeployment` object and optional network/policy binding. */
+export function validateSettingsDeployment(
+  value: unknown,
+  expected?: { network?: DeploymentNetwork; networkId?: 0 | 1 },
+): SettingsDeployment {
+  if (value === null || typeof value !== "object") {
+    throw new Error("Invalid settings deployment: expected an object.");
+  }
+  const obj = value as Record<string, unknown>;
+  const seed = obj.seedUtxo;
+  if (seed === null || typeof seed !== "object") {
+    throw new Error("Invalid settings deployment: missing seedUtxo.");
+  }
+  const seedObj = seed as Record<string, unknown>;
+  if (typeof seedObj.txHash !== "string" || !TX_HASH_RE.test(seedObj.txHash)) {
+    throw new Error("Invalid settings deployment: seedUtxo.txHash must be a 32-byte hex hash.");
+  }
+  if (
+    typeof seedObj.outputIndex !== "number" ||
+    !Number.isSafeInteger(seedObj.outputIndex) ||
+    seedObj.outputIndex < 0
+  ) {
+    throw new Error(
+      "Invalid settings deployment: seedUtxo.outputIndex must be a non-negative integer.",
+    );
+  }
+  if (typeof obj.authKeyHash !== "string" || !isHash28(obj.authKeyHash)) {
+    throw new Error("Invalid settings deployment: authKeyHash must be a 28-byte hex hash.");
+  }
+  if (
+    typeof obj.applyDelay !== "number" ||
+    !Number.isSafeInteger(obj.applyDelay) ||
+    obj.applyDelay < 0
+  ) {
+    throw new Error("Invalid settings deployment: applyDelay must be a non-negative integer.");
+  }
+
+  const normalized: SettingsDeployment = {
+    seedUtxo: {
+      txHash: seedObj.txHash.toLowerCase(),
+      outputIndex: seedObj.outputIndex,
+    },
+    authKeyHash: obj.authKeyHash.toLowerCase(),
+    applyDelay: obj.applyDelay,
+  };
+
+  if (obj.network !== undefined) {
+    if (
+      typeof obj.network !== "string" ||
+      !VALID_DEPLOYMENT_NETWORKS.has(obj.network as DeploymentNetwork)
+    ) {
+      throw new Error("Invalid settings deployment: unrecognized network.");
+    }
+    normalized.network = obj.network as DeploymentNetwork;
+  }
+
+  if (obj.networkId !== undefined) {
+    if (obj.networkId !== 0 && obj.networkId !== 1) {
+      throw new Error("Invalid settings deployment: networkId must be 0 or 1.");
+    }
+    normalized.networkId = obj.networkId;
+  }
+
+  if (normalized.network !== undefined && normalized.networkId !== undefined) {
+    const impliedId = normalized.network === "mainnet" ? 1 : 0;
+    if (normalized.networkId !== impliedId) {
+      throw new Error(
+        `Invalid settings deployment: network "${normalized.network}" disagrees with networkId ${normalized.networkId}.`,
+      );
+    }
+  }
+
+  if (obj.policyId !== undefined) {
+    if (typeof obj.policyId !== "string" || !isHash28(obj.policyId)) {
+      throw new Error("Invalid settings deployment: policyId must be a 28-byte hex hash.");
+    }
+    const derived = settingsRefFor(normalized, normalized.networkId ?? 0).policyId.toLowerCase();
+    if (obj.policyId.toLowerCase() !== derived) {
+      throw new Error(
+        `Invalid settings deployment: policyId ${obj.policyId} does not match derived policyId ${derived}.`,
+      );
+    }
+    normalized.policyId = derived;
+  }
+
+  if (expected?.networkId !== undefined && normalized.networkId !== undefined) {
+    if (normalized.networkId !== expected.networkId) {
+      throw new Error(
+        `Settings deployment belongs to networkId ${normalized.networkId}, but current environment uses networkId ${expected.networkId}.`,
+      );
+    }
+  }
+  if (expected?.network !== undefined && normalized.network !== undefined) {
+    if (normalized.network !== expected.network) {
+      throw new Error(
+        `Settings deployment belongs to network "${normalized.network}", but current environment uses "${expected.network}".`,
+      );
+    }
+  }
+
+  return normalized;
+}
 
 /** The current protocol rules and any pending proposal. */
 export type SettingsState = {
@@ -173,9 +349,28 @@ export type SettingsState = {
 
 /** The contracts-library parameters of a deployment. */
 export function settingsParams(deployment: SettingsDeployment): SettingsParams {
-  const auth = { kind: "key", hash: deployment.authKeyHash } as const;
+  if (
+    typeof deployment.seedUtxo?.txHash !== "string" ||
+    !TX_HASH_RE.test(deployment.seedUtxo.txHash)
+  ) {
+    throw new Error("Invalid deployment.seedUtxo.txHash: expected a 32-byte hex hash.");
+  }
+  if (
+    !Number.isSafeInteger(deployment.seedUtxo.outputIndex) ||
+    deployment.seedUtxo.outputIndex < 0
+  ) {
+    throw new Error("Invalid deployment.seedUtxo.outputIndex: expected a non-negative integer.");
+  }
+  const authKeyHash = requireHash28(deployment.authKeyHash, "deployment.authKeyHash");
+  if (!Number.isSafeInteger(deployment.applyDelay) || deployment.applyDelay < 0) {
+    throw new Error("Invalid deployment.applyDelay: expected a non-negative safe integer.");
+  }
+  const auth = { kind: "key", hash: authKeyHash } as const;
   return {
-    seedUtxo: deployment.seedUtxo,
+    seedUtxo: {
+      txHash: deployment.seedUtxo.txHash.toLowerCase(),
+      outputIndex: deployment.seedUtxo.outputIndex,
+    },
     proposeAuth: auth,
     applyAuth: auth,
     applyDelay: deployment.applyDelay,
@@ -188,6 +383,7 @@ export function settingsParams(deployment: SettingsDeployment): SettingsParams {
  * shaped `Constr(0, [_])`, which `ProtocolSettings { rules }` is.
  */
 export function settingsScriptFor(deployment: SettingsDeployment) {
+  verifySettingsTypedScript();
   return settingsTypedScript(settingsParams(deployment));
 }
 
@@ -310,12 +506,16 @@ export async function launchSettings(
   const seed = utxos[0];
   if (seed === undefined) throw new Error("No UTxOs found in wallet");
 
+  const applyDelay = input.applyDelay ?? 0;
+  if (!Number.isSafeInteger(applyDelay) || applyDelay < 0) {
+    throw new Error("Invalid applyDelay: expected a non-negative safe integer.");
+  }
   const rules = input.rules ?? defaultRules(changeAddress);
   const authKeyHash = paymentKeyHash(changeAddress);
   const deployment: SettingsDeployment = {
     seedUtxo: { txHash: seed.txHash, outputIndex: seed.outputIndex },
     authKeyHash,
-    applyDelay: input.applyDelay ?? 0,
+    applyDelay,
   };
 
   const parts = launchParts({
@@ -376,10 +576,20 @@ export class ProtocolSettings {
     rules: Rules,
     ttlMs = PROPOSE_TTL_MS,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
+    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
+      throw new Error("Invalid ttlMs: expected a positive safe integer.");
+    }
     const newValue = protocolSettingsData(rules);
     const validFrom = await chainTime(this.input.provider);
     const { utxo, datum } = await this.fetch();
     const timing = { validFrom, applyDelay: this.deployment.applyDelay, ttlMs };
+    const computedTiming = proposalTiming(timing);
+    if (
+      !Number.isSafeInteger(computedTiming.untilMs) ||
+      !Number.isSafeInteger(computedTiming.nextApply)
+    ) {
+      throw new Error("Proposal timing overflows safe integer bounds.");
+    }
     const parts = proposeParts({
       ...timing,
       script: settingsScriptFor(this.deployment),
@@ -389,7 +599,7 @@ export class ProtocolSettings {
       proposeAuth: { kind: "key", hash: this.deployment.authKeyHash },
     });
     const built = await this.builder.build(parts, { payer: this.input.wallet });
-    return { built, applyAfter: proposalTiming(timing).nextApply };
+    return { built, applyAfter: computedTiming.nextApply };
   }
 
   /**
@@ -398,6 +608,9 @@ export class ProtocolSettings {
    * not reached its `applyAfter`. Returns the built, UNSIGNED transaction.
    */
   async apply(now?: number): Promise<BuiltTx> {
+    if (now !== undefined && (!Number.isSafeInteger(now) || now <= 0)) {
+      throw new Error("Invalid now timestamp: expected a positive safe integer.");
+    }
     const validFrom = now ?? (await chainTime(this.input.provider));
     const { utxo, datum } = await this.fetch();
     const parts = applyParts({

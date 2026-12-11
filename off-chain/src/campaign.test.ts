@@ -331,12 +331,14 @@ describe("Campaign datum CBOR codec", () => {
     shortHashTerms[5] = ["aa".repeat(27)];
     expect(() => decodeCampaignDatum(mkCbor(shortHashTerms), 0)).toThrow(/28-byte hash/);
 
-    // Invalid UTF-8 bytes in title and evidence
+    // Arbitrary non-UTF-8 bytes in title and evidence are accepted and round-tripped losslessly (spec/campaign.md)
     const badUtf8Terms = [...validTermsFields];
     badUtf8Terms[0] = "fffe";
-    expect(() => decodeCampaignDatum(mkCbor(badUtf8Terms), 0)).toThrow(/UTF-8/);
-    expect(() => decodeCampaignDatum(mkCbor(validTermsFields, [], ["c328"]), 0)).toThrow(
-      /UTF-8/,
+    const nonUtf8TitleCbor = mkCbor(badUtf8Terms);
+    expect(encodeCampaignDatum(decodeCampaignDatum(nonUtf8TitleCbor, 0))).toBe(nonUtf8TitleCbor);
+    const nonUtf8EvidenceCbor = mkCbor(validTermsFields, [], ["c328"]);
+    expect(encodeCampaignDatum(decodeCampaignDatum(nonUtf8EvidenceCbor, 0))).toBe(
+      nonUtf8EvidenceCbor,
     );
 
     // Pointer stake credential in fee_to (StakeCredential::Pointer = Constr 1 [slot, tx, cert])

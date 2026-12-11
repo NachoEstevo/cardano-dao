@@ -465,13 +465,13 @@ describe("Part A.1: script-address & indexer poisoning attacks", () => {
     );
     const pointerAddressUtxo = makePoisonedDatumUtxo("27", "b7", pointerDatum);
 
-    // 4e. Valid policy token + invalid non-UTF-8 bytes (0xff 0xfe) in title.
-    const nonUtf8Datum = serializeData(
+    // 4e. Valid policy token + script payment credential in key-only developer field.
+    const scriptDevDatum = serializeData(
       mConStr0([
         mConStr0([
-          "fffe",
+          utf8ToHex("Title"),
           utf8ToHex("Brief"),
-          encodeAddressData(DEV_ADDR),
+          mConStr0([mConStr1([DEV_KEY]), mConStr1([])]),
           encodeAddressData(SPONSOR_ADDR),
           5n * ADA,
           [approver1.keyHash],
@@ -488,7 +488,7 @@ describe("Part A.1: script-address & indexer poisoning attacks", () => {
       ]),
       "Mesh",
     );
-    const nonUtf8Utxo = makePoisonedDatumUtxo("28", "b8", nonUtf8Datum);
+    const scriptDevUtxo = makePoisonedDatumUtxo("28", "b8", scriptDevDatum);
 
     // 4f. Valid policy token + negative lovelace in reserve & milestone unitPrice + non-UTF-8 evidence.
     const negativeLovelaceDatum = serializeData(
@@ -534,7 +534,7 @@ describe("Part A.1: script-address & indexer poisoning attacks", () => {
       truncatedBytes,
       wrongConstructor,
       pointerAddressUtxo,
-      nonUtf8Utxo,
+      scriptDevUtxo,
       negativeLovelaceUtxo,
       poisonedRefScript,
     ];

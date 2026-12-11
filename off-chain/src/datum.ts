@@ -35,10 +35,31 @@ const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 
 const utf8Encoder = new TextEncoder();
-const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+// ignoreBOM preserves leading 0xEF 0xBB 0xBF bytes so datum round-trips stay exact.
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const utf8LossyDecoder = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
 
 function malformed(expected: string, cause?: unknown): Error {
   return new Error(`Malformed datum: expected ${expected}`, { cause });
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  if (hex.length % 2 !== 0 || !HEX_RE.test(hex)) {
+    throw malformed("hex bytes");
+  }
+  const raw = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < raw.length; i++) {
+    raw[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return raw;
+}
+
+/** Require an even-length hex byte string and return it in lowercase. */
+export function requireHexBytes(value: string, label: string): string {
+  if (typeof value !== "string" || value.length % 2 !== 0 || !HEX_RE.test(value)) {
+    throw new Error(`Invalid ${label}: expected even-length hex bytes`);
+  }
+  return value.toLowerCase();
 }
 
 /** Return the number of UTF-8 bytes in `value`. */
@@ -56,18 +77,17 @@ export function utf8ToHex(value: string): string {
 
 /** Decode lowercase or uppercase hex bytes as strict UTF-8 text. */
 export function hexToUtf8(hex: string): string {
-  if (hex.length % 2 !== 0 || !HEX_RE.test(hex)) {
-    throw malformed("hex bytes");
-  }
-  const raw = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < raw.length; i++) {
-    raw[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
+  const raw = hexToBytes(hex);
   try {
     return utf8Decoder.decode(raw);
   } catch (error) {
     throw malformed("valid UTF-8 text", error);
   }
+}
+
+/** Decode lowercase or uppercase hex bytes as display text without throwing on non-UTF-8 bytes. */
+export function hexToUtf8Lossy(hex: string): string {
+  return utf8LossyDecoder.decode(hexToBytes(hex));
 }
 
 /** Whether `value` is a 28-byte (56-character) hex hash. */
@@ -285,6 +305,32 @@ export function hash(data: PlutusJson): string {
 /** Decode a Plutus byte string as strict UTF-8 text. */
 export function utf8Text(data: PlutusJson): string {
   return hexToUtf8(bytes(data));
+}
+
+/**
+ * Decode a Plutus byte string for display while preserving exact raw hex so
+ * arbitrary on-chain bytes (spec/campaign.md) round-trip without corruption.
+ */
+export function decodeTextBytes(data: PlutusJson): {
+  text: string;
+  rawHex: string;
+  validUtf8: boolean;
+} {
+  const rawHex = bytes(data);
+  const raw = hexToBytes(rawHex);
+  try {
+    const text = utf8Decoder.decode(raw);
+    if (utf8ToHex(text) === rawHex) {
+      return { text, rawHex, validUtf8: true };
+    }
+  } catch {
+    // Fall through to lossy display text while preserving rawHex.
+  }
+  return {
+    text: utf8LossyDecoder.decode(raw),
+    rawHex,
+    validUtf8: false,
+  };
 }
 
 function decodeCredential(data: PlutusJson): { isScript: boolean; value: string } {
