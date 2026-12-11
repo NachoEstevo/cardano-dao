@@ -13,7 +13,6 @@ import {
   scriptAddress,
   serializeAddressObj,
   serializeData,
-  signedKeyHashes,
   TxBuilder,
   type UTxO,
 } from "@meshsdk/core";
@@ -31,7 +30,6 @@ import {
   type Terms,
   validateTerms,
 } from "./campaign.js";
-import { mergeCosignWitness } from "./cosign.js";
 import { encodeAddressData, utf8ToHex } from "./datum.js";
 import {
   type CampaignProtocol,
@@ -128,8 +126,6 @@ const NOW = 1_750_000_000_000;
 const TX_RANGE = { start: NOW, end: NOW + 60_000 };
 
 type TestSigner = {
-  priv: core.Ed25519PrivateKey;
-  pubHex: core.Ed25519PublicKeyHex;
   keyHash: string;
   address: string;
 };
@@ -137,7 +133,6 @@ type TestSigner = {
 let approver1: TestSigner;
 let approver2: TestSigner;
 let approver3: TestSigner;
-let outsider: TestSigner;
 
 function makeSigner(seedByte: number): TestSigner {
   const seed = new Uint8Array(32).fill(seedByte);
@@ -145,7 +140,7 @@ function makeSigner(seedByte: number): TestSigner {
   const pub = priv.toPublic();
   const keyHash = pub.hash().hex().toLowerCase();
   const address = serializeAddressObj(pubKeyAddress(keyHash), 0);
-  return { priv, pubHex: pub.hex(), keyHash, address };
+  return { keyHash, address };
 }
 
 function makeOfflineBuilder(): TxBuilder {
@@ -250,91 +245,11 @@ function makeScriptRefCbor(scriptCbor: string): string {
   return core.toScriptRef({ code: scriptCbor, version: "V3" }).toCbor();
 }
 
-function signWitnessSet(txCbor: string, signer: TestSigner, tagged258 = true): string {
-  const txHash = core.Transaction.fromCbor(core.TxCBOR(txCbor)).getId();
-  const sig = signer.priv.sign(core.HexBlob(txHash));
-  const tuple = `825820${signer.pubHex}5840${sig.hex()}`;
-  return tagged258 ? `a100d9010281${tuple}` : `a10081${tuple}`;
-}
-
-function rawBodyHex(txCbor: string): string {
-  const body = core.readTransactionItems(txCbor).top.items[0]!;
-  let hex = "";
-  for (const b of body) hex += b.toString(16).padStart(2, "0");
-  return hex;
-}
-
-function flipIsValidToFalse(txCbor: string): string {
-  const items = core.readTransactionItems(txCbor);
-  expect(items.top.items[2]).toEqual(new Uint8Array([0xf5]));
-  const parts = [
-    items.top.header,
-    items.top.items[0]!,
-    items.top.items[1]!,
-    new Uint8Array([0xf4]),
-    ...items.top.items.slice(3),
-    items.top.trailer,
-  ];
-  let hex = "";
-  for (const part of parts) {
-    for (const b of part) hex += b.toString(16).padStart(2, "0");
-  }
-  return hex;
-}
-
-/**
- * Rebuild the CBOR transaction body map with keys in reverse order so the body
- * is valid non-canonical CBOR. Re-serializing through `Transaction.fromCore`
- * would re-sort the keys and mutate `txHash`; body-preserving splices must not.
- */
-function makeNonCanonicalBodyTx(txCbor: string): string {
-  const items = core.readTransactionItems(txCbor);
-  const bodyBytes = items.top.items[0]!;
-  let bodyHex = "";
-  for (const b of bodyBytes) bodyHex += b.toString(16).padStart(2, "0");
-
-  const reader = new core.CborReader(core.HexBlob(bodyHex));
-  const mapLen = reader.readStartMap();
-  if (mapLen === null || mapLen < 2) {
-    throw new Error("Expected definite CBOR map with at least 2 entries in tx body");
-  }
-  const entries: { key: Uint8Array; value: Uint8Array }[] = [];
-  for (let i = 0; i < mapLen; i++) {
-    const keyStart = bodyBytes.length - reader.getBytesRemaining();
-    reader.readUInt();
-    const keyEnd = bodyBytes.length - reader.getBytesRemaining();
-    reader.skipValue();
-    const valEnd = bodyBytes.length - reader.getBytesRemaining();
-    entries.push({
-      key: bodyBytes.slice(keyStart, keyEnd),
-      value: bodyBytes.slice(keyEnd, valEnd),
-    });
-  }
-  reader.readEndMap();
-
-  // Reverse the map entry order to guarantee non-canonical key ordering.
-  entries.reverse();
-  const mapHeader =
-    mapLen < 24 ? new Uint8Array([0xa0 + mapLen]) : new Uint8Array([0xb8, mapLen]);
-  const parts: Uint8Array[] = [items.top.header, mapHeader];
-  for (const e of entries) {
-    parts.push(e.key, e.value);
-  }
-  parts.push(items.top.items[1]!, items.top.items[2]!, ...items.top.items.slice(3), items.top.trailer);
-
-  let out = "";
-  for (const p of parts) {
-    for (const b of p) out += b.toString(16).padStart(2, "0");
-  }
-  return out;
-}
-
 beforeAll(async () => {
   await core.Crypto.ready();
   approver1 = makeSigner(0x11);
   approver2 = makeSigner(0x22);
   approver3 = makeSigner(0x33);
-  outsider = makeSigner(0x99);
 });
 
 // ===========================================================================
@@ -987,63 +902,5 @@ describe("Part A.2: boundary & economic-edge bypasses", () => {
         terms: validTerms(),
       }),
     ).rejects.toThrow(/closed by protocol settings/i);
-  });
-});
-
-describe("Exact witness serialization", () => {
-  it("preserves the non-canonical transaction body and ID across witness merges", async () => {
-    const campaign = fundedCampaign();
-    const id = "ab".repeat(32);
-    const unit = PROTOCOL.policyId + id;
-    const lovelace = campaignBalance(campaign);
-    const knownUtxos = [
-      makeKeyUtxo(approver1.address, 50n * ADA, "81".repeat(32), 0),
-      makeKeyUtxo(approver1.address, 5n * ADA, "82".repeat(32), 0),
-    ];
-    const { built } = await buildPayTx({
-      provider: {} as IFetcher, network: "preprod", protocol: PROTOCOL, referenceScriptUtxo: null,
-      builder: new TxBuilder({ network: "preprod", params: DEFAULT_PROTOCOL_PARAMETERS,
-        costModels: [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST] }),
-      payer: { changeAddress: approver1.address, utxos: knownUtxos },
-      live: { id, unit, lovelace, campaign, utxo: { input: { txHash: "80".repeat(32), outputIndex: 0 },
-        output: { address: PROTOCOL.address, amount: [{ unit: "lovelace", quantity: String(lovelace) },
-          { unit, quantity: "1" }], plutusData: encodeCampaignDatum(campaign) } } },
-      evidence: "Delivery", approvers: [approver1.keyHash, approver2.keyHash], now: NOW,
-    });
-    const nonCanonical = makeNonCanonicalBodyTx(built.tx);
-    const nonCanonicalBody = rawBodyHex(nonCanonical);
-    const nonCanonicalHash = core.blake2b
-      .hash(core.HexBlob(nonCanonicalBody), 32)
-      .toString()
-      .toLowerCase();
-
-    // Prove a naive fromCore/toCbor re-encode WOULD mutate body bytes and txHash!
-    const reencoded = core.Transaction.fromCore(
-      core.Transaction.fromCbor(core.TxCBOR(nonCanonical)).toCore(),
-    ).toCbor();
-    expect(rawBodyHex(reencoded)).not.toBe(nonCanonicalBody);
-    expect(
-      core.blake2b.hash(core.HexBlob(rawBodyHex(reencoded)), 32).toString().toLowerCase(),
-    ).not.toBe(nonCanonicalHash);
-
-    // Sign the non-canonical tx with approver1, approver2, and an unrequested outsider.
-    const ws1 = signWitnessSet(nonCanonical, approver1, true);
-    const ws2 = signWitnessSet(nonCanonical, approver2, false);
-    const wsOutsider = signWitnessSet(nonCanonical, outsider, true);
-
-    const step1 = await mergeCosignWitness(nonCanonical, ws1, { knownUtxos });
-    const step2 = await mergeCosignWitness(step1, ws2, { knownUtxos });
-    // Outsider's unrequested witness is stripped by default without touching body.
-    const step3 = await mergeCosignWitness(step2, wsOutsider, { knownUtxos });
-
-    expect(rawBodyHex(step1)).toBe(nonCanonicalBody);
-    expect(rawBodyHex(step2)).toBe(nonCanonicalBody);
-    expect(rawBodyHex(step3)).toBe(nonCanonicalBody);
-    expect(step3).toBe(step2);
-
-    const finalTx = core.Transaction.fromCbor(core.TxCBOR(step3));
-    expect(finalTx.isValid()).toBe(true);
-    const verified = (await signedKeyHashes(step3)).map((h) => h.toLowerCase());
-    expect(verified.sort()).toEqual([approver1.keyHash, approver2.keyHash].sort());
   });
 });

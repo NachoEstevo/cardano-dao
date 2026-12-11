@@ -228,6 +228,23 @@ it("accepts the independently resolved reference script", async () => {
   const f = fixture(); referenceMode(f);
   expect((await accepted(f)).action).toBe("pay");
 });
+it("signs the original noncanonical body and preserves its transaction ID", async () => {
+  const f = fixture();
+  // The fixture deliberately encodes the fee (key 2) ahead of the inputs (key 0).
+  const original = map(f.body);
+  const canonical = core.TransactionBody.fromCore(core.TransactionBody.fromCbor(core.HexBlob(original)).toCore()).toCbor();
+  expect(canonical).not.toBe(original);
+  const first = await accepted(f);
+  const completed = await first.signWith(async bytes => {
+    expect(core.HexBlob.fromBytes(core.readTransactionItems(bytes).top.items[0]!)).toBe(original);
+    return reply([signature(me, original)]);
+  });
+  expect(core.HexBlob.fromBytes(core.readTransactionItems(completed.cbor).top.items[0]!)).toBe(original);
+  const final = await accepted(f, completed.cbor);
+  expect(final.txHash).toBe(hash(original));
+  expect(final.signed).toEqual([payer.key, me.key]);
+});
+
 it("keeps an alternative encoding of the signed burn", async () => {
   const f = fixture("final");
   f.body.set(9, burn.slice(0, -2) + "3800"); // Another encoding of -1.
