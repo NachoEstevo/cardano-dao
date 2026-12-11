@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { mapChainError } from "./errors";
 
 describe("wallet and chain error mapper", () => {
+  it("explains a refund that is due locally while the indexer has an older block", () => {
+    expect(mapChainError(Object.assign(new Error("Refund is not due yet"), { code: "REFUND_NOT_DUE_ON_CHAIN" })).kind).toBe("refund-not-due");
+  });
+
   it("maps CIP-30 user declined errors", () => {
     expect(mapChainError({ code: 2, info: "User declined to sign the transaction." }).kind).toBe(
       "user-declined",

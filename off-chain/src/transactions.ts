@@ -1236,9 +1236,9 @@ export async function buildRefundTx(input: RefundInput): Promise<BuiltCampaignTx
     );
     const minStart = roundValidityInward({ from: dueAt }, input.network);
     if (nowMs < minStart.from!) {
-      throw new Error(
+      throw Object.assign(new Error(
         `Refund is not due yet (due at ${new Date(dueAt).toISOString()}). Pass approvers for an early refund.`,
-      );
+      ), { code: "REFUND_NOT_DUE_ON_CHAIN" });
     }
     const rounded = roundValidityInward(
       { from: dueAt, until: nowMs + ttlMs },

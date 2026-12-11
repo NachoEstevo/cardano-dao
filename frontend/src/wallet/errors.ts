@@ -7,6 +7,7 @@ export type WalletErrorKind =
   | "wrong-network"
   | "network-unverified"
   | "provider-unreachable"
+  | "refund-not-due"
   | "expired-transaction"
   | "stale-utxo"
   | "wallet-missing"
@@ -77,6 +78,14 @@ export function mapChainError(error: unknown): MappedError {
   const text = collectErrorText(error);
   const lower = text.toLowerCase();
 
+  if (codeStr === "REFUND_NOT_DUE_ON_CHAIN") {
+    return {
+      kind: "refund-not-due",
+      title: "Waiting for the first eligible block",
+      message: "The latest block the app can read is still before the refund deadline.",
+      action: "Review the refund again after the next block.",
+    };
+  }
   if (codeStr === "WALLET_SYNC_PENDING") {
     return {
       kind: "wallet-sync-pending",

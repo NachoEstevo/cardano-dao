@@ -10,7 +10,7 @@ contributor's unspent share in one transaction.
 
 **Try the confirmed Preprod campaign.** Open the receipt to see who contributed,
 what the contract returned and which transaction closed it. Anyone can read it
-without a wallet. [Campaign receipt](https://rally-cardano-preprod.vercel.app/#/campaign/36bfedc5a28b2f0a511427f7dffc1382b259f5e630124607535ffd81239bd70a) · [Deployment registry](off-chain/src/deployments.ts)
+without a wallet. [Campaign receipt](https://rally-cardano-preprod.vercel.app/#/campaign/0a96a37aa87959c16281025ab3b15645f52f8a14036c3d384d903f9348346067) · [Four-wallet verification](docs/four-wallet-preprod.md) · [Deployment registry](off-chain/src/deployments.ts)
 
 [Use the app](docs/using-the-app.md) · [Operate Preprod](docs/preprod.md) · [Campaign specification](spec/campaign.md) · [Project pitch (PDF)](pitch.pdf)
 

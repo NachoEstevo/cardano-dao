@@ -270,6 +270,8 @@ function ClosureReceipt({ receipt, plan }: { receipt: CampaignClosure; plan: Pro
         {out.role} · <strong>{formatAda(out.amount, { unit })}</strong><br />
         <code className="receipt-address">{out.address}</code>
       </li>)}</ol>
+      {receipt.soleSigner?.independentRefund && <p>A wallet outside the campaign activated this refund after the deadline. The contributors did not need to sign.</p>}
+      {receipt.soleSigner && <p>Signing key<br /><code className="receipt-address">{receipt.soleSigner.paymentKeyHash}</code></p>}
       <p>Network fee paid by the sender: {formatAda(receipt.fee, { unit })}.</p>
       <div className="row-actions">
         <a className="link" href={explorerTxUrl(plan, receipt.created)!}>Creation transaction</a>

@@ -20,6 +20,7 @@ export interface CampaignClosure {
   at: number;
   fee: bigint;
   outputs: OutputReceipt[];
+  soleSigner: { paymentKeyHash: string; independentRefund: boolean } | null;
 }
 
 export type ReceiptReader = <T>(resource: string, body?: Record<string, unknown>) => Promise<T[]>;
@@ -58,7 +59,7 @@ export async function readPreprodClosure(protocol: CampaignProtocol, id: string,
   if (close?.tx_hash !== burn || !spent || !HASH.test(spent.tx_hash) || (action !== 1 && action !== 2)) {
     throw new Error("Could not verify the campaign's closing spend.");
   }
-  const [{ core }, lib, records] = await Promise.all([
+  const [{ core, deserializeAddress }, lib, records] = await Promise.all([
     loadMeshCore(), loadOffChainLibrary(),
     rows<{ tx_hash: string; block_hash: string; cbor: string }>("/tx_cbor", { _tx_hashes: [spent.tx_hash, burn] }),
   ]);
@@ -75,7 +76,7 @@ export async function readPreprodClosure(protocol: CampaignProtocol, id: string,
   }
   const parent = core.getTransactionOutputs(confirmed(spent.tx_hash).raw).find(u => u.input.outputIndex === spent.tx_index);
   const live = parent && lib.parseLiveCampaign(parent, protocol);
-  const { body } = confirmed(burn);
+  const { body, raw } = confirmed(burn);
   if (!live || live.id !== id || body.mint?.get(live.unit) !== -1n ||
       !body.inputs.some(i => i.txId === spent.tx_hash && i.index === spent.tx_index)) {
     throw new Error("The receipt does not spend and close this campaign.");
@@ -102,6 +103,19 @@ export async function readPreprodClosure(protocol: CampaignProtocol, id: string,
     ? "The approvers authorized an early refund."
     : lib.unitsLeft(campaign) > 0 ? "Funding closed before the campaign reached its goal."
     : `Milestone ${campaign.evidence.length + 1} was still unpaid at its deadline.`;
+  const witnesses = core.Transaction.fromCbor(raw).witnessSet().vkeys()?.values() ?? [];
+  let soleSigner = null;
+  if (witnesses.length === 1) {
+    await core.Crypto.ready();
+    const witness = witnesses[0]!;
+    const key = core.Ed25519PublicKey.fromHex(witness.vkey());
+    if (!key.verify(core.Ed25519Signature.fromHex(witness.signature()), core.HexBlob(burn))) throw new Error("Invalid closing signature.");
+    const paymentKeyHash = key.hash().hex();
+    const actors = [campaign.terms.sponsor, campaign.terms.developer, ...campaign.positions.map(p => p.refundTo)];
+    const signsForCampaign = campaign.terms.approvers.includes(paymentKeyHash) ||
+      actors.some(address => deserializeAddress(address).pubKeyHash === paymentKeyHash);
+    soleSigner = { paymentKeyHash, independentRefund: action === 2 && publicRefund && !signsForCampaign };
+  }
   return { live, action: action === 2 ? "refund" : "pay", reason, created: mint, closed: burn,
-    at: close.tx_timestamp * 1000, fee: body.fee, outputs };
+    at: close.tx_timestamp * 1000, fee: body.fee, outputs, soleSigner };
 }
