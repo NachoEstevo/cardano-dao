@@ -187,7 +187,7 @@ export function PayMilestonePanel({
         label: `Partially sign Milestone ${next.number} payout in ${session.walletName} (covers fee, collateral, and your approver signature if selected).`,
       });
       const witnessHex = await signPartialTx(session.api, built.cbor);
-      const mergedCbor = await offchain.mergeCosignWitness(built.cbor, witnessHex);
+      const mergedCbor = await offchain.acceptFeePayerWitness(built.built, witnessHex);
       const status = await offchain.missingApprovers({
         tx: mergedCbor,
         approvers: terms.approvers,
