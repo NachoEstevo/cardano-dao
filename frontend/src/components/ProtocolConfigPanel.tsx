@@ -99,9 +99,6 @@ export function ProtocolConfigPanel({
       case "error":
         return <Badge tone="danger">Config error</Badge>;
       case "ready":
-        if (protocolState.hashVerification && !protocolState.hashVerification.ok) {
-          return <Badge tone="danger">Script hash mismatch</Badge>;
-        }
         return (
           <Badge tone="success">
             {protocolState.source === "session" ? "Session override active" : "Registry verified"}
@@ -146,37 +143,22 @@ export function ProtocolConfigPanel({
         ) : null}
 
         {protocolState.status === "ready" ? (
-          <>
-            {protocolState.hashVerification && !protocolState.hashVerification.ok ? (
-              <Notice tone="danger" title="Compiled script hash does not match recorded deployment">
-                <div className="stack-sm">
-                  <p>{protocolState.hashVerification.message}</p>
-                  <p className="mono">
-                    Expected: {protocolState.hashVerification.expectedScriptHash}
-                    <br />
-                    Compiled: {protocolState.hashVerification.compiledScriptHash}
-                  </p>
-                </div>
-              </Notice>
-            ) : null}
-
-            <dl className="kv-list">
-              <dt>Campaign address</dt>
-              <dd className="mono" title={protocolState.protocol.address}>
-                {shortenAddress(protocolState.protocol.address, 18, 12)}
-              </dd>
-              <dt>Script hash / policy</dt>
-              <dd className="mono" title={protocolState.protocol.scriptHash}>
-                {shortenHash(protocolState.protocol.scriptHash, 14, 10)}
-              </dd>
-              <dt>Settings policy</dt>
-              <dd className="mono" title={protocolState.protocol.settings.policyId}>
-                {shortenHash(protocolState.protocol.settings.policyId, 14, 10)}
-              </dd>
-              <dt>Settings token</dt>
-              <dd className="mono">{protocolState.protocol.settings.tokenName || "(empty)"}</dd>
-            </dl>
-          </>
+          <dl className="kv-list">
+            <dt>Campaign address</dt>
+            <dd className="mono" title={protocolState.protocol.address}>
+              {shortenAddress(protocolState.protocol.address, 18, 12)}
+            </dd>
+            <dt>Script hash / policy</dt>
+            <dd className="mono" title={protocolState.protocol.scriptHash}>
+              {shortenHash(protocolState.protocol.scriptHash, 14, 10)}
+            </dd>
+            <dt>Settings policy</dt>
+            <dd className="mono" title={protocolState.protocol.settings.policyId}>
+              {shortenHash(protocolState.protocol.settings.policyId, 14, 10)}
+            </dd>
+            <dt>Settings token</dt>
+            <dd className="mono">{protocolState.protocol.settings.tokenName || "(empty)"}</dd>
+          </dl>
         ) : null}
 
         {expanded ? (

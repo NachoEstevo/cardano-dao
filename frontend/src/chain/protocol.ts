@@ -58,7 +58,7 @@ export type ResolvedProtocolState =
       readonly protocol: CampaignProtocol;
       readonly settingsDeployment: SettingsDeployment | null;
       readonly referenceScriptHint?: ReferenceScriptLocation;
-      readonly hashVerification: DeploymentVerification | null;
+      readonly hashVerification: Extract<DeploymentVerification, { ok: true }> | null;
     }
   | {
       readonly status: "error";
@@ -376,6 +376,9 @@ export async function resolveProtocolState(params: {
         },
         protocol.scriptHash,
       );
+      if (!hashVerification.ok) {
+        return { status: "error", network, message: hashVerification.message };
+      }
     }
 
     return {

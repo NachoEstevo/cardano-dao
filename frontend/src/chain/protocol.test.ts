@@ -107,7 +107,7 @@ describe("protocol configuration parsing and blueprint verification", () => {
     expect(state.status).toBe("missing-blueprint");
   }, 20_000);
 
-  it("detects script hash mismatch between compiled blueprint and recorded deployment hash", async () => {
+  it("blocks a deployment whose recorded hash disagrees with the compiled script", async () => {
     const parsed = parseSessionProtocolJson(
       JSON.stringify({
         settings: {
@@ -127,14 +127,9 @@ describe("protocol configuration parsing and blueprint verification", () => {
       blueprint: FAKE_CAMPAIGN_BLUEPRINT,
     });
 
-    expect(state.status).toBe("ready");
-    if (state.status === "ready") {
-      expect(state.hashVerification).not.toBeNull();
-      expect(state.hashVerification?.ok).toBe(false);
-      if (state.hashVerification && !state.hashVerification.ok) {
-        expect(state.hashVerification.expectedScriptHash).toBe(SAMPLE_SCRIPT_HASH);
-        expect(state.hashVerification.compiledScriptHash).toBe(state.protocol.scriptHash);
-      }
-    }
+    expect(state).toMatchObject({
+      status: "error",
+      message: expect.stringContaining(SAMPLE_SCRIPT_HASH),
+    });
   }, 20_000);
 });
