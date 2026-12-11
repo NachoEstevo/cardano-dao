@@ -1,0 +1,703 @@
+import { existsSync } from "node:fs";
+
+import { config as loadDotenv } from "dotenv";
+import {
+  type BuiltTx,
+  deserializeAddress,
+  guard,
+  MeshWallet,
+  mint,
+  output,
+  slotAt,
+  spend,
+  TxBuilder,
+  type UTxO,
+  validity,
+  YaciProvider,
+} from "@meshsdk/core";
+import { describe, expect, it } from "vitest";
+
+import { bundledBlueprint, LANGUAGE_VERSION } from "./blueprint.js";
+import {
+  campaignDatum,
+  LOVELACE_PER_ADA,
+  type Rules,
+  type Terms,
+} from "./campaign.js";
+import { sameAddress } from "./datum.js";
+import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
+import {
+  findReferenceScript,
+  getCampaign,
+  hasCampaignValidator,
+  listCampaigns,
+  resolveCampaignProtocol,
+} from "./protocol.js";
+import { chainTime, launchSettings, ProtocolSettings } from "./settings.js";
+import {
+  addCosignature,
+  buildContributeTx,
+  buildCreateCampaignTx,
+  buildPayTx,
+  buildPublishScriptTx,
+  buildRefundTx,
+  closeMintRedeemer,
+  minimumCampaignReserve,
+  missingApprovers,
+  payRedeemer,
+  refundRedeemer,
+  submitSignedTx,
+} from "./transactions.js";
+
+// End-to-end live Yaci DevKit integration suite for the campaign validator:
+// 1. Launch Settings + publish reference script at the campaign address.
+// 2. Worked example (Ana 25 / Bruno 75, 3 + 7 ada milestones, 2% fee, 2-of-3):
+//    Create -> Contribute x2 -> Attack 1 (1-of-2 Pay rejected by script) ->
+//    2-of-3 cosigned Pay M1 (294 / 6 ada) -> wait for M2 expiry -> public Refund
+//    (175 / 525 ada + reserve returned, token burned).
+// 3. Full completion path (Create -> Contribute x2 -> Pay M1 -> Pay M2, 980 / 20
+//    ada total split + reserve returned).
+// 4. Underfunded refund + Attacks 2 & 3 (Ana 25 / Bruno 74 -> Attack 2 early
+//    Refund rejected by script -> wait for funding expiry -> Attack 3 redirected
+//    contributor refund rejected by script -> legitimate public Refund returns
+//    250 / 740 ada + reserve).
+//
+// Gated on INDEXER_URL (devnet) AND presence of the `campaign` validator in the
+// bundled blueprint so unit runs and starter-blueprint builds skip cleanly.
+
+for (const path of ["../.env.local", "../.env", ".env.local", ".env"]) {
+  if (existsSync(path)) loadDotenv({ path, override: false });
+}
+
+const indexerUrl = (process.env.INDEXER_URL ?? "").trim();
+const adminUrl = (process.env.YACI_ADMIN_URL ?? "http://localhost:10000").trim();
+const canRun = indexerUrl !== "" && hasCampaignValidator(bundledBlueprint);
+
+const ADA = LOVELACE_PER_ADA;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+type Actor = {
+  wallet: MeshWallet;
+  address: string;
+  keyHash: string;
+};
+
+async function createFundedActor(
+  provider: YaciProvider,
+  topupsAda: string[],
+): Promise<Actor> {
+  const brewed = MeshWallet.brew();
+  const words = Array.isArray(brewed) ? brewed : String(brewed).split(" ");
+  const wallet = new MeshWallet({
+    networkId: 0,
+    fetcher: provider,
+    submitter: provider,
+    key: { type: "mnemonic", words },
+  });
+  await wallet.init();
+  const address = await wallet.getChangeAddress();
+  const keyHash = deserializeAddress(address).pubKeyHash.toLowerCase();
+
+  for (const ada of topupsAda) {
+    await provider.addressTopup(address, ada);
+  }
+  const expectedCount = topupsAda.length;
+  if (expectedCount > 0) {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      const utxos = await provider.fetchAddressUTxOs(address);
+      if (utxos.length >= expectedCount) break;
+      await wait(1000);
+    }
+  }
+  return { wallet, address, keyHash };
+}
+
+async function signAndConfirm(
+  provider: YaciProvider,
+  built: BuiltTx,
+  watchAddress?: string,
+): Promise<string> {
+  await built.sign({ partial: false });
+  const txHash = await submitSignedTx({ tx: built, submitter: provider });
+  await waitForTx(provider, txHash, watchAddress);
+  return txHash;
+}
+
+function lovelaceOf(utxo: UTxO): bigint {
+  const item = utxo.output.amount.find((a) => a.unit === "lovelace");
+  return item ? BigInt(item.quantity) : 0n;
+}
+
+function sumToAddress(utxos: UTxO[], address: string): bigint {
+  return utxos
+    .filter((u) => sameAddress(u.output.address, address))
+    .reduce((sum, u) => sum + lovelaceOf(u), 0n);
+}
+
+/**
+ * Assert that a transaction error came from Plutus script execution failure
+ * (not a Phase-1 fee, input, validity interval, or missing witness error).
+ */
+function expectScriptRejection(error: unknown, label: string): void {
+  const message =
+    error instanceof Error
+      ? `${error.name}: ${error.message} ${JSON.stringify((error as { details?: unknown }).details ?? "")}`
+      : String(error);
+  expect(message, `${label} should fail in script validation, not Phase-1`).not.toMatch(
+    /FeeTooSmallUTxO|BadInputsUTxO|OutsideValidityIntervalUTxO|MissingVKeyWitnessesUTXOW|ValueNotConservedUTxO/i,
+  );
+  expect(message, `${label} should report a script evaluation/validation failure`).toMatch(
+    /EVALUATION_FAILED|script|plutus|validation|exunit|failed|reject|error|400|500/i,
+  );
+}
+
+(canRun ? describe : describe.skip)("Campaign protocol on a live Yaci devnet", () => {
+  it("runs worked example, full completion, underfunded refund, and rejects all 3 theft attacks on chain", async () => {
+    const provider = new YaciProvider(indexerUrl, adminUrl);
+
+    // Create distinct actors for every protocol role.
+    const owner = await createFundedActor(provider, ["10", "5000", "5000"]);
+    const sponsor = await createFundedActor(provider, ["10", "5000", "5000"]);
+    const developer = await createFundedActor(provider, []);
+    const feeRecipient = await createFundedActor(provider, []);
+    const ana = await createFundedActor(provider, ["10", "2000", "2000"]);
+    const bruno = await createFundedActor(provider, ["10", "3000", "3000"]);
+    const approver1 = await createFundedActor(provider, ["10", "500", "500"]);
+    const approver2 = await createFundedActor(provider, ["10", "500"]);
+    const approver3 = await createFundedActor(provider, ["10", "500"]);
+    const bystander = await createFundedActor(provider, ["10", "500", "500"]);
+    const attacker = await createFundedActor(provider, ["10", "500", "500"]);
+
+    const network = await resolveNetwork(
+      {
+        network: "preview",
+        networkId: 0,
+        provider: { kind: "yaci", url: indexerUrl, adminUrl },
+        mnemonic: [],
+      },
+      provider,
+    );
+
+    // 1. Launch Settings (2% fee, min_quorum = 2, max_contributors = 50, open = true).
+    const rules: Rules = {
+      open: true,
+      minQuorum: 2,
+      maxContributors: 50,
+      fee: 200,
+      feeTo: feeRecipient.address,
+    };
+    const launch = await launchSettings({
+      provider,
+      wallet: owner.wallet,
+      network,
+      rules,
+      applyDelay: 0,
+    });
+    await signAndConfirm(provider, launch.built, owner.address);
+
+    const settings = new ProtocolSettings({
+      provider,
+      wallet: owner.wallet,
+      network,
+      deployment: launch.deployment,
+    });
+    expect((await settings.read()).rules).toEqual(rules);
+
+    // Parameterize campaign protocol and publish reference script to campaignAddress.
+    const protocol = resolveCampaignProtocol({
+      settings: settings.ref,
+      networkId: 0,
+    });
+    const publish = await buildPublishScriptTx({
+      provider,
+      network,
+      protocol,
+      payer: owner.wallet,
+    });
+    const publishHash = await signAndConfirm(provider, publish.built, protocol.address);
+
+    const refScriptUtxo = await findReferenceScript(provider, protocol, {
+      txHash: publishHash,
+      outputIndex: 0,
+    });
+    expect(refScriptUtxo).not.toBeNull();
+    expect(refScriptUtxo!.input.txHash).toBe(publishHash);
+
+    const baseTerms = (
+      title: string,
+      fundingDeadline: number,
+      m1Deadline: number,
+      m2Deadline: number,
+    ): Omit<Terms, "reserve" | "fee" | "feeTo"> => ({
+      title,
+      brief: "Build and test a community solar water pump.",
+      developer: developer.address,
+      sponsor: sponsor.address,
+      approvers: [approver1.keyHash, approver2.keyHash, approver3.keyHash],
+      quorum: 2,
+      goal: 100,
+      minimum: 2,
+      fundingDeadline,
+      milestones: [
+        { unitPrice: 3n * ADA, deadline: m1Deadline },
+        { unitPrice: 7n * ADA, deadline: m2Deadline },
+      ],
+    });
+
+    const fixedExUnits = { mem: 5_000_000, steps: 2_000_000_000 };
+    const noEvalBuilder = new TxBuilder({
+      network,
+      provider,
+      evaluator: null,
+    });
+
+    // =========================================================================
+    // 2. WORKED EXAMPLE: Create -> Ana 25 (250 ada) -> Bruno 75 (750 ada) ->
+    //    Attack 1 (1-of-2 Pay) -> 2-of-3 Pay M1 (294 / 6 ada) ->
+    //    M2 expires -> Bystander Refund (175 / 525 ada + reserve, burn)
+    // =========================================================================
+    const now1 = await chainTime(provider);
+    const exFunding = now1 + 45_000;
+    const exM1 = now1 + 75_000;
+    const exM2 = now1 + 90_000;
+    const exTerms = baseTerms("Worked Example", exFunding, exM1, exM2);
+    const exReserve = minimumCampaignReserve({
+      ...exTerms,
+      fee: rules.fee,
+      feeTo: rules.feeTo,
+    });
+
+    const createEx = await buildCreateCampaignTx({
+      provider,
+      network,
+      protocol,
+      payer: sponsor.wallet,
+      referenceScriptUtxo: refScriptUtxo,
+      terms: { ...exTerms, reserve: exReserve },
+      txTtlMs: 30_000,
+    });
+    const exId = createEx.summary.campaignId!;
+    await signAndConfirm(provider, createEx.built, protocol.address);
+
+    const listed = await listCampaigns(provider, protocol);
+    expect(listed.some((c) => c.id === exId)).toBe(true);
+
+    // Ana buys 25 units (250 ada).
+    let liveEx = (await getCampaign(provider, protocol, exId))!;
+    expect(liveEx).not.toBeNull();
+    const anaEx = await buildContributeTx({
+      provider,
+      network,
+      protocol,
+      payer: ana.wallet,
+      referenceScriptUtxo: refScriptUtxo,
+      live: liveEx,
+      units: 25,
+    });
+    await signAndConfirm(provider, anaEx.built, protocol.address);
+
+    // Bruno buys 75 units (750 ada).
+    liveEx = (await getCampaign(provider, protocol, exId))!;
+    expect(liveEx.lovelace).toBe(exReserve + 250n * ADA);
+    const brunoEx = await buildContributeTx({
+      provider,
+      network,
+      protocol,
+      payer: bruno.wallet,
+      referenceScriptUtxo: refScriptUtxo,
+      live: liveEx,
+      units: 75,
+    });
+    await signAndConfirm(provider, brunoEx.built, protocol.address);
+
+    liveEx = (await getCampaign(provider, protocol, exId))!;
+    expect(liveEx.lovelace).toBe(exReserve + 1000n * ADA);
+
+    // --- ATTACK 1: Pay with only 1 of 2 required approvers ---
+    // Bypass client pre-checks: list ONLY approver1 as required_signer, sign
+    // completely with approver1 (so all Phase-1 checks pass), and submit to
+    // the live devnet node so the Plutus V3 validator itself rejects it.
+    {
+      const attack1Campaign = {
+        ...liveEx.campaign,
+        evidence: ["attack-1-only-one-approver"],
+      };
+      const attack1EndSlot = slotAt(network, exM1, "down");
+      const attack1Built = await noEvalBuilder.build(
+        [
+          spend.plutus({
+            utxo: liveEx.utxo,
+            script: { reference: refScriptUtxo!, version: LANGUAGE_VERSION },
+            redeemer: {
+              data: payRedeemer("attack-1-only-one-approver"),
+              exUnits: fixedExUnits,
+            },
+          }),
+          output({
+            address: protocol.address,
+            value: { lovelace: exReserve + 700n * ADA, [liveEx.unit]: 1n },
+            datum: { type: "inline", data: campaignDatum(attack1Campaign) },
+          }),
+          output({ address: developer.address, value: { lovelace: 294n * ADA } }),
+          output({ address: feeRecipient.address, value: { lovelace: 6n * ADA } }),
+          guard.pubKey({ keyHash: approver1.keyHash }),
+          validity({ invalidHereafter: attack1EndSlot }),
+        ],
+        { payer: approver1.wallet },
+      );
+      await attack1Built.sign({ partial: false });
+      let attack1Err: unknown;
+      try {
+        await provider.submitTx(attack1Built.signedTx!);
+      } catch (error) {
+        attack1Err = error;
+      }
+      expect(attack1Err, "Attack 1 (1-of-2 Pay) MUST be rejected on chain").toBeDefined();
+      expectScriptRejection(attack1Err, "Attack 1 (1-of-2 Pay)");
+    }
+
+    // Legitimate 2-of-3 cosigned Pay milestone 1 (approver1 builds & signs, approver2 cosigns).
+    const payEx1 = await buildPayTx({
+      provider,
+      network,
+      protocol,
+      payer: approver1.wallet,
+      referenceScriptUtxo: refScriptUtxo,
+      live: liveEx,
+      evidence: "milestone-1-report",
+      approvers: [approver1.keyHash, approver2.keyHash],
+    });
+    const signed1 = await addCosignature({
+      tx: payEx1.built,
+      signer: approver1.wallet,
+    });
+    expect(signed1.complete).toBe(false);
+    expect(
+      (await missingApprovers({ tx: signed1.cbor, approvers: exTerms.approvers })).missing,
+    ).toEqual([approver2.keyHash]);
+
+    const signed2 = await addCosignature({
+      tx: signed1.cbor,
+      signer: approver2.wallet,
+      network,
+      provider,
+    });
+    expect(signed2.complete).toBe(true);
+    expect(signed2.txHash).toBe(payEx1.txHash);
+
+    const payEx1Hash = await submitSignedTx({
+      tx: signed2.built,
+      submitter: provider,
+    });
+    await waitForTx(provider, payEx1Hash, protocol.address);
+
+    // Verify exact on-chain payouts for Milestone 1: 294 ada dev, 6 ada protocol fee.
+    const payEx1Outputs = await provider.fetchUTxOs(payEx1Hash);
+    expect(sumToAddress(payEx1Outputs, developer.address)).toBe(294n * ADA);
+    expect(sumToAddress(payEx1Outputs, feeRecipient.address)).toBe(6n * ADA);
+
+    liveEx = (await getCampaign(provider, protocol, exId))!;
+    expect(liveEx.lovelace).toBe(exReserve + 700n * ADA);
+    expect(liveEx.campaign.evidence).toEqual(["milestone-1-report"]);
+
+    // Wait for Milestone 2 deadline to expire, then unrelated bystander submits Refund.
+    await waitUntil(provider, exM2 + 1_000);
+    const refundEx = await buildRefundTx({
+      provider,
+      network,
+      protocol,
+      payer: bystander.wallet,
+      referenceScriptUtxo: refScriptUtxo,
+      live: liveEx,
+    });
+    const refundExHash = await signAndConfirm(provider, refundEx.built);
+
+    // Verify exact on-chain payouts: reserve to sponsor, 175 ada to Ana, 525 ada to Bruno.
+    const refundExOutputs = await provider.fetchUTxOs(refundExHash);
+    expect(lovelaceOf(refundExOutputs[0]!)).toBe(exReserve);
+    expect(sameAddress(refundExOutputs[0]!.output.address, sponsor.address)).toBe(true);
+    expect(lovelaceOf(refundExOutputs[1]!)).toBe(175n * ADA);
+    expect(sameAddress(refundExOutputs[1]!.output.address, ana.address)).toBe(true);
+    expect(lovelaceOf(refundExOutputs[2]!)).toBe(525n * ADA);
+    expect(sameAddress(refundExOutputs[2]!.output.address, bruno.address)).toBe(true);
+    expect(await getCampaign(provider, protocol, exId)).toBeNull();
+
+    // =========================================================================
+    // 3. FULL COMPLETION PATH: Create -> Ana 25 -> Bruno 75 ->
+    //    Pay M1 (294/6) -> Pay M2 (686/14 + reserve returned, total 980/20)
+    // =========================================================================
+    const now2 = await chainTime(provider);
+    const fullTerms = baseTerms(
+      "Full Completion",
+      now2 + 60_000,
+      now2 + 120_000,
+      now2 + 180_000,
+    );
+    const createFull = await buildCreateCampaignTx({
+      provider,
+      network,
+      protocol,
+      payer: sponsor.wallet,
+      referenceScriptUtxo: refScriptUtxo,
+      terms: fullTerms,
+      txTtlMs: 45_000,
+    });
+    const fullId = createFull.summary.campaignId!;
+    const fullReserve = createFull.summary.nextCampaign!.terms.reserve;
+    await signAndConfirm(provider, createFull.built, protocol.address);
+
+    let liveFull = (await getCampaign(provider, protocol, fullId))!;
+    await signAndConfirm(
+      provider,
+      (
+        await buildContributeTx({
+          provider,
+          network,
+          protocol,
+          payer: ana.wallet,
+          referenceScriptUtxo: refScriptUtxo,
+          live: liveFull,
+          units: 25,
+        })
+      ).built,
+      protocol.address,
+    );
+
+    liveFull = (await getCampaign(provider, protocol, fullId))!;
+    await signAndConfirm(
+      provider,
+      (
+        await buildContributeTx({
+          provider,
+          network,
+          protocol,
+          payer: bruno.wallet,
+          referenceScriptUtxo: refScriptUtxo,
+          live: liveFull,
+          units: 75,
+        })
+      ).built,
+      protocol.address,
+    );
+
+    // Pay Milestone 1 with approvers [1, 3].
+    liveFull = (await getCampaign(provider, protocol, fullId))!;
+    const fullPay1 = await buildPayTx({
+      provider,
+      network,
+      protocol,
+      payer: approver1.wallet,
+      referenceScriptUtxo: refScriptUtxo,
+      live: liveFull,
+      evidence: "full-m1-proof",
+      approvers: [approver1.keyHash, approver3.keyHash],
+    });
+    const fp1s1 = await addCosignature({ tx: fullPay1.built, signer: approver1.wallet });
+    const fp1s2 = await addCosignature({
+      tx: fp1s1.cbor,
+      signer: approver3.wallet,
+      network,
+      provider,
+    });
+    const fullPay1Hash = await submitSignedTx({ tx: fp1s2.built, submitter: provider });
+    await waitForTx(provider, fullPay1Hash, protocol.address);
+
+    // Pay Milestone 2 (closes campaign) with approvers [2, 3].
+    liveFull = (await getCampaign(provider, protocol, fullId))!;
+    const fullPay2 = await buildPayTx({
+      provider,
+      network,
+      protocol,
+      payer: approver2.wallet,
+      referenceScriptUtxo: refScriptUtxo,
+      live: liveFull,
+      evidence: "full-m2-proof",
+      approvers: [approver2.keyHash, approver3.keyHash],
+    });
+    const fp2s1 = await addCosignature({ tx: fullPay2.built, signer: approver2.wallet });
+    const fp2s2 = await addCosignature({
+      tx: fp2s1.cbor,
+      signer: approver3.wallet,
+      network,
+      provider,
+    });
+    const fullPay2Hash = await submitSignedTx({ tx: fp2s2.built, submitter: provider });
+    await waitForTx(provider, fullPay2Hash);
+
+    const fp1Outs = await provider.fetchUTxOs(fullPay1Hash);
+    const fp2Outs = await provider.fetchUTxOs(fullPay2Hash);
+    const totalDev =
+      sumToAddress(fp1Outs, developer.address) +
+      sumToAddress(fp2Outs, developer.address);
+    const totalFee =
+      sumToAddress(fp1Outs, feeRecipient.address) +
+      sumToAddress(fp2Outs, feeRecipient.address);
+    expect(totalDev).toBe(980n * ADA);
+    expect(totalFee).toBe(20n * ADA);
+    expect(lovelaceOf(fp2Outs[0]!)).toBe(fullReserve);
+    expect(sameAddress(fp2Outs[0]!.output.address, sponsor.address)).toBe(true);
+    expect(await getCampaign(provider, protocol, fullId)).toBeNull();
+
+    // =========================================================================
+    // 4. UNDERFUNDED REFUND PATH + ATTACK 2 (early refund) + ATTACK 3 (redirect)
+    // =========================================================================
+    const now3 = await chainTime(provider);
+    const ufFunding = now3 + 45_000;
+    const ufTerms = baseTerms("Underfunded", ufFunding, ufFunding + 30_000, ufFunding + 60_000);
+    const createUf = await buildCreateCampaignTx({
+      provider,
+      network,
+      protocol,
+      payer: sponsor.wallet,
+      referenceScriptUtxo: refScriptUtxo,
+      terms: ufTerms,
+      txTtlMs: 30_000,
+    });
+    const ufId = createUf.summary.campaignId!;
+    const ufReserve = createUf.summary.nextCampaign!.terms.reserve;
+    await signAndConfirm(provider, createUf.built, protocol.address);
+
+    // Ana buys 25 units (250 ada) and Bruno buys 74 units (740 ada) -> 99/100 sold.
+    let liveUf = (await getCampaign(provider, protocol, ufId))!;
+    await signAndConfirm(
+      provider,
+      (
+        await buildContributeTx({
+          provider,
+          network,
+          protocol,
+          payer: ana.wallet,
+          referenceScriptUtxo: refScriptUtxo,
+          live: liveUf,
+          units: 25,
+        })
+      ).built,
+      protocol.address,
+    );
+
+    liveUf = (await getCampaign(provider, protocol, ufId))!;
+    await signAndConfirm(
+      provider,
+      (
+        await buildContributeTx({
+          provider,
+          network,
+          protocol,
+          payer: bruno.wallet,
+          referenceScriptUtxo: refScriptUtxo,
+          live: liveUf,
+          units: 74,
+        })
+      ).built,
+      protocol.address,
+    );
+    liveUf = (await getCampaign(provider, protocol, ufId))!;
+    expect(liveUf.lovelace).toBe(ufReserve + 990n * ADA);
+
+    // --- ATTACK 2: Refund before funding deadline without approver signatures ---
+    {
+      const attackNow = await chainTime(provider);
+      expect(attackNow).toBeLessThan(ufFunding - 2_000);
+      const startSlot = slotAt(network, attackNow, "down");
+      const endSlot = slotAt(network, ufFunding - 1_000, "down");
+      const attack2Built = await noEvalBuilder.build(
+        [
+          spend.plutus({
+            utxo: liveUf.utxo,
+            script: { reference: refScriptUtxo!, version: LANGUAGE_VERSION },
+            redeemer: { data: refundRedeemer(), exUnits: fixedExUnits },
+          }),
+          mint.plutus({
+            policyId: protocol.policyId,
+            assets: { [liveUf.id]: -1n },
+            script: { reference: refScriptUtxo!, version: LANGUAGE_VERSION },
+            redeemer: { data: closeMintRedeemer(), exUnits: fixedExUnits },
+          }),
+          output({ address: sponsor.address, value: { lovelace: ufReserve } }),
+          output({ address: ana.address, value: { lovelace: 250n * ADA } }),
+          output({ address: bruno.address, value: { lovelace: 740n * ADA } }),
+          validity({ invalidBefore: startSlot, invalidHereafter: endSlot }),
+        ],
+        { payer: attacker.wallet },
+      );
+      await attack2Built.sign({ partial: false });
+      let attack2Err: unknown;
+      try {
+        await provider.submitTx(attack2Built.signedTx!);
+      } catch (error) {
+        attack2Err = error;
+      }
+      expect(
+        attack2Err,
+        "Attack 2 (early Refund without approvers) MUST be rejected on chain",
+      ).toBeDefined();
+      expectScriptRejection(attack2Err, "Attack 2 (early Refund without approvers)");
+    }
+
+    // Wait for funding deadline to expire so a due refund IS now valid.
+    await waitUntil(provider, ufFunding + 1_000);
+
+    // --- ATTACK 3: Redirect Ana's 250 ada refund output to attacker's address ---
+    {
+      const attackNow = await chainTime(provider);
+      const startSlot = slotAt(network, ufFunding, "up");
+      const endSlot = slotAt(network, attackNow + 120_000, "down");
+      const attack3Built = await noEvalBuilder.build(
+        [
+          spend.plutus({
+            utxo: liveUf.utxo,
+            script: { reference: refScriptUtxo!, version: LANGUAGE_VERSION },
+            redeemer: { data: refundRedeemer(), exUnits: fixedExUnits },
+          }),
+          mint.plutus({
+            policyId: protocol.policyId,
+            assets: { [liveUf.id]: -1n },
+            script: { reference: refScriptUtxo!, version: LANGUAGE_VERSION },
+            redeemer: { data: closeMintRedeemer(), exUnits: fixedExUnits },
+          }),
+          output({ address: sponsor.address, value: { lovelace: ufReserve } }),
+          // Stolen Output 1: redirects Ana's 250 ada refund to attacker!
+          output({ address: attacker.address, value: { lovelace: 250n * ADA } }),
+          output({ address: bruno.address, value: { lovelace: 740n * ADA } }),
+          validity({ invalidBefore: startSlot, invalidHereafter: endSlot }),
+        ],
+        { payer: attacker.wallet },
+      );
+      await attack3Built.sign({ partial: false });
+      let attack3Err: unknown;
+      try {
+        await provider.submitTx(attack3Built.signedTx!);
+      } catch (error) {
+        attack3Err = error;
+      }
+      expect(
+        attack3Err,
+        "Attack 3 (redirected contributor refund) MUST be rejected on chain",
+      ).toBeDefined();
+      expectScriptRejection(attack3Err, "Attack 3 (redirected contributor refund)");
+    }
+
+    // Prove the campaign is untouched and the legitimate due refund succeeds immediately.
+    liveUf = (await getCampaign(provider, protocol, ufId))!;
+    expect(liveUf).not.toBeNull();
+    const refundUf = await buildRefundTx({
+      provider,
+      network,
+      protocol,
+      payer: bystander.wallet,
+      referenceScriptUtxo: refScriptUtxo,
+      live: liveUf,
+    });
+    const refundUfHash = await signAndConfirm(provider, refundUf.built);
+
+    const refundUfOutputs = await provider.fetchUTxOs(refundUfHash);
+    expect(lovelaceOf(refundUfOutputs[0]!)).toBe(ufReserve);
+    expect(sameAddress(refundUfOutputs[0]!.output.address, sponsor.address)).toBe(true);
+    expect(lovelaceOf(refundUfOutputs[1]!)).toBe(250n * ADA);
+    expect(sameAddress(refundUfOutputs[1]!.output.address, ana.address)).toBe(true);
+    expect(lovelaceOf(refundUfOutputs[2]!)).toBe(740n * ADA);
+    expect(sameAddress(refundUfOutputs[2]!.output.address, bruno.address)).toBe(true);
+    expect(await getCampaign(provider, protocol, ufId)).toBeNull();
+  }, 600_000);
+});
