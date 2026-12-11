@@ -1,19 +1,24 @@
 import {
+  BlockfrostProvider,
   core,
   deserializeDatum,
+  type IFetcher,
+  KoiosProvider,
   mConStr0,
   mConStr1,
   pubKeyAddress,
   scriptAddress,
   serializeAddressObj,
   serializeData,
+  YaciProvider,
 } from "@meshsdk/core";
 import { settingsDatumToData } from "@contracts-library/meshjs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Rules } from "./campaign.js";
 import { encodeAddressData, encodeBool } from "./datum.js";
 import {
+  chainTime,
   decodeSettings,
   defaultRules,
   protocolSettingsData,
@@ -217,5 +222,59 @@ describe("ProtocolSettings off-chain", () => {
     expect(() => decodeSettings(mkCbor(validCurrent, null, 1_750_000_000_000), 0)).toThrow(
       /next and next_apply/,
     );
+  });
+});
+
+describe("chainTime provider support", () => {
+  it("reads chain time through fetchLatestBlock on Koios, Blockfrost, and Yaci without hitting blocks/latest on Koios", async () => {
+    const koios = new KoiosProvider("preprod");
+    const koiosGet = vi.spyOn(koios, "get").mockRejectedValue(new Error("404 Not Found"));
+    const koiosLatest = vi
+      .spyOn(koios, "fetchLatestBlock")
+      .mockResolvedValue({ time: 1_750_000_100 } as never);
+    expect(await chainTime(koios)).toBe(1_750_000_100_000);
+    expect(koiosLatest).toHaveBeenCalledTimes(1);
+    expect(koiosGet).not.toHaveBeenCalled();
+
+    const bf = new BlockfrostProvider("https://example.invalid/api/v0");
+    vi.spyOn(bf, "get").mockResolvedValue({ time: 1_750_000_200 } as never);
+    expect(await chainTime(bf)).toBe(1_750_000_200_000);
+
+    const yaci = new YaciProvider("http://localhost:8080/api/v1/");
+    vi.spyOn(yaci, "fetchLatestBlock").mockResolvedValue({ time: 1_750_000_300 } as never);
+    expect(await chainTime(yaci)).toBe(1_750_000_300_000);
+  });
+
+  it("falls back to Koios tip endpoint when fetchLatestBlock fails or blocks/latest returns 404", async () => {
+    const koios = new KoiosProvider("preprod");
+    vi.spyOn(koios, "fetchLatestBlock").mockRejectedValue(new Error("block_info denied"));
+    const koiosGet = vi
+      .spyOn(koios, "get")
+      .mockResolvedValue([{ block_time: 1_750_000_400 }] as never);
+    expect(await chainTime(koios)).toBe(1_750_000_400_000);
+    expect(koiosGet).toHaveBeenCalledWith("tip");
+
+    const getOnlyKoiosMock = {
+      get: vi.fn(async (path: string) => {
+        if (path === "blocks/latest") throw new Error("404 Not Found");
+        if (path === "tip") return [{ block_time: 1_750_000_500 }];
+        throw new Error(`unexpected path ${path}`);
+      }),
+    } as unknown as IFetcher;
+    expect(await chainTime(getOnlyKoiosMock)).toBe(1_750_000_500_000);
+  });
+
+  it("fails closed on provider errors and invalid, zero, missing, or non-finite timestamps", async () => {
+    const koios = new KoiosProvider("preprod");
+    vi.spyOn(koios, "fetchLatestBlock").mockRejectedValue(new Error("503 Service Unavailable"));
+    vi.spyOn(koios, "get").mockRejectedValue(new Error("503 Service Unavailable"));
+    await expect(chainTime(koios)).rejects.toThrow(/503/);
+
+    for (const bad of [{}, { time: 0 }, { time: -5 }, { time: Number.NaN }, { time: "abc" }, []]) {
+      const fetcher = {
+        fetchLatestBlock: async () => bad,
+      } as unknown as IFetcher;
+      await expect(chainTime(fetcher)).rejects.toThrow(/timestamp/i);
+    }
   });
 });

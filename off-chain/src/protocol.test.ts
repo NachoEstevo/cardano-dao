@@ -1,11 +1,14 @@
 import {
+  BlockfrostProvider,
   core,
   type IFetcher,
+  KoiosProvider,
   mConStr0,
   pubKeyAddress,
   serializeAddressObj,
   serializeData,
   type UTxO,
+  YaciProvider,
 } from "@meshsdk/core";
 import { describe, expect, it, vi } from "vitest";
 
@@ -453,5 +456,84 @@ describe("listCampaigns, getCampaign and findReferenceScript", () => {
         outputIndex: 1,
       }),
     ).toEqual(goodRef2);
+  });
+
+  it("rejects under-backed or over-backed campaign UTxOs and duplicate live NFTs or outpoints", async () => {
+    const underBacked: UTxO = {
+      ...validUtxoA,
+      input: { txHash: "b1".repeat(32), outputIndex: 0 },
+      output: {
+        ...validUtxoA.output,
+        amount: [
+          { unit: "lovelace", quantity: "259999999" },
+          { unit: unitA, quantity: "1" },
+        ],
+      },
+    };
+    const overBacked: UTxO = {
+      ...validUtxoA,
+      input: { txHash: "b2".repeat(32), outputIndex: 0 },
+      output: {
+        ...validUtxoA.output,
+        amount: [
+          { unit: "lovelace", quantity: "260000001" },
+          { unit: unitA, quantity: "1" },
+        ],
+      },
+    };
+    expect(parseLiveCampaign(underBacked, protocol)).toBeNull();
+    expect(parseLiveCampaign(overBacked, protocol)).toBeNull();
+
+    const duplicateNft: UTxO = {
+      ...validUtxoA,
+      input: { txHash: "b3".repeat(32), outputIndex: 1 },
+    };
+    const dupNftFetcher = mockFetcher(vi.fn(async () => [validUtxoA, duplicateNft]));
+    await expect(listCampaigns(dupNftFetcher, protocol)).rejects.toThrow(/multiple live utxos/i);
+    await expect(getCampaign(dupNftFetcher, protocol, tokenA)).rejects.toThrow(
+      /multiple live utxos/i,
+    );
+
+    const dupOutpointFetcher = mockFetcher(vi.fn(async () => [validUtxoA, validUtxoA]));
+    await expect(listCampaigns(dupOutpointFetcher, protocol)).rejects.toThrow(
+      /duplicate outpoint/i,
+    );
+    await expect(getCampaign(dupOutpointFetcher, protocol, tokenA)).rejects.toThrow(
+      /duplicate outpoint/i,
+    );
+  });
+
+  it("probes tip health on empty responses for Koios, Blockfrost, and Yaci and fails closed on outages", async () => {
+    const koios = new KoiosProvider("preprod");
+    vi.spyOn(koios, "fetchAddressUTxOs").mockResolvedValue([]);
+    const koiosTip = vi
+      .spyOn(koios, "fetchLatestBlock")
+      .mockResolvedValue({ time: 1_750_000_000 } as never);
+    expect(await listCampaigns(koios, protocol)).toEqual([]);
+    expect(koiosTip).toHaveBeenCalledTimes(1);
+
+    koiosTip.mockRejectedValueOnce(new Error("Koios 503"));
+    vi.spyOn(koios, "get").mockRejectedValueOnce(new Error("Koios 503"));
+    await expect(getCampaign(koios, protocol, tokenA)).rejects.toThrow(/Koios 503/);
+
+    const bf = new BlockfrostProvider("https://example.invalid/api/v0");
+    vi.spyOn(bf, "fetchAddressUTxOs").mockResolvedValue([]);
+    const bfTip = vi
+      .spyOn(bf, "get")
+      .mockResolvedValue({ time: 1_750_000_000 } as never);
+    expect(await listCampaigns(bf, protocol)).toEqual([]);
+    expect(bfTip).toHaveBeenCalledWith("blocks/latest");
+    bfTip.mockRejectedValueOnce(new Error("Blockfrost 500"));
+    await expect(listCampaigns(bf, protocol)).rejects.toThrow(/Blockfrost 500/);
+
+    const yaci = new YaciProvider("http://localhost:8080/api/v1/");
+    vi.spyOn(yaci, "fetchAddressUTxOs").mockResolvedValue([]);
+    const yaciTip = vi
+      .spyOn(yaci, "fetchLatestBlock")
+      .mockResolvedValue({ time: 1_750_000_000 } as never);
+    expect(await listCampaigns(yaci, protocol)).toEqual([]);
+    expect(yaciTip).toHaveBeenCalledTimes(1);
+    yaciTip.mockRejectedValueOnce(new Error("Yaci offline"));
+    await expect(listCampaigns(yaci, protocol)).rejects.toThrow(/Yaci offline/);
   });
 });

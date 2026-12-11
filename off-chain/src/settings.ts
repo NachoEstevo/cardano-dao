@@ -1,9 +1,11 @@
 import {
+  BlockfrostProvider,
   type BuiltTx,
   type Data,
   deserializeAddress,
   type IFetcher,
   type ISubmitter,
+  KoiosProvider,
   mConStr0,
   networkConfig,
   type NetworkInput,
@@ -201,12 +203,22 @@ export function validateRules(rules: Rules): string[] {
  * from it never start ahead of the slot the node checks them against, as the
  * local clock can while the next block is pending.
  */
-export async function chainTime(fetcher: IFetcher): Promise<number> {
-  const block = await fetcher.get("blocks/latest");
-  const seconds =
-    block !== null && typeof block === "object" && "time" in block
-      ? Number((block as { time: unknown }).time)
-      : Number.NaN;
+function parseBlockTimeMs(raw: unknown): number {
+  const entry = Array.isArray(raw) ? raw[0] : raw;
+  const candidate =
+    entry !== null && typeof entry === "object"
+      ? ((entry as Record<string, unknown>).time ??
+          (entry as Record<string, unknown>).block_time)
+      : undefined;
+  if (
+    candidate === undefined ||
+    candidate === null ||
+    candidate === "" ||
+    typeof candidate === "boolean"
+  ) {
+    throw new Error("Invalid block.time timestamp returned by chain provider.");
+  }
+  const seconds = Number(candidate);
   if (
     !Number.isSafeInteger(seconds) ||
     seconds <= 0 ||
@@ -215,6 +227,47 @@ export async function chainTime(fetcher: IFetcher): Promise<number> {
     throw new Error("Invalid block.time timestamp returned by chain provider.");
   }
   return seconds * 1000;
+}
+
+function isNotFoundError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /\b404\b|not found/i.test(msg);
+}
+
+export async function chainTime(fetcher: IFetcher): Promise<number> {
+  if (fetcher instanceof BlockfrostProvider) {
+    const block = await fetcher.get("blocks/latest");
+    return parseBlockTimeMs(block);
+  }
+  if (typeof fetcher.fetchLatestBlock === "function") {
+    try {
+      const block = await fetcher.fetchLatestBlock();
+      return parseBlockTimeMs(block);
+    } catch (primaryErr) {
+      // Koios endpoints (or restricted Koios proxies) expose `tip` with
+      // `block_time` even when `block_info` is unavailable.
+      if (fetcher instanceof KoiosProvider && typeof fetcher.get === "function") {
+        try {
+          const tip = await fetcher.get("tip");
+          return parseBlockTimeMs(tip);
+        } catch {
+          throw primaryErr;
+        }
+      }
+      throw primaryErr;
+    }
+  }
+
+  try {
+    const block = await fetcher.get("blocks/latest");
+    return parseBlockTimeMs(block);
+  } catch (err) {
+    if (isNotFoundError(err)) {
+      const tip = await fetcher.get("tip");
+      return parseBlockTimeMs(tip);
+    }
+    throw err;
+  }
 }
 
 export type DeploymentNetwork = "preview" | "preprod" | "mainnet" | "devnet";

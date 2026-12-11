@@ -3,6 +3,7 @@ import {
   BlockfrostProvider,
   core,
   type IFetcher,
+  KoiosProvider,
   mConStr0,
   resolveDataHash,
   resolveScriptHash,
@@ -19,10 +20,10 @@ import {
   findValidator,
   LANGUAGE_VERSION,
 } from "./blueprint.js";
-import { type Campaign, decodeCampaignDatum } from "./campaign.js";
+import { type Campaign, campaignBalance, decodeCampaignDatum } from "./campaign.js";
 import { requireHash28, sameAddress } from "./datum.js";
 import type { ReferenceScriptLocation } from "./deployments.js";
-import type { SettingsRef } from "./settings.js";
+import { chainTime, type SettingsRef } from "./settings.js";
 
 // Browser-safe parameterization of the `campaign` multivalidator and chain
 // readers for live campaigns and published reference scripts. No Node-only
@@ -171,17 +172,24 @@ export function parseLiveCampaign(
   if (!utxo.output.plutusData) return null;
 
   let lovelace = 0n;
+  let seenLovelace = false;
   let campaignAsset: { id: string; unit: string } | null = null;
 
   for (const item of utxo.output.amount) {
+    if (typeof item.quantity !== "string" || !/^\d+$/.test(item.quantity)) {
+      return null;
+    }
+    const qty = BigInt(item.quantity);
     if (item.unit === "lovelace") {
-      lovelace += BigInt(item.quantity);
+      if (seenLovelace) return null;
+      seenLovelace = true;
+      lovelace = qty;
       continue;
     }
     // Spec Rules 2 & 7: a campaign output holds only lovelace and exact qty 1
     // of a single token under the campaign policy.
     if (campaignAsset !== null) return null;
-    if (item.quantity !== "1") return null;
+    if (qty !== 1n) return null;
     const unitLower = item.unit.toLowerCase();
     if (!unitLower.startsWith(protocol.policyId)) return null;
     const id = unitLower.slice(protocol.policyId.length);
@@ -189,10 +197,11 @@ export function parseLiveCampaign(
     campaignAsset = { id, unit: unitLower };
   }
 
-  if (campaignAsset === null) return null;
+  if (campaignAsset === null || !seenLovelace) return null;
 
   try {
     const campaign = decodeCampaignDatum(utxo.output.plutusData, protocol.networkId);
+    if (lovelace !== campaignBalance(campaign)) return null;
     return {
       id: campaignAsset.id,
       unit: campaignAsset.unit,
@@ -205,11 +214,16 @@ export function parseLiveCampaign(
   }
 }
 
+function outpointKey(utxo: UTxO): string {
+  return `${utxo.input.txHash.toLowerCase()}#${utxo.input.outputIndex}`;
+}
+
 /**
- * Both BlockfrostProvider and YaciProvider catch every HTTP/network failure in
- * fetchAddressUTxOs and return `[]` so unused addresses do not throw on 404.
- * Probe the latest block when an empty result comes back so provider failures
- * propagate instead of looking like zero campaigns.
+ * BlockfrostProvider, YaciProvider, and KoiosProvider catch HTTP/network
+ * failures inside fetchAddressUTxOs and return `[]` so unused addresses do not
+ * throw on 404. Probe chain tip health via `chainTime` when an empty result
+ * comes back so provider outages propagate instead of looking like zero
+ * campaigns.
  */
 async function fetchAddressUtxosChecked(
   fetcher: IFetcher,
@@ -221,10 +235,13 @@ async function fetchAddressUtxosChecked(
       ? await fetcher.fetchAddressUTxOs(address)
       : await fetcher.fetchAddressUTxOs(address, asset);
   if (utxos.length === 0) {
-    if (fetcher instanceof BlockfrostProvider) {
-      await fetcher.get("blocks/latest");
-    } else if (fetcher instanceof YaciProvider) {
-      await fetcher.fetchLatestBlock();
+    const shouldProbe =
+      fetcher instanceof BlockfrostProvider ||
+      fetcher instanceof YaciProvider ||
+      fetcher instanceof KoiosProvider ||
+      typeof fetcher.fetchLatestBlock === "function";
+    if (shouldProbe) {
+      await chainTime(fetcher);
     }
   }
   return utxos;
@@ -233,7 +250,7 @@ async function fetchAddressUtxosChecked(
 /**
  * List all live campaigns at `protocol.address`. Silently skips reference
  * script outputs and arbitrary junk UTxOs sent to the script address.
- * Rethrows provider/network errors.
+ * Rejects duplicate outpoints, duplicate live campaign NFTs, and provider errors.
  */
 export async function listCampaigns(
   fetcher: IFetcher,
@@ -241,9 +258,26 @@ export async function listCampaigns(
 ): Promise<LiveCampaign[]> {
   const utxos = await fetchAddressUtxosChecked(fetcher, protocol.address);
   const campaigns: LiveCampaign[] = [];
+  const seenOutpoints = new Set<string>();
+  const seenIds = new Set<string>();
   for (const utxo of utxos) {
+    const outKey = outpointKey(utxo);
+    if (seenOutpoints.has(outKey)) {
+      throw new Error(
+        `Provider returned duplicate outpoint ${outKey} at ${protocol.address}.`,
+      );
+    }
+    seenOutpoints.add(outKey);
     const parsed = parseLiveCampaign(utxo, protocol);
-    if (parsed !== null) campaigns.push(parsed);
+    if (parsed !== null) {
+      if (seenIds.has(parsed.id)) {
+        throw new Error(
+          `Multiple live UTxOs claim campaign token ${parsed.id} at ${protocol.address}.`,
+        );
+      }
+      seenIds.add(parsed.id);
+      campaigns.push(parsed);
+    }
   }
   return campaigns;
 }
@@ -251,7 +285,7 @@ export async function listCampaigns(
 /**
  * Look up a single live campaign by its 32-byte hex token name (`id`).
  * Returns `null` when the campaign does not exist or has already closed.
- * Rethrows provider/network errors.
+ * Rejects duplicate live campaign NFTs, duplicate outpoints, and provider errors.
  */
 export async function getCampaign(
   fetcher: IFetcher,
@@ -262,21 +296,42 @@ export async function getCampaign(
   if (!HASH32_RE.test(normalized)) return null;
   const unit = protocol.policyId + normalized;
   const utxos = await fetchAddressUtxosChecked(fetcher, protocol.address, unit);
+  const seenOutpoints = new Set<string>();
+  const matches: LiveCampaign[] = [];
   for (const utxo of utxos) {
+    const outKey = outpointKey(utxo);
+    if (seenOutpoints.has(outKey)) {
+      throw new Error(
+        `Provider returned duplicate outpoint ${outKey} at ${protocol.address}.`,
+      );
+    }
+    seenOutpoints.add(outKey);
     const parsed = parseLiveCampaign(utxo, protocol);
-    if (parsed !== null && parsed.id === normalized) return parsed;
+    if (parsed !== null && parsed.id === normalized) {
+      matches.push(parsed);
+    }
   }
-  return null;
+  if (matches.length > 1) {
+    throw new Error(
+      `Multiple live UTxOs claim campaign token ${normalized} at ${protocol.address}.`,
+    );
+  }
+  return matches[0] ?? null;
 }
 
 /**
- * Extract the Plutus script hash from a UTxO's `scriptRef` CBOR, or `null` if
- * absent or not a Plutus script.
+ * Extract the Plutus V3 script hash from a UTxO's `scriptRef` CBOR, or `null`
+ * if absent or not a Plutus V3 script.
  */
 function scriptRefHash(scriptRefCbor: string): string | null {
   try {
     const parsed = core.fromScriptRef(scriptRefCbor);
-    if (parsed && "code" in parsed && "version" in parsed) {
+    if (
+      parsed &&
+      "code" in parsed &&
+      "version" in parsed &&
+      parsed.version === LANGUAGE_VERSION
+    ) {
       return resolveScriptHash(parsed.code, parsed.version).toLowerCase();
     }
     return null;
