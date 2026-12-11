@@ -182,7 +182,7 @@ describe("campaign submission receipts", () => {
       observation: { hash: SAMPLE_TX_HASH, block: SAMPLE_BLOCK_HASH, validContract: true },
       phase: "confirmed",
     },
-  ])("retains the transaction hash for $name", async ({ submitError, observation, phase }) => {
+  ])("retains the transaction identity for $name", async ({ submitError, observation, phase }) => {
     const offchain = await library.loadOffChainLibrary();
     const submitSignedTx = vi.fn().mockImplementation(() => {
       if (submitError) throw Object.assign(new Error(submitError), { code: submitError });
@@ -195,15 +195,24 @@ describe("campaign submission receipts", () => {
       summary: { fee: 180_000n, action: "contribute", closed: false },
       built: { inputs: [] },
     };
+    const summary = { what: "Contribution of 50 tADA", to: "this campaign's contract" };
+    const onProgress = vi.fn();
     const input = {
       tx,
+      summary,
       provider: { fetchTxInfo: async () => observation },
       wallet: { rawChangeAddressHex: "" },
-      onProgress: vi.fn(),
+      onProgress,
     };
     try {
       await expect(submitCampaignTx(input as unknown as Parameters<typeof submitCampaignTx>[0]))
-        .resolves.toMatchObject({ phase, txHash: SAMPLE_TX_HASH });
+        .resolves.toMatchObject({ phase, txHash: SAMPLE_TX_HASH, summary });
+      expect(onProgress).toHaveBeenNthCalledWith(1, {
+        phase: "submitting", txHash: SAMPLE_TX_HASH, summary,
+      });
+      expect(onProgress).toHaveBeenNthCalledWith(2, {
+        phase: "confirming", txHash: SAMPLE_TX_HASH, summary, acknowledged: submitError === null,
+      });
       expect(submitSignedTx).toHaveBeenCalledTimes(1);
     } finally {
       loader.mockRestore();

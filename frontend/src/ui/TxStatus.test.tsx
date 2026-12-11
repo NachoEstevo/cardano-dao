@@ -14,13 +14,7 @@ function steps(html: string): string[] {
 }
 
 function render(state: TxLifecycleState) {
-  return renderToStaticMarkup(
-    <TxStatus
-      state={state}
-      plan={PREPROD}
-      summary={{ what: "Contribution of 50 tADA", to: "this campaign's contract" }}
-    />,
-  );
+  return renderToStaticMarkup(<TxStatus state={state} plan={PREPROD} />);
 }
 
 describe("TxStatus", () => {
@@ -60,16 +54,20 @@ describe("TxStatus", () => {
   });
 
   it("keeps the amount and the recipient next to the status in every phase", () => {
-    const states: TxLifecycleState[] = [
+    const states: Exclude<TxLifecycleState, { phase: "idle" }>[] = [
       { phase: "building", label: "Building" },
       { phase: "awaiting-signature", label: "Approve in Eternl." },
+      { phase: "signed", txHash: TX, feeLovelace: 312_645n },
       { phase: "submitting", txHash: TX },
       { phase: "confirming", txHash: TX },
       { phase: "submitted", txHash: TX },
+      { phase: "submission-uncertain", txHash: TX },
+      { phase: "rejected", txHash: TX },
       { phase: "confirmed", txHash: TX },
     ];
+    const summary = { what: "Contribution of 50 tADA", to: "this campaign's contract" };
     for (const state of states) {
-      const html = render(state);
+      const html = render({ ...state, summary });
       expect(html, state.phase).toContain("Contribution of 50 tADA");
       expect(html, state.phase).toContain("this campaign&#x27;s contract");
     }

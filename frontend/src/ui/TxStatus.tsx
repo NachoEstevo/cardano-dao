@@ -7,8 +7,7 @@ import type { MappedError } from "../wallet/errors";
 import { CopyButton } from "./CopyButton";
 import { Icon, type IconName } from "./Icon";
 
-export type TxLifecycleState =
-  | { readonly phase: "idle" }
+type TxAttemptState =
   | { readonly phase: "building"; readonly label: string }
   | { readonly phase: "awaiting-signature"; readonly label: string }
   | { readonly phase: "signed"; readonly txHash: string; readonly feeLovelace: bigint; readonly note?: string }
@@ -22,12 +21,17 @@ export type TxLifecycleState =
   | TxReceipt
   | { readonly phase: "failed"; readonly error: MappedError };
 
+export type TxLifecycleState =
+  | { readonly phase: "idle" }
+  | (TxAttemptState & { readonly summary?: TxSummary });
+
 export type TxReceipt = {
   readonly phase: "confirmed" | "submitted" | "submission-uncertain" | "rejected";
   readonly txHash: string;
   readonly feeLovelace?: bigint;
   readonly walletSynced?: boolean;
   readonly closingAction?: "pay" | "refund";
+  readonly summary?: TxSummary;
 };
 
 /** What the transaction does, repeated next to its status so that nobody has to scroll back. */
@@ -38,7 +42,6 @@ export interface TxSummary {
 
 export interface TxStatusProps {
   readonly state: TxLifecycleState;
-  readonly summary?: TxSummary;
   /** Adds a link to the public explorer when the network has one. */
   readonly plan?: Pick<ProviderPlan, "kind" | "network">;
 }
@@ -181,10 +184,11 @@ function describe(state: Exclude<TxLifecycleState, { readonly phase: "idle" }>):
   }
 }
 
-export function TxStatus({ state, summary, plan }: TxStatusProps) {
+export function TxStatus({ state, plan }: TxStatusProps) {
   if (state.phase === "idle") return null;
 
   const view = describe(state);
+  const { summary } = state;
   const txHash = "txHash" in state ? state.txHash : null;
   const explorerUrl = txHash && plan ? explorerTxUrl(plan, txHash) : null;
   const urgent = view.tone === "danger" || view.tone === "warning";

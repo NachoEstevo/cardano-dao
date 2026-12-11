@@ -56,6 +56,7 @@ export interface CreateCampaignViewProps {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const CREATE_SUMMARY = { what: "New campaign", to: "Cardano" };
 
 export function CreateCampaignView({
   providerPlan,
@@ -150,7 +151,7 @@ export function CreateCampaignView({
     setDraft(preset.draft);
     setPracticeNote(preset.note);
     setShowErrors(false);
-    setTxState({ phase: "idle" });
+    if (txState.phase === "failed") setTxState({ phase: "idle" });
   };
 
   const updateApprover = (index: number, value: string) => {
@@ -233,8 +234,9 @@ export function CreateCampaignView({
       onOpenWalletDialog();
       return;
     }
+    let summary = CREATE_SUMMARY;
     if (session.isWrongNetwork) {
-      setTxState({ phase: "failed", error: mapChainError(new Error("NETWORK_MISMATCH")) });
+      setTxState({ phase: "failed", error: mapChainError(new Error("NETWORK_MISMATCH")), summary });
       return;
     }
     if (session.isPureCosigner) {
@@ -243,6 +245,7 @@ export function CreateCampaignView({
         error: mapChainError(
           new Error("INSUFFICIENT_FUNDS: creating a campaign requires tADA for reserve, seed UTxO, and fee."),
         ),
+        summary,
       });
       return;
     }
@@ -251,6 +254,7 @@ export function CreateCampaignView({
     setTxState({
       phase: "building",
       label: "Building campaign creation transaction and computing exact reserve...",
+      summary,
     });
 
     try {
@@ -276,6 +280,8 @@ export function CreateCampaignView({
           milestones: latestEval.terms.milestones,
         },
       });
+      const reserve = formatAda(built.summary.recipients[0]?.lovelace ?? latestEval.terms.reserve, { unit });
+      summary = { what: `New campaign reserve of ${reserve}`, to: "this campaign's contract" };
 
       await verifyWalletIdentityBeforeSign(session.api, {
         expectedNetwork: providerPlan.network,
@@ -286,16 +292,17 @@ export function CreateCampaignView({
 
       setTxState({
         phase: "awaiting-signature",
-        label: `Approve campaign creation (reserve ${formatAda(built.summary.recipients[0]?.lovelace ?? latestEval.terms.reserve, { unit })}) in ${session.walletName}.`,
+        label: `Approve campaign creation (reserve ${reserve}) in ${session.walletName}.`,
+        summary,
       });
       await built.built.sign({ signers: [session.api], partial: false });
 
-      const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, onProgress: setTxState });
+      const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, summary, onProgress: setTxState });
       if (receipt.phase !== "rejected") setCreatedCampaignId(built.summary.campaignId ?? null);
       setTxState(receipt);
       if (receipt.phase === "confirmed" && receipt.walletSynced) void wallet.refreshSession();
     } catch (err) {
-      setTxState({ phase: "failed", error: mapChainError(err) });
+      setTxState({ phase: "failed", error: mapChainError(err), summary });
     }
   };
 
@@ -835,11 +842,7 @@ export function CreateCampaignView({
                   )}
                 </div>
 
-                <TxStatus
-                  state={txState}
-                  plan={providerPlan}
-                  summary={{ what: "New campaign", to: "Cardano" }}
-                />
+                <TxStatus state={txState} plan={providerPlan} />
 
                 {createdCampaignId ? (
                   <Notice

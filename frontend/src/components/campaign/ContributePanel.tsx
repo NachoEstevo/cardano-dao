@@ -56,10 +56,14 @@ export function ContributePanel({
       onOpenWalletDialog();
       return;
     }
+    const { units, totalCostLovelace } = check.preview;
+    const amount = formatAda(totalCostLovelace, { unit });
+    const summary = { what: `Contribution of ${amount}`, to: "this campaign's contract" };
     if (session.isWrongNetwork) {
       setTxState({
         phase: "failed",
         error: mapChainError(new Error("NETWORK_MISMATCH")),
+        summary,
       });
       return;
     }
@@ -67,6 +71,7 @@ export function ContributePanel({
       setTxState({
         phase: "failed",
         error: mapChainError(new Error("INSUFFICIENT_FUNDS: wallet has no ADA UTxOs.")),
+        summary,
       });
       return;
     }
@@ -74,6 +79,7 @@ export function ContributePanel({
     setTxState({
       phase: "building",
       label: "Building contribution transaction and reading latest chain slot...",
+      summary,
     });
 
     try {
@@ -85,7 +91,7 @@ export function ContributePanel({
         protocol,
         payer: session.api,
         live,
-        units: check.preview.units,
+        units,
         refundTo: session.address,
         referenceScriptHint,
       });
@@ -99,15 +105,16 @@ export function ContributePanel({
 
       setTxState({
         phase: "awaiting-signature",
-        label: `Approve the ${formatAda(check.preview.totalCostLovelace, { unit })} contribution in ${session.walletName}.`,
+        label: `Approve the ${amount} contribution in ${session.walletName}.`,
+        summary,
       });
       await built.built.sign({ signers: [session.api], partial: false });
 
-      const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, onProgress: setTxState });
+      const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, summary, onProgress: setTxState });
       setTxState(receipt);
       if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
     } catch (err) {
-      setTxState({ phase: "failed", error: mapChainError(err) });
+      setTxState({ phase: "failed", error: mapChainError(err), summary });
     }
   };
 
@@ -187,18 +194,7 @@ export function ContributePanel({
           )}
         </div>
 
-        <TxStatus
-          state={txState}
-          plan={providerPlan}
-          summary={
-            check.ok
-              ? {
-                  what: `Contribution of ${formatAda(check.preview.totalCostLovelace, { unit })}`,
-                  to: "this campaign's contract",
-                }
-              : undefined
-          }
-        />
+        <TxStatus state={txState} plan={providerPlan} />
       </form>
     </Card>
   );

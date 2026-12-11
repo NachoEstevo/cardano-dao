@@ -12,7 +12,7 @@ import type {
 } from "cardao-build-off-chain";
 
 import { loadOffChainLibrary } from "../lib/offchain";
-import type { TxLifecycleState, TxReceipt } from "../ui/TxStatus";
+import type { TxLifecycleState, TxReceipt, TxSummary } from "../ui/TxStatus";
 import { waitForWalletSpend, type ConnectedWalletSession } from "../wallet/cip30";
 import type { CardanoNetwork, ProviderPlan } from "./config";
 import { createMeshProvider, type MeshChainProvider } from "./provider";
@@ -423,13 +423,15 @@ export async function submitCampaignTx(params: {
   readonly tx: BuiltCampaignTx;
   readonly provider: MeshChainProvider;
   readonly wallet: ConnectedWalletSession;
+  readonly summary: TxSummary;
   readonly onProgress: (state: Extract<TxLifecycleState, { phase: "submitting" | "confirming" }>) => void;
 }): Promise<TxReceipt> {
-  const { tx, provider, wallet, onProgress } = params;
-  const receipt = { txHash: tx.txHash, feeLovelace: tx.summary.fee };
+  const { tx, provider, wallet, summary, onProgress } = params;
+  const identity = { txHash: tx.txHash, summary };
+  const receipt = { ...identity, feeLovelace: tx.summary.fee };
   const { confirmCampaignTransaction, submitSignedTx } = await loadOffChainLibrary();
   let acknowledged = false;
-  onProgress({ phase: "submitting", txHash: tx.txHash });
+  onProgress({ ...identity, phase: "submitting" });
   try {
     await submitSignedTx({ tx: tx.built, submitter: provider });
     acknowledged = true;
@@ -437,7 +439,7 @@ export async function submitCampaignTx(params: {
     if (!isRecord(error) || error.code !== "SUBMIT_FAILED") throw error;
   }
 
-  onProgress({ phase: "confirming", txHash: tx.txHash, acknowledged });
+  onProgress({ ...identity, phase: "confirming", acknowledged });
   try {
     await confirmCampaignTransaction(tx.txHash, provider);
   } catch (error) {

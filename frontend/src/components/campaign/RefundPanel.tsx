@@ -146,8 +146,13 @@ export function RefundPanel({
       onOpenWalletDialog();
       return;
     }
+    const contributorCount = live.campaign.positions.length;
+    const summary = {
+      what: `Refund of ${formatAda(refundPreview.totalContributorRefundLovelace, { unit })}`,
+      to: contributorCount === 1 ? "1 contributor" : `${contributorCount} contributors`,
+    };
     if (session.isWrongNetwork) {
-      setTxState({ phase: "failed", error: mapChainError(new Error("NETWORK_MISMATCH")) });
+      setTxState({ phase: "failed", error: mapChainError(new Error("NETWORK_MISMATCH")), summary });
       return;
     }
     if (session.isPureCosigner) {
@@ -156,6 +161,7 @@ export function RefundPanel({
         error: mapChainError(
           new Error("INSUFFICIENT_FUNDS: submitting a refund requires tADA for the network fee and collateral."),
         ),
+        summary,
       });
       return;
     }
@@ -166,6 +172,7 @@ export function RefundPanel({
       label: isDue
         ? "Building permissionless due refund transaction..."
         : "Building early approver refund transaction...",
+      summary,
     });
 
     try {
@@ -192,10 +199,11 @@ export function RefundPanel({
         setTxState({
           phase: "awaiting-signature",
           label: `Approve the closing refund transaction in ${session.walletName}.`,
+          summary,
         });
         await built.built.sign({ signers: [session.api], partial: false });
 
-        const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, onProgress: setTxState });
+        const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, summary, onProgress: setTxState });
         setTxState(receipt);
         if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
         return;
@@ -204,6 +212,7 @@ export function RefundPanel({
       setTxState({
         phase: "awaiting-signature",
         label: `Partially sign early refund in ${session.walletName} (covers fee, collateral, and your approver signature if selected).`,
+        summary,
       });
       const witnessHex = await signPartialTx(session.api, built.cbor);
       const mergedCbor = await offchain.acceptFeePayerWitness(built.built, witnessHex);
@@ -236,6 +245,7 @@ export function RefundPanel({
         txHash: built.txHash,
         feeLovelace: built.summary.fee,
         note: `Partially signed (${status.signed.length} of ${status.required.length} approvers). Share below to collect remaining signatures.`,
+        summary,
       });
       setShareBundle({
         actionLabel: "Early refund",
@@ -251,7 +261,7 @@ export function RefundPanel({
         missingApprovers: status.missing,
       });
     } catch (err) {
-      setTxState({ phase: "failed", error: mapChainError(err) });
+      setTxState({ phase: "failed", error: mapChainError(err), summary });
     }
   };
 
@@ -392,14 +402,7 @@ export function RefundPanel({
           )}
         </div>
 
-        <TxStatus
-          state={txState}
-          plan={providerPlan}
-          summary={{
-            what: `Refund of ${formatAda(refundPreview.totalContributorRefundLovelace, { unit })}`,
-            to: live.campaign.positions.length === 1 ? "1 contributor" : `${live.campaign.positions.length} contributors`,
-          }}
-        />
+        <TxStatus state={txState} plan={providerPlan} />
 
         {shareBundle ? <CosignShareCard bundle={shareBundle} network={providerPlan.network} /> : null}
       </form>

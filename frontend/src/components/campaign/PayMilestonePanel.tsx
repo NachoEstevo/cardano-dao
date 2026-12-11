@@ -117,8 +117,13 @@ export function PayMilestonePanel({
       onOpenWalletDialog();
       return;
     }
+    const amount = formatAda(next.developerLovelace, { unit });
+    const summary = {
+      what: `Milestone ${next.number} payment of ${amount}`,
+      to: `the developer, ${shortenAddress(terms.developer, 12, 8)}`,
+    };
     if (session.isWrongNetwork) {
-      setTxState({ phase: "failed", error: mapChainError(new Error("NETWORK_MISMATCH")) });
+      setTxState({ phase: "failed", error: mapChainError(new Error("NETWORK_MISMATCH")), summary });
       return;
     }
     if (session.isPureCosigner) {
@@ -129,6 +134,7 @@ export function PayMilestonePanel({
             "INSUFFICIENT_FUNDS: building a new Pay transaction requires a wallet with tADA for fees and collateral. Pure cosigners should open the cosign link sent by the initiator.",
           ),
         ),
+        summary,
       });
       return;
     }
@@ -137,6 +143,7 @@ export function PayMilestonePanel({
     setTxState({
       phase: "building",
       label: `Building Milestone ${next.number} payment transaction...`,
+      summary,
     });
 
     try {
@@ -163,11 +170,12 @@ export function PayMilestonePanel({
       if (canSubmitDirectly) {
         setTxState({
           phase: "awaiting-signature",
-          label: `Approve Milestone ${next.number} payout (${formatAda(next.developerLovelace, { unit })} to developer) in ${session.walletName}.`,
+          label: `Approve Milestone ${next.number} payout (${amount} to developer) in ${session.walletName}.`,
+          summary,
         });
         await built.built.sign({ signers: [session.api], partial: false });
 
-        const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, onProgress: setTxState });
+        const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, summary, onProgress: setTxState });
         setTxState(receipt);
         if (receipt.phase === "confirmed") onCampaignUpdated(receipt);
         return;
@@ -177,6 +185,7 @@ export function PayMilestonePanel({
       setTxState({
         phase: "awaiting-signature",
         label: `Partially sign Milestone ${next.number} payout in ${session.walletName} (covers fee, collateral, and your approver signature if selected).`,
+        summary,
       });
       const witnessHex = await signPartialTx(session.api, built.cbor);
       const mergedCbor = await offchain.acceptFeePayerWitness(built.built, witnessHex);
@@ -209,6 +218,7 @@ export function PayMilestonePanel({
         txHash: built.txHash,
         feeLovelace: built.summary.fee,
         note: `Partially signed (${status.signed.length} of ${status.required.length} approvers). Share below to collect remaining signatures.`,
+        summary,
       });
       setShareBundle({
         actionLabel: `Milestone ${next.number} payout`,
@@ -224,7 +234,7 @@ export function PayMilestonePanel({
         missingApprovers: status.missing,
       });
     } catch (err) {
-      setTxState({ phase: "failed", error: mapChainError(err) });
+      setTxState({ phase: "failed", error: mapChainError(err), summary });
     }
   };
 
@@ -386,14 +396,7 @@ export function PayMilestonePanel({
           )}
         </div>
 
-        <TxStatus
-          state={txState}
-          plan={providerPlan}
-          summary={{
-            what: `Milestone ${next.number} payment of ${formatAda(next.developerLovelace, { unit })}`,
-            to: `the developer, ${shortenAddress(terms.developer, 12, 8)}`,
-          }}
-        />
+        <TxStatus state={txState} plan={providerPlan} />
 
         {shareBundle ? <CosignShareCard bundle={shareBundle} network={providerPlan.network} /> : null}
       </form>
