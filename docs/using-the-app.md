@@ -1,0 +1,139 @@
+# Using Cardao Build
+
+Open the app at the address shown by the local server. [README setup](../README.md)
+
+## Explore without a wallet
+
+1. From the home page, select **See worked example**.
+2. Select **Milestone 2 missed**. The developer receives 294 tADA and the
+   protocol receives 6 tADA. The refund returns 175 tADA to Ana and 525 tADA
+   to Bruno.
+3. If **Explore** lists live campaigns on your network and deployment, select
+   a campaign's name. Check how much it has raised, the **Milestones**, and
+   **Terms on chain**. While funding is open, pick a number of units to preview
+   what you could get back at each deadline.
+
+The worked example uses fixed numbers. The footer reports the network and
+latest block the provider returned. **Preprod deployment pending** means this
+release has yet to register a public Preprod campaign deployment. You can still
+finish the worked example. For on-chain practice, use an app configured for a
+test deployment and use that deployment's network. If you have its deployment
+record, open **Network settings** on **Explore**. Under **Contracts**, paste the
+record and select **Use these contracts**. [Preprod setup](preprod.md)
+
+## Choose a chain provider
+
+On public Preprod, the app uses public Koios by default without a key. If you
+choose another provider, set `DEMETER_API_KEY` for Demeter or `BLOCKFROST_API_KEY`
+for Blockfrost in `.env.local` at the repository root. Restart the app. The local
+server reads the key and makes the provider requests. When the deployment loads,
+**Network settings** on **Explore** shows the provider in use.
+
+## Connect Eternl or Lace
+
+1. Open the Eternl or Lace browser extension and select your test account. For
+   the public pilot, set the wallet network to **Preprod**. Enable the wallet's
+   dApp connection, also called CIP-30. [Eternl connection options](https://wiki.eternl.io/using-eternl/dapp-connection-options) · [Lace wallet FAQ](https://www.lace.io/faq)
+2. Open Cardao Build in a regular tab in the same browser profile. Select
+   **Connect wallet** (**Connect** on small screens), choose your wallet, and
+   approve the connection in the extension. Select the wallet button again
+   to check the network, address, and balance.
+3. Use test ADA for every step. For public Preprod, request funds for your
+   Preprod receive address. A local devnet uses funds from its own instance.
+   [Cardano testnet faucet](https://docs.cardano.org/cardano-testnets/tools/faucet)
+
+## Contribute 10 tADA and get it back
+
+This exercise uses one wallet as sponsor, contributor, and approver. Choose a
+test deployment where creation is open and the minimum quorum is one. Fund
+your wallet for the 10 tADA contribution, the sponsor reserve, network fees,
+and collateral. The reserve stays in the campaign until it closes.
+
+1. Select **Create**, then **Fill practice campaign** after connecting. Check
+   the five-unit goal at 2 tADA per unit and the UTC deadlines. The preset sets
+   funding about 10 minutes and the milestone about 20 minutes from when you
+   fill the form. While editing the draft, fill it again to reset those dates.
+2. Select **Sign and create campaign**. Check the reserve and network fee in the
+   transaction review before approving in your wallet. Once you see **Your
+   campaign is live**, select **Open campaign**.
+3. Select **Contribute** on your campaign before the funding deadline. Set
+   the number of units to **5**. Review **To the contract** and the refund
+   amounts shown below the unit picker. Select **Contribute 10 tADA** and
+   approve in your wallet. After confirmation, the campaign shows **Building**
+   and 10 tADA raised.
+4. Leave the milestone unpaid. A payment releases the contribution to the
+   developer address, which can be a separate test address in the preset.
+   Once the displayed milestone deadline passes, look for **Refund due**. Use
+   the **Refresh on-chain state** icon on the campaign picture if needed.
+5. Open **Who gets what** to check the refund address and amount. Check the
+   sponsor reserve above it. Select **Refund 10 tADA** and approve in your
+   wallet. After **Campaign refunded**, save the closing transaction ID. The
+   contribution address receives 10 tADA and the sponsor receives the reserve.
+   On Preprod, use the explorer link to check both outputs. The submitting
+   wallet pays the network fee. The campaign closes and leaves the live list.
+
+## Find your campaigns and next actions
+
+Open **Dashboard** with your wallet connected to see live campaigns you sponsor,
+back, develop for, or approve. **Up next** links to actions your wallet can take,
+such as checking a milestone or getting an eligible refund. **Copy my key**
+copies your public payment key hash to share with a sponsor who wants to name you
+as an approver.
+
+## Review a payment before signing
+
+Once all units are sold, check the next deadline under **Milestones**. In
+**Pay milestone 1** for the first milestone, enter a delivery reference under
+**Link to the delivery**. Check the developer address and payout, any protocol
+fee, and where the remaining campaign funds or reserve go.
+
+Select exactly the number of approvers shown in the form. If the form requires
+one approval and your connected wallet is the selected approver, select the
+**Pay** button with the displayed amount. Otherwise, select **Sign and get a
+link for approvers**. Share it with **Copy link for approvers** or use
+**Download file**. The initiating wallet provides any required collateral and
+pays the network fee.
+
+The next approver connects their wallet and opens the link. They can also select
+**Sign a payment** in **Dashboard**. Paste the link or transaction text and
+select **Open it**, or choose **Open a file instead** for a downloaded file.
+Check the delivery. Expand **Everything it does** to review the recipients,
+amounts, network fee, collateral, and expiry. Select **Sign as approver**.
+Share the updated transaction if another signature is required. When all
+approvals are present, select **Send it**.
+
+**Refund everyone early** also requires the campaign's quorum. Once a refund
+is due, any wallet with enough funds for the fee and collateral can submit it.
+
+## Read the transaction status
+
+| Status in the app | What to do |
+| --- | --- |
+| **Waiting for your signature** | Review and approve the request in your wallet. |
+| **Signed, not sent yet** | For a shared payment or early refund, collect any remaining signatures. When they are all present, select **Send it** in the signing view. |
+| **Sending to Cardano** or **Sent, not confirmed yet** | Keep the page open while the app checks for confirmation. If it stops waiting, check the transaction ID before trying again. |
+| **Checking whether it was sent** or **We could not tell whether it was sent** | The provider response is missing. Check the same transaction ID on the chain before signing again. |
+| **Confirmed on chain** | Cardano included the transaction and its script succeeded. Use the receipt to check the amount and recipient. |
+| **Failed on chain** | The script failed and the chain used collateral. Refresh the campaign before trying again. |
+
+Use the **Copy transaction ID** icon on the receipt to keep the full ID.
+On a public network, **View on Cardanoscan** opens that transaction on that
+network's explorer. A missing explorer entry can mean the explorer is still
+catching up. Confirm the earlier transaction's status before rebuilding or
+signing again. If the receipt offers **Check again**, it refreshes the campaign
+state.
+
+## Fix common problems
+
+| What you see | What to check |
+| --- | --- |
+| Wallet list is empty | Open the app in the profile with the wallet extension. Check its dApp access for the app, unlock the account, and select **Check again**. |
+| **This wallet is on Mainnet**, **This wallet is on another network**, or **Wrong Cardano network** | Select the intended network in the extension and reconnect. For the public pilot, use **Preprod**. |
+| **We could not verify the network of this wallet** | Refresh the wallet and check whether the app can reach the provider on the intended network. Reconnect after the provider can read the wallet's outputs. |
+| **Insufficient tADA balance** or **Collateral is not set** | Check that your test account covers the amount, any reserve and fee, and that the wallet has a separate output containing only test ADA for collateral. Follow the wallet's collateral instructions. |
+| **Wallet is still updating** | Open the wallet dialog and select **Refresh balance**. Wait for the balance to reflect the last confirmed action. |
+| **Chain state changed** or **Transaction window expired** | Check the earlier transaction's status. Then use **Refresh on-chain state** and rebuild against the current campaign if the action is still available. |
+| **Chain provider unreachable** or a campaign count marked unavailable | Check the configured provider, then select **Retry** on the list or detail page. The count becomes available when the read succeeds. |
+| **Chain provider key rejected** | Check that your provider key matches the network. Restart the app after updating `.env.local`. |
+| **Sign and create campaign** is unavailable | Check that the wallet is on the app's network and that your deployment has live Settings. **New campaigns are currently closed** means campaign creation is disabled by those Settings. |
+| **Campaign not found on chain** | Check the campaign ID and active deployment. Completed and refunded campaigns leave the live list. Use the closing transaction ID to look up their payouts. |

@@ -1,27 +1,21 @@
-# Protocol specification
+# Campaign protocol specification
 
 <!-- Adapted from cardano-init v0.6.1 (Apache-2.0); modified for Cardao Build. -->
 
-This folder holds the **specification** of cardao-build: what the protocol
-does and why it is safe, written as plain text (Markdown) for people to read.
-Nothing in it is executed or built.
+A live campaign holds a token, a reserve and its contributors' funds in one
+Cardano output. The [campaign specification](campaign.md) defines which
+transactions can spend that output and who must receive the money.
 
-Use it to design a change before writing validators, and to review changes
-against: if the code and the spec disagree, one of them is wrong.
+| To understand | Read |
+| --- | --- |
+| Who can fund, approve or submit a refund | [Actors](campaign.md#actors) |
+| How much each person receives in four possible outcomes | [Worked example](campaign.md#worked-example) |
+| How the campaign token, datum and Settings identify a live campaign | [On-chain pieces](campaign.md#on-chain-pieces) |
+| The conditions for creating, funding, paying and closing a campaign | [Rules](campaign.md#rules) |
+| The inputs, outputs, minting and signatures for each action | [Transactions](campaign.md#transactions) |
+| What the validator guarantees and what participants must decide | [Invariants](campaign.md#invariants) and [trust limits](campaign.md#what-the-contract-cannot-do) |
 
-## Conventions
-
-- One document per protocol or feature (e.g. `campaign.md`). Add new ones next
-  to it and list them below.
-- Each document describes **actors**, **assets**, **validators** (parameters,
-  datum, redeemer, and the rules they enforce), **transactions** (inputs,
-  outputs, mint), and the **invariants** the protocol must keep.
-- Keep the spec in step with the code: a pull request that changes a validator
-  updates its spec in the same change.
-- Formal, machine-checked specifications belong to the formal-methods
-  component, not here. This folder is the human-readable source of intent.
-
-## Documents
-
-- [`campaign.md`](campaign.md): the campaign, which pays for shared work by
-  milestones and refunds what was not spent.
+The [Aiken validator](../on-chain/validators/campaign.ak) enforces the rules.
+When a change alters a rule, update the specification and its corresponding
+validator tests together. The [wallet guide](../docs/using-the-app.md) describes
+the same transactions from a participant's perspective.
