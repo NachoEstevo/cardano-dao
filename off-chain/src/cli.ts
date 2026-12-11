@@ -14,6 +14,7 @@ import {
   type Rules,
 } from "./campaign.js";
 import {
+  type DeploymentOutput,
   formatAda,
   formatCampaignDetail,
   formatCampaignList,
@@ -26,11 +27,12 @@ import {
   parseCliArgs,
   parseTermsFileContent,
   parseTxPayload,
+  reconcilePendingDeployment,
   runDeploy,
   serializeTxPayload,
 } from "./cli-format.js";
 import { confirmCampaignTransaction, inspectLiveCosignTx, submitReviewedCosign } from "./cosign-chain.js";
-import { verifyDeploymentScriptHash } from "./deployments.js";
+import { getDeployment, verifyDeploymentScriptHash } from "./deployments.js";
 import {
   createProvider,
   createSettingsFromEnv,
@@ -54,6 +56,7 @@ import {
   findReferenceScript,
   getCampaign,
   hasCampaignValidator,
+  isMatchingReferenceScriptUtxo,
   listCampaigns,
   resolveCampaignProtocol,
 } from "./protocol.js";
@@ -809,6 +812,50 @@ function requireMainnetConfirmation(env: ReadOnlyEnv, confirmMainnet: boolean): 
   }
 }
 
+async function confirmDeploymentOutput(
+  provider: ReturnType<typeof createProvider>,
+  txHash: string,
+  output: DeploymentOutput,
+): Promise<void> {
+  await waitForTx(provider, txHash);
+  const metadata: unknown = await provider.get(`txs/${txHash}`);
+  if (
+    metadata === null || typeof metadata !== "object" ||
+    !("hash" in metadata) || metadata.hash !== txHash
+  ) {
+    throw new Error(`The indexer did not identify deployment transaction ${txHash}.`);
+  }
+  if (
+    ("valid_contract" in metadata && metadata.valid_contract === false) ||
+    ("invalid" in metadata && metadata.invalid === true)
+  ) {
+    throw new Error(`Deployment transaction ${txHash} failed on chain.`);
+  }
+  // Yaci Store reports "invalid" instead of the Blockfrost "valid_contract" field.
+  if (
+    !("invalid" in metadata && metadata.invalid === false) &&
+    !("valid_contract" in metadata && metadata.valid_contract === true)
+  ) {
+    throw new Error(`The indexer did not confirm successful execution of ${txHash}.`);
+  }
+  // The original Settings UTxO may already have moved in a governance transaction.
+  const observed = (await provider.fetchUTxOs(txHash, 0)).find(
+    (utxo) => utxo.input.txHash === txHash && utxo.input.outputIndex === 0,
+  );
+  const matches = observed !== undefined && (
+    output.kind === "settings"
+      ? observed.output.address === output.ref.address &&
+        typeof observed.output.plutusData === "string" &&
+        observed.output.amount.some(
+          (asset) => asset.unit === output.ref.policyId + output.ref.tokenName && asset.quantity === "1",
+        )
+      : Boolean(observed.output.scriptRef) && isMatchingReferenceScriptUtxo(observed, output.protocol)
+  );
+  if (!matches) {
+    throw new Error(`The expected deployment output ${txHash}#0 is missing from the indexer.`);
+  }
+}
+
 async function cmdDeploy(opts: {
   fee?: number;
   minQuorum?: number;
@@ -831,8 +878,6 @@ async function cmdDeploy(opts: {
   const network = await resolveNetwork(env, provider);
   const walletAddress = await wallet.getChangeAddress();
 
-  await ensureDevnetFunded(provider, walletAddress);
-
   const baseRules = defaultRules(opts.feeTo ?? walletAddress);
   const requestedRules: Rules = {
     open: true,
@@ -849,35 +894,61 @@ async function cmdDeploy(opts: {
   }
 
   const resolved = resolveSettingsDeployment(env);
+  let existingDeployment = resolved?.deployment ?? null;
+  if (resolved?.source === "registry") {
+    const local = loadDeployment(DEPLOYMENT_FILE, {
+      network: deploymentNetworkOf(env),
+      networkId: env.networkId,
+    });
+    if (local?.pendingDeployment !== undefined || local?.referenceScript !== undefined) {
+      if (
+        settingsRefFor(local, env.networkId).policyId !==
+        settingsRefFor(resolved.deployment, env.networkId).policyId
+      ) {
+        throw new Error("Local deployment record does not match the registry. Check settings.json.");
+      }
+      existingDeployment = {
+        ...local,
+        launchTxHash: resolved.deployment.launchTxHash ?? local.launchTxHash,
+      };
+    }
+  }
 
   const result = await runDeploy({
     network: env.network,
     networkId: env.networkId,
-    walletAddress,
     requestedRules,
     applyDelay: opts.delay,
-    existingDeployment: resolved?.deployment ?? null,
+    existingDeployment,
     existingReferenceHint: resolved?.registry?.referenceScript,
     findSettingsUtxo: (ref) => findSettingsUtxo(provider, ref),
-    launchSettings: (rules, applyDelay) =>
-      launchSettings({ provider, wallet, network, rules, applyDelay }),
-    saveDeployment: (deployment) => saveDeployment(deployment),
+    launchSettings: async (rules, applyDelay) => {
+      await ensureDevnetFunded(provider, walletAddress);
+      return launchSettings({ provider, wallet, network, rules, applyDelay });
+    },
+    saveDeployment: (deployment) => saveDeployment({
+      ...deployment,
+      network: deploymentNetworkOf(env),
+      networkId: env.networkId,
+    }),
     resolveProtocol: (settings) =>
       resolveCampaignProtocol({ settings, networkId: env.networkId }),
     findReferenceScript: (protocol, hint) =>
       findReferenceScript(provider, protocol, hint),
-    buildPublishScript: (protocol) =>
-      buildPublishScriptTx({
+    buildPublishScript: async (protocol) => {
+      await ensureDevnetFunded(provider, walletAddress);
+      return buildPublishScriptTx({
         provider,
         network,
         protocol,
         payer: wallet,
         referenceScriptUtxo: null,
-      }),
-    confirmAndSubmit: async (step, summaryText, built, waitAddress) => {
+      });
+    },
+    confirmAndSubmit: async (output, summaryText, built, onPrepared) => {
       console.log(summaryText);
       const label =
-        step === "settings"
+        output.kind === "settings"
           ? "Sign and submit Settings launch transaction?"
           : "Sign and submit reference script publish transaction?";
       const ok = await confirmOrAbort(opts.yes, label);
@@ -885,11 +956,14 @@ async function cmdDeploy(opts: {
         throw new Error("Deployment aborted by user.");
       }
       await built.sign();
+      onPrepared(built.txHash);
+      console.log(`Prepared ${built.txHash}. Submitting deployment transaction...`);
       await built.submit({ submitter: wallet });
       console.log(`Submitted ${built.txHash}. Waiting for confirmation...`);
-      await waitForTx(provider, built.txHash, waitAddress);
+      await confirmDeploymentOutput(provider, built.txHash, output);
       return built.txHash;
     },
+    confirmOutput: (output, txHash) => confirmDeploymentOutput(provider, txHash, output),
     log: (line) => console.log(line),
   });
 
@@ -986,7 +1060,29 @@ async function settingsInit(
 ): Promise<void> {
   const env = requireEnv();
   requireMainnetConfirmation(env, options.confirmMainnet ?? false);
-  if (existsSync(DEPLOYMENT_FILE) && !options.force) {
+  if (env.provider.kind !== "yaci" && getDeployment(env.network) !== null) {
+    throw new Error(`Settings deployment already recorded for ${env.network}. Use deploy to reuse it.`);
+  }
+  const existing = loadDeployment(DEPLOYMENT_FILE, {
+    network: deploymentNetworkOf(env),
+    networkId: env.networkId,
+  });
+  if (existing?.pendingDeployment !== undefined) {
+    if (existing.pendingDeployment.kind !== "settings") {
+      throw new Error("A reference publication is pending. Run deploy to reconcile it.");
+    }
+    const provider = createProvider(env.provider);
+    console.log(`Checking pending Settings launch ${existing.pendingDeployment.txHash}.`);
+    const confirmed = await reconcilePendingDeployment(
+      existing,
+      { kind: "settings", ref: settingsRefFor(existing, env.networkId) },
+      (output, txHash) => confirmDeploymentOutput(provider, txHash, output),
+    );
+    saveDeployment(confirmed);
+    console.log(`Settings launch confirmed: ${confirmed.launchTxHash}.`);
+    return;
+  }
+  if (existing !== null && !options.force) {
     throw new Error(
       `${DEPLOYMENT_FILE} already exists. Refusing to overwrite without --force.`,
     );
@@ -1014,12 +1110,17 @@ async function settingsInit(
   };
 
   await built.sign();
-  await built.submit();
-  // Persist immediately after submit so a timeout in waitForTx cannot lose the on-chain coordinates.
-  saveDeployment(persistedDeployment);
-
   const { txHash } = built;
-  await waitForTx(provider, txHash, address);
+  saveDeployment({
+    ...persistedDeployment,
+    pendingDeployment: { kind: "settings", txHash },
+  });
+  console.log(`Prepared ${txHash}. Submitting Settings launch...`);
+  await built.submit();
+  console.log(`Submitted ${txHash}. Waiting for confirmation...`);
+
+  await confirmDeploymentOutput(provider, txHash, { kind: "settings", ref });
+  saveDeployment({ ...persistedDeployment, launchTxHash: txHash });
 
   console.log(`Settings launched: ${formatRules(rules)}`);
   console.log(`  tx: ${txHash}`);

@@ -352,6 +352,12 @@ export type SettingsDeployment = {
   authKeyHash: string;
   /** Minimum ms between a proposal's validity window and its apply. */
   applyDelay: number;
+  /** Confirmed transaction that minted the Settings token, when recorded. */
+  launchTxHash?: string;
+  /** Local launch or publication awaiting confirmation of the exact signed transaction. */
+  pendingDeployment?: { kind: "settings" | "referenceScript"; txHash: string };
+  /** Confirmed local campaign reference, before it is recorded in the registry. */
+  referenceScript?: UTxO["input"];
   /** Network the Settings instance was deployed on (optional for legacy files). */
   network?: DeploymentNetwork;
   /** Network id (0 for testnets/devnet, 1 for mainnet). */
@@ -405,6 +411,48 @@ export function validateSettingsDeployment(
     authKeyHash: obj.authKeyHash.toLowerCase(),
     applyDelay: obj.applyDelay,
   };
+
+  if (obj.launchTxHash !== undefined) {
+    if (typeof obj.launchTxHash !== "string" || !TX_HASH_RE.test(obj.launchTxHash)) {
+      throw new Error("Invalid settings deployment: launchTxHash must be a 32-byte hex hash.");
+    }
+    normalized.launchTxHash = obj.launchTxHash.toLowerCase();
+  }
+
+  if (obj.referenceScript !== undefined) {
+    const reference = obj.referenceScript;
+    if (
+      reference === null || typeof reference !== "object" ||
+      !("txHash" in reference) || typeof reference.txHash !== "string" ||
+      !TX_HASH_RE.test(reference.txHash) ||
+      !("outputIndex" in reference) || typeof reference.outputIndex !== "number" ||
+      !Number.isSafeInteger(reference.outputIndex) || reference.outputIndex < 0
+    ) {
+      throw new Error("Invalid settings deployment: invalid referenceScript outpoint.");
+    }
+    normalized.referenceScript = {
+      txHash: reference.txHash.toLowerCase(),
+      outputIndex: reference.outputIndex,
+    };
+  }
+
+  if (obj.pendingDeployment !== undefined) {
+    const pending = obj.pendingDeployment;
+    if (
+      pending === null || typeof pending !== "object" ||
+      !("kind" in pending) || (pending.kind !== "settings" && pending.kind !== "referenceScript") ||
+      !("txHash" in pending) || typeof pending.txHash !== "string" || !TX_HASH_RE.test(pending.txHash)
+    ) {
+      throw new Error("Invalid settings deployment: invalid pendingDeployment transaction.");
+    }
+    if (
+      normalized.referenceScript !== undefined ||
+      (pending.kind === "settings" && normalized.launchTxHash !== undefined)
+    ) {
+      throw new Error("Invalid settings deployment: pending transaction already has a confirmed record.");
+    }
+    normalized.pendingDeployment = { kind: pending.kind, txHash: pending.txHash.toLowerCase() };
+  }
 
   if (obj.network !== undefined) {
     if (

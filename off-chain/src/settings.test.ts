@@ -25,6 +25,7 @@ import {
   rulesEqual,
   type SettingsDeployment,
   settingsRefFor,
+  validateSettingsDeployment,
   validateRules,
 } from "./settings.js";
 
@@ -68,6 +69,32 @@ const DEPLOYMENT: SettingsDeployment = {
 };
 
 describe("ProtocolSettings off-chain", () => {
+  it("retains a valid launch transaction hash in a deployment descriptor", () => {
+    const launchTxHash = "ab".repeat(32);
+    const recorded = validateSettingsDeployment({
+      ...DEPLOYMENT,
+      launchTxHash: launchTxHash.toUpperCase(),
+    });
+    expect(recorded.launchTxHash).toBe(launchTxHash);
+    expect(settingsRefFor(recorded, 0)).toEqual(settingsRefFor(DEPLOYMENT, 0));
+    expect(validateSettingsDeployment(DEPLOYMENT)).toEqual(DEPLOYMENT);
+    expect(() => validateSettingsDeployment({ ...DEPLOYMENT, launchTxHash: "invalid" })).toThrow();
+  });
+
+  it("preserves a pending deployment without promoting it to a confirmed record", () => {
+    const txHash = "ab".repeat(32);
+    const pendingDeployment = { kind: "settings", txHash: txHash.toUpperCase() };
+    expect(validateSettingsDeployment({ ...DEPLOYMENT, pendingDeployment })).toEqual({
+      ...DEPLOYMENT,
+      pendingDeployment: { kind: "settings", txHash },
+    });
+    expect(() => validateSettingsDeployment({
+      ...DEPLOYMENT,
+      pendingDeployment,
+      launchTxHash: txHash,
+    })).toThrow();
+  });
+
   it("derives the settings NFT and address from a deployment", () => {
     const ref = settingsRefFor(DEPLOYMENT, 0);
     expect(ref.policyId).toMatch(/^[0-9a-f]{56}$/);

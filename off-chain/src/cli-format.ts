@@ -1109,7 +1109,6 @@ export type DeployOutputInfo = {
   network: Network;
   deployment: SettingsDeployment;
   settingsRef: SettingsRef;
-  settingsDeployTx: string;
   protocol: CampaignProtocol;
   referenceScript: ReferenceScriptLocation;
 };
@@ -1128,6 +1127,9 @@ export function formatDeployOutputs(info: DeployOutputInfo): {
     `      },`,
     `      authKeyHash: "${info.deployment.authKeyHash}",`,
     `      applyDelay: ${info.deployment.applyDelay},`,
+      ...(info.deployment.launchTxHash === undefined
+        ? []
+        : [`      launchTxHash: "${info.deployment.launchTxHash}",`]),
     `    },`,
     `    scriptHash: "${info.protocol.scriptHash}",`,
     `    referenceScript: {`,
@@ -1137,20 +1139,26 @@ export function formatDeployOutputs(info: DeployOutputInfo): {
     `  },`,
   ].join("\n");
 
+  const settingsTx = info.deployment.launchTxHash === undefined
+    ? "—"
+    : `\`${info.deployment.launchTxHash}\``;
   const readmeRows = [
     "| Component | Origin | Script hash | Address | Policy ID | Deploy tx |",
     "|---|---|---|---|---|---|",
-    `| \`settings_typed\` (Protocol Rules) | \`@contracts-library/meshjs\` v0.2.0 | \`${info.settingsRef.policyId}\` | \`${info.settingsRef.address}\` | \`${info.settingsRef.policyId}\` | \`${info.settingsDeployTx}\` |`,
+    `| \`settings_typed\` (Protocol Rules) | \`@contracts-library/meshjs\` v0.2.0 | \`${info.settingsRef.policyId}\` | \`${info.settingsRef.address}\` | \`${info.settingsRef.policyId}\` | ${settingsTx} |`,
     `| \`campaign\` (mint + spend) | Custom (\`on-chain/validators/campaign.ak\`) | \`${info.protocol.scriptHash}\` | \`${info.protocol.address}\` | \`${info.protocol.policyId}\` | \`${info.referenceScript.txHash}\` |`,
   ].join("\n");
 
   return { tsBlock, readmeRows };
 }
 
+export type DeploymentOutput =
+  | { kind: "settings"; ref: SettingsRef }
+  | { kind: "referenceScript"; protocol: CampaignProtocol };
+
 export type DeployDeps = {
   network: Network;
   networkId: 0 | 1;
-  walletAddress: string;
   requestedRules: Rules;
   applyDelay: number;
   existingDeployment: SettingsDeployment | null;
@@ -1168,18 +1176,36 @@ export type DeployDeps = {
   ) => Promise<UTxO | null>;
   buildPublishScript: (protocol: CampaignProtocol) => Promise<BuiltCampaignTx>;
   confirmAndSubmit: (
-    step: "settings" | "referenceScript",
+    output: DeploymentOutput,
     summaryText: string,
     built: BuiltTx,
-    waitAddress: string,
+    onPrepared: (txHash: string) => void,
   ) => Promise<string>;
+  confirmOutput: (output: DeploymentOutput, txHash: string) => Promise<void>;
   log: (line: string) => void;
 };
+
+/** Promote the saved hash only after verifying that exact transaction. */
+export async function reconcilePendingDeployment(
+  deployment: SettingsDeployment,
+  output: DeploymentOutput,
+  confirmOutput: DeployDeps["confirmOutput"],
+): Promise<SettingsDeployment> {
+  const { pendingDeployment, ...confirmed } = deployment;
+  if (pendingDeployment?.kind !== output.kind) {
+    throw new Error("Pending deployment does not match the expected output.");
+  }
+  const { txHash } = pendingDeployment;
+  await confirmOutput(output, txHash);
+  return output.kind === "settings"
+    ? { ...confirmed, launchTxHash: txHash }
+    : { ...confirmed, referenceScript: { txHash, outputIndex: 0 } };
+}
 
 export type DeployResult = {
   deployment: SettingsDeployment;
   settingsRef: SettingsRef;
-  settingsDeployTx: string;
+  settingsDeployTx: string | null;
   settingsReused: boolean;
   protocol: CampaignProtocol;
   referenceScript: ReferenceScriptLocation;
@@ -1189,9 +1215,8 @@ export type DeployResult = {
 };
 
 /**
- * Idempotently deploy Settings and the parameterized `campaign` reference
- * script. Safe to re-run after partial failure: never duplicates Settings or
- * the reference script once present on chain.
+ * Deploy Settings and the parameterized `campaign` reference script.
+ * Reuse the recorded Settings instance and any matching published script.
  */
 export async function runDeploy(deps: DeployDeps): Promise<DeployResult> {
   const ruleErrors = validateRules(deps.requestedRules);
@@ -1199,38 +1224,45 @@ export async function runDeploy(deps: DeployDeps): Promise<DeployResult> {
     throw new Error(`Invalid protocol rules: ${ruleErrors.join(" ")}`);
   }
 
-  let deployment: SettingsDeployment | null = null;
-  let settingsRef: SettingsRef | null = null;
-  let settingsDeployTx = "";
-  let settingsReused = false;
+  let deployment: SettingsDeployment;
+  let settingsRef: SettingsRef;
+  const settingsReused = deps.existingDeployment !== null;
 
   if (deps.existingDeployment !== null) {
-    const candidateRef = settingsRefFor(deps.existingDeployment, deps.networkId);
-    const existingUtxo = await deps.findSettingsUtxo(candidateRef);
-    if (existingUtxo !== undefined) {
-      deployment = deps.existingDeployment;
-      settingsRef = candidateRef;
-      settingsDeployTx = existingUtxo.input.txHash;
-      settingsReused = true;
-      deps.log(
-        `Settings already live at ${candidateRef.address} (${existingUtxo.input.txHash}#${existingUtxo.input.outputIndex}); reusing.`,
+    deployment = deps.existingDeployment;
+    settingsRef = settingsRefFor(deployment, deps.networkId);
+    if (deployment.pendingDeployment?.kind === "settings") {
+      deps.log(`Checking pending Settings launch ${deployment.pendingDeployment.txHash}.`);
+      deployment = await reconcilePendingDeployment(
+        deployment, { kind: "settings", ref: settingsRef }, deps.confirmOutput,
       );
-      if (existingUtxo.output.plutusData !== undefined) {
-        try {
-          const { state } = decodeSettings(existingUtxo.output.plutusData, deps.networkId);
-          if (!rulesEqual(state.rules, deps.requestedRules)) {
-            deps.log(
-              `Note: existing on-chain Rules (${formatRules(state.rules)}) differ from requested flags. Use settings-propose/settings-apply to update them.`,
-            );
-          }
-        } catch {
-          // Existing UTxO already located; do not block reuse on display decode.
+      deps.saveDeployment(deployment);
+    }
+    const existingUtxo = await deps.findSettingsUtxo(settingsRef);
+    if (existingUtxo === undefined) {
+      throw new Error(
+        `Recorded Settings UTxO not found at ${settingsRef.address}. Check the network and indexer before retrying.`,
+      );
+    }
+    deps.log(
+      `Settings already live at ${settingsRef.address} (${existingUtxo.input.txHash}#${existingUtxo.input.outputIndex}); reusing.`,
+    );
+    if (deployment.launchTxHash === undefined) {
+      deps.log("Settings launch transaction is unrecorded. Verify the initial mint before filling the README table.");
+    }
+    if (existingUtxo.output.plutusData !== undefined) {
+      try {
+        const { state } = decodeSettings(existingUtxo.output.plutusData, deps.networkId);
+        if (!rulesEqual(state.rules, deps.requestedRules)) {
+          deps.log(
+            `Note: existing on-chain Rules (${formatRules(state.rules)}) differ from requested flags. Use settings-propose/settings-apply to update them.`,
+          );
         }
+      } catch {
+        // Existing UTxO already located; do not block reuse on display decode.
       }
     }
-  }
-
-  if (deployment === null || settingsRef === null) {
+  } else {
     const launched = await deps.launchSettings(deps.requestedRules, deps.applyDelay);
     const ref = settingsRefFor(launched.deployment, deps.networkId);
     const summaryText = [
@@ -1242,13 +1274,16 @@ export async function runDeploy(deps: DeployDeps): Promise<DeployResult> {
       `  Auth key hash:    ${launched.deployment.authKeyHash}`,
       `  Network fee:      ${formatAda(launched.built.fee)}`,
     ].join("\n");
-    settingsDeployTx = await deps.confirmAndSubmit(
-      "settings",
+    const launchTxHash = await deps.confirmAndSubmit(
+      { kind: "settings", ref },
       summaryText,
       launched.built,
-      deps.walletAddress,
+      (txHash) => deps.saveDeployment({
+        ...launched.deployment,
+        pendingDeployment: { kind: "settings", txHash },
+      }),
     );
-    deployment = launched.deployment;
+    deployment = { ...launched.deployment, launchTxHash };
     settingsRef = ref;
     deps.saveDeployment(deployment);
   }
@@ -1257,7 +1292,22 @@ export async function runDeploy(deps: DeployDeps): Promise<DeployResult> {
   let referenceScript: ReferenceScriptLocation;
   let referenceScriptReused = false;
 
-  const existingRef = await deps.findReferenceScript(protocol, deps.existingReferenceHint);
+  if (deployment.pendingDeployment?.kind === "referenceScript") {
+    deps.log(`Checking pending reference publication ${deployment.pendingDeployment.txHash}.`);
+    deployment = await reconcilePendingDeployment(
+      deployment, { kind: "referenceScript", protocol }, deps.confirmOutput,
+    );
+    deps.saveDeployment(deployment);
+  }
+  const hint = deployment.referenceScript ?? deps.existingReferenceHint;
+  const existingRef = await deps.findReferenceScript(protocol, hint);
+  if (hint !== undefined && (
+    existingRef?.input.txHash !== hint.txHash || existingRef.input.outputIndex !== hint.outputIndex
+  )) {
+    throw new Error(
+      `Recorded reference script not found at ${hint.txHash}#${hint.outputIndex}. Check the network and indexer before retrying.`,
+    );
+  }
   if (existingRef !== null) {
     referenceScript = {
       txHash: existingRef.input.txHash,
@@ -1273,19 +1323,23 @@ export async function runDeploy(deps: DeployDeps): Promise<DeployResult> {
       callerNote: "This output has no campaign token and stays permanently unspendable.",
     });
     const refTxHash = await deps.confirmAndSubmit(
-      "referenceScript",
+      { kind: "referenceScript", protocol },
       summaryText,
       published.built,
-      protocol.address,
+      (txHash) => deps.saveDeployment({
+        ...deployment,
+        pendingDeployment: { kind: "referenceScript", txHash },
+      }),
     );
     referenceScript = { txHash: refTxHash, outputIndex: 0 };
+    deployment = { ...deployment, referenceScript };
+    deps.saveDeployment(deployment);
   }
 
   const { tsBlock, readmeRows } = formatDeployOutputs({
     network: deps.network,
     deployment,
     settingsRef,
-    settingsDeployTx,
     protocol,
     referenceScript,
   });
@@ -1293,7 +1347,7 @@ export async function runDeploy(deps: DeployDeps): Promise<DeployResult> {
   return {
     deployment,
     settingsRef,
-    settingsDeployTx,
+    settingsDeployTx: deployment.launchTxHash ?? null,
     settingsReused,
     protocol,
     referenceScript,

@@ -31,6 +31,7 @@ import {
   validateTerms,
 } from "./campaign.js";
 import {
+  type DeployDeps,
   formatAda,
   formatBps,
   formatCampaignDetail,
@@ -726,13 +727,14 @@ describe("runDeploy idempotency and output artifacts", () => {
     });
     const confirmAndSubmit = vi
       .fn()
-      .mockResolvedValueOnce("aa".repeat(32))
-      .mockResolvedValueOnce("bb".repeat(32));
+      .mockImplementation(async (_output, _summaryText, built, onPrepared) => {
+        onPrepared(built.txHash);
+        return built.txHash;
+      });
 
     const result = await runDeploy({
       network: "preprod",
       networkId: 0,
-      walletAddress: SPONSOR_ADDR,
       requestedRules: defaultRules(FEE_ADDR),
       applyDelay: 0,
       existingDeployment: null,
@@ -743,17 +745,32 @@ describe("runDeploy idempotency and output artifacts", () => {
       findReferenceScript: vi.fn().mockResolvedValue(null),
       buildPublishScript,
       confirmAndSubmit,
+      confirmOutput: vi.fn(),
       log: vi.fn(),
     });
 
     expect(launchSettings).toHaveBeenCalledTimes(1);
-    expect(saveDeployment).toHaveBeenCalledTimes(1);
+    expect(saveDeployment).toHaveBeenNthCalledWith(1, {
+      ...existingDeployment,
+      pendingDeployment: { kind: "settings", txHash: "aa".repeat(32) },
+    });
+    expect(saveDeployment).toHaveBeenNthCalledWith(2, {
+      ...existingDeployment,
+      launchTxHash: "aa".repeat(32),
+    });
     expect(buildPublishScript).toHaveBeenCalledTimes(1);
     expect(confirmAndSubmit).toHaveBeenCalledTimes(2);
     expect(result.settingsReused).toBe(false);
     expect(result.referenceScriptReused).toBe(false);
     expect(result.settingsDeployTx).toBe("aa".repeat(32));
     expect(result.referenceScript).toEqual({ txHash: "bb".repeat(32), outputIndex: 0 });
+    expect(saveDeployment).toHaveBeenNthCalledWith(3, {
+      ...existingDeployment, launchTxHash: "aa".repeat(32),
+      pendingDeployment: { kind: "referenceScript", txHash: "bb".repeat(32) },
+    });
+    expect(saveDeployment).toHaveBeenLastCalledWith({
+      ...existingDeployment, launchTxHash: "aa".repeat(32), referenceScript: result.referenceScript,
+    });
     expect(result.tsBlock).toContain(`scriptHash: "${protocol.scriptHash}"`);
     expect(result.readmeRows).toContain(`\`${protocol.scriptHash}\``);
     expect(result.readmeRows).toContain(`\`${settingsRef.policyId}\``);
@@ -777,12 +794,14 @@ describe("runDeploy idempotency and output artifacts", () => {
         requiredSigners: ["22".repeat(28)],
       },
     });
-    const confirmAndSubmit = vi.fn().mockResolvedValue("cc".repeat(32));
+    const confirmAndSubmit = vi.fn(async (_output, _summaryText, built, onPrepared) => {
+      onPrepared(built.txHash);
+      return built.txHash;
+    });
 
     const result = await runDeploy({
       network: "preprod",
       networkId: 0,
-      walletAddress: SPONSOR_ADDR,
       requestedRules: defaultRules(FEE_ADDR),
       applyDelay: 0,
       existingDeployment,
@@ -793,16 +812,123 @@ describe("runDeploy idempotency and output artifacts", () => {
       findReferenceScript: vi.fn().mockResolvedValue(null),
       buildPublishScript,
       confirmAndSubmit,
+      confirmOutput: vi.fn(),
       log: vi.fn(),
     });
 
     expect(launchSettings).not.toHaveBeenCalled();
-    expect(saveDeployment).not.toHaveBeenCalled();
+    expect(saveDeployment).toHaveBeenLastCalledWith({
+      ...existingDeployment, referenceScript: { txHash: "cc".repeat(32), outputIndex: 0 },
+    });
     expect(buildPublishScript).toHaveBeenCalledTimes(1);
     expect(confirmAndSubmit).toHaveBeenCalledTimes(1);
     expect(result.settingsReused).toBe(true);
+    expect(result.settingsDeployTx).toBeNull();
+    expect(result.readmeRows).toContain("| — |");
     expect(result.referenceScriptReused).toBe(false);
   });
+
+  it("does not submit when the recorded Settings token is absent from the index", async () => {
+    const launchSettings = vi.fn();
+    const buildPublishScript = vi.fn();
+    const confirmAndSubmit = vi.fn();
+
+    await expect(runDeploy({
+      network: "preprod",
+      networkId: 0,
+      requestedRules: defaultRules(FEE_ADDR),
+      applyDelay: 0,
+      existingDeployment,
+      findSettingsUtxo: vi.fn().mockResolvedValue(undefined),
+      launchSettings,
+      saveDeployment: vi.fn(),
+      resolveProtocol: () => protocol,
+      findReferenceScript: vi.fn(),
+      buildPublishScript,
+      confirmAndSubmit,
+      confirmOutput: vi.fn(),
+      log: vi.fn(),
+    })).rejects.toThrow("Recorded Settings UTxO not found");
+
+    expect(launchSettings).not.toHaveBeenCalled();
+    expect(buildPublishScript).not.toHaveBeenCalled();
+    expect(confirmAndSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each(["settings", "referenceScript"] as const)(
+    "reconciles the same %s transaction when submission loses its acknowledgment",
+    async (stage) => {
+      const launchTx = "aa".repeat(32);
+      const referenceTx = liveRefScriptUtxo.input.txHash;
+      const txHash = stage === "settings" ? launchTx : referenceTx;
+      let saved: SettingsDeployment | null = null;
+      let inIndex = false;
+      const confirmOutput = vi.fn(async () => {
+        if (!inIndex) throw new Error("Transaction not yet indexed");
+      });
+      const confirmAndSubmit: DeployDeps["confirmAndSubmit"] = async (
+        output, _summary, built, prepare,
+      ) => {
+        expect(output.kind).toBe(stage);
+        prepare(built.txHash);
+        throw new Error("Transport lost its acknowledgment");
+      };
+      const submit = vi.fn(confirmAndSubmit);
+      const deps: DeployDeps = {
+        network: "preprod",
+        networkId: 0,
+        requestedRules: defaultRules(FEE_ADDR),
+        applyDelay: 0,
+        existingDeployment: stage === "settings" ? null : { ...existingDeployment, launchTxHash: launchTx },
+        findSettingsUtxo: async () => liveSettingsUtxo,
+        launchSettings: async () => ({
+          built: fakeBuilt(launchTx),
+          deployment: existingDeployment,
+          rules: defaultRules(FEE_ADDR),
+        }),
+        saveDeployment: (deployment) => { saved = deployment; },
+        resolveProtocol: () => protocol,
+        findReferenceScript: async () => inIndex ? liveRefScriptUtxo : null,
+        buildPublishScript: async () => ({
+          built: fakeBuilt(referenceTx),
+          cbor: "80",
+          txHash: referenceTx,
+          summary: {
+            action: "publishScript",
+            recipients: [{ role: "referenceScript", address: protocol.address, lovelace: 28_000_000n }],
+            fee: 200_000n,
+            nextCampaign: null,
+            closed: false,
+            requiredSigners: [],
+          },
+        }),
+        confirmAndSubmit: submit,
+        confirmOutput,
+        log: vi.fn(),
+      };
+
+      await expect(runDeploy(deps)).rejects.toThrow("lost its acknowledgment");
+      expect(saved).toMatchObject({ pendingDeployment: { kind: stage, txHash } });
+      if (stage === "settings") expect(saved).not.toHaveProperty("launchTxHash");
+      await expect(runDeploy({ ...deps, existingDeployment: saved }))
+        .rejects.toThrow("not yet indexed");
+      expect(submit).toHaveBeenCalledTimes(1);
+
+      inIndex = true;
+      const result = await runDeploy({ ...deps, existingDeployment: saved });
+      expect(confirmOutput).toHaveBeenLastCalledWith(expect.objectContaining({ kind: stage }), txHash);
+      expect(result.settingsDeployTx).toBe(launchTx);
+      expect(result.referenceScript).toEqual(liveRefScriptUtxo.input);
+      expect(saved).not.toHaveProperty("pendingDeployment");
+      expect(submit).toHaveBeenCalledTimes(1);
+      if (stage === "referenceScript") {
+        inIndex = false;
+        await expect(runDeploy({ ...deps, existingDeployment: saved }))
+          .rejects.toThrow("Recorded reference script not found");
+        expect(submit).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
 
   it("submits zero transactions when both Settings and reference script already exist", async () => {
     const launchSettings = vi.fn();
@@ -813,10 +939,9 @@ describe("runDeploy idempotency and output artifacts", () => {
     const result = await runDeploy({
       network: "preprod",
       networkId: 0,
-      walletAddress: SPONSOR_ADDR,
       requestedRules: defaultRules(FEE_ADDR),
       applyDelay: 0,
-      existingDeployment,
+      existingDeployment: { ...existingDeployment, launchTxHash: "aa".repeat(32) },
       findSettingsUtxo: vi.fn().mockResolvedValue(liveSettingsUtxo),
       launchSettings,
       saveDeployment,
@@ -824,6 +949,7 @@ describe("runDeploy idempotency and output artifacts", () => {
       findReferenceScript: vi.fn().mockResolvedValue(liveRefScriptUtxo),
       buildPublishScript,
       confirmAndSubmit,
+      confirmOutput: vi.fn(),
       log: vi.fn(),
     });
 
@@ -832,6 +958,8 @@ describe("runDeploy idempotency and output artifacts", () => {
     expect(buildPublishScript).not.toHaveBeenCalled();
     expect(confirmAndSubmit).not.toHaveBeenCalled();
     expect(result.settingsReused).toBe(true);
+    expect(result.settingsDeployTx).toBe("aa".repeat(32));
+    expect(result.readmeRows).not.toContain(`\`${liveSettingsUtxo.input.txHash}\``);
     expect(result.referenceScriptReused).toBe(true);
     expect(result.referenceScript).toEqual({ txHash: "44".repeat(32), outputIndex: 0 });
 
@@ -839,7 +967,6 @@ describe("runDeploy idempotency and output artifacts", () => {
       network: "preprod",
       deployment: existingDeployment,
       settingsRef,
-      settingsDeployTx: "33".repeat(32),
       protocol,
       referenceScript: result.referenceScript,
     });
