@@ -503,14 +503,28 @@ describe("listCampaigns, getCampaign and findReferenceScript", () => {
     );
   });
 
+  it("reports an unavailable address index even when the chain tip is healthy", async () => {
+    const provider = new BlockfrostProvider("https://example.invalid/api/v0");
+    vi.spyOn(provider, "fetchAddressUTxOs").mockResolvedValue([]);
+    vi.spyOn(provider, "get").mockImplementation(async (path) => {
+      if (path === "blocks/latest") return { time: 1_750_000_000 };
+      throw JSON.stringify({ status: 503 });
+    });
+    await expect(listCampaigns(provider, protocol)).rejects.toThrow(/503/);
+  });
+
   it("probes tip health on empty responses for Koios, Blockfrost, and Yaci and fails closed on outages", async () => {
     const koios = new KoiosProvider("preprod");
     vi.spyOn(koios, "fetchAddressUTxOs").mockResolvedValue([]);
+    const index = vi.spyOn(koios, "post").mockResolvedValue([{ address: protocol.address, utxo_set: [] }]);
     const koiosTip = vi
       .spyOn(koios, "fetchLatestBlock")
       .mockResolvedValue({ time: 1_750_000_000 } as never);
     expect(await listCampaigns(koios, protocol)).toEqual([]);
     expect(koiosTip).toHaveBeenCalledTimes(1);
+    expect(index).toHaveBeenCalledWith("address_info", { _addresses: [protocol.address] });
+    index.mockResolvedValueOnce([{ address: protocol.address, utxo_set: [{}] }]);
+    await expect(getCampaign(koios, protocol, tokenA)).rejects.toThrow(/inconsistent/);
 
     koiosTip.mockRejectedValueOnce(new Error("Koios 503"));
     vi.spyOn(koios, "get").mockRejectedValueOnce(new Error("Koios 503"));
@@ -520,19 +534,26 @@ describe("listCampaigns, getCampaign and findReferenceScript", () => {
     vi.spyOn(bf, "fetchAddressUTxOs").mockResolvedValue([]);
     const bfTip = vi
       .spyOn(bf, "get")
-      .mockResolvedValue({ time: 1_750_000_000 } as never);
+      .mockImplementation(async (path) => path === "blocks/latest" ? { time: 1_750_000_000 } : []);
     expect(await listCampaigns(bf, protocol)).toEqual([]);
     expect(bfTip).toHaveBeenCalledWith("blocks/latest");
-    bfTip.mockRejectedValueOnce(new Error("Blockfrost 500"));
-    await expect(listCampaigns(bf, protocol)).rejects.toThrow(/Blockfrost 500/);
+    expect(bfTip).toHaveBeenCalledWith(`addresses/${protocol.address}/utxos?page=1`);
+    bfTip.mockRejectedValueOnce(JSON.stringify({ status: 404, data: { status_code: 404, error: "Not Found" } }));
+    expect(await getCampaign(bf, protocol, tokenA)).toBeNull();
+    expect(bfTip).toHaveBeenCalledWith(`addresses/${protocol.address}/utxos/${unitA}?page=1`);
+    bfTip.mockRejectedValueOnce(JSON.stringify({ status: 404, data: "route not found" }));
+    await expect(listCampaigns(bf, protocol)).rejects.toThrow(/HTTP 404/);
 
     const yaci = new YaciProvider("http://localhost:8080/api/v1/");
     vi.spyOn(yaci, "fetchAddressUTxOs").mockResolvedValue([]);
+    const yaciIndex = vi.spyOn(yaci, "get").mockResolvedValue([]);
     const yaciTip = vi
       .spyOn(yaci, "fetchLatestBlock")
       .mockResolvedValue({ time: 1_750_000_000 } as never);
     expect(await listCampaigns(yaci, protocol)).toEqual([]);
     expect(yaciTip).toHaveBeenCalledTimes(1);
+    yaciIndex.mockResolvedValueOnce({});
+    await expect(listCampaigns(yaci, protocol)).rejects.toThrow(/inconsistent/);
     yaciTip.mockRejectedValueOnce(new Error("Yaci offline"));
     await expect(listCampaigns(yaci, protocol)).rejects.toThrow(/Yaci offline/);
   });

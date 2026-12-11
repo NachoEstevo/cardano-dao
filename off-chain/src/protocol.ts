@@ -220,29 +220,58 @@ function outpointKey(utxo: UTxO): string {
 
 /**
  * BlockfrostProvider, YaciProvider, and KoiosProvider catch HTTP/network
- * failures inside fetchAddressUTxOs and return `[]` so unused addresses do not
- * throw on 404. Probe chain tip health via `chainTime` when an empty result
- * comes back so provider outages propagate instead of looking like zero
- * campaigns.
+ * failures inside fetchAddressUTxOs and return `[]`. Check an empty result
+ * against the address index itself before reporting a missing campaign.
  */
 async function fetchAddressUtxosChecked(
   fetcher: IFetcher,
   address: string,
   asset?: string,
 ): Promise<UTxO[]> {
+  // Koios always reads the whole address and filters assets locally. The
+  // caller already matches the requested NFT, so check the unfiltered read.
+  const filter = fetcher instanceof KoiosProvider ? undefined : asset;
   const utxos =
-    asset === undefined
+    filter === undefined
       ? await fetcher.fetchAddressUTxOs(address)
-      : await fetcher.fetchAddressUTxOs(address, asset);
-  if (utxos.length === 0) {
-    const shouldProbe =
-      fetcher instanceof BlockfrostProvider ||
-      fetcher instanceof YaciProvider ||
-      fetcher instanceof KoiosProvider ||
-      typeof fetcher.fetchLatestBlock === "function";
-    if (shouldProbe) {
-      await chainTime(fetcher);
+      : await fetcher.fetchAddressUTxOs(address, filter);
+  if (utxos.length > 0) return utxos;
+
+  let empty = true;
+  try {
+    if (fetcher instanceof KoiosProvider) {
+      const rows = await fetcher.post("address_info", { _addresses: [address] });
+      empty = Array.isArray(rows) && rows.every((row) =>
+        row?.address === address && Array.isArray(row.utxo_set) && row.utxo_set.length === 0
+      );
+    } else if (fetcher instanceof BlockfrostProvider || fetcher instanceof YaciProvider) {
+      const path = `addresses/${address}/utxos${filter ? "/" + filter : ""}?page=1`;
+      const rows = await fetcher.get(path);
+      empty = Array.isArray(rows) && rows.length === 0;
     }
+  } catch (error) {
+    // Mesh 1.9.2 serializes HTTP errors with status and data. A Blockfrost
+    // component-not-found response is valid for an unused address or token.
+    let status: number | undefined;
+    let missingComponent = false;
+    if (typeof error === "string") {
+      try {
+        const response = JSON.parse(error);
+        if (Number.isInteger(response?.status)) status = response.status;
+        missingComponent = status === 404 && response?.data?.status_code === 404 &&
+          response.data.error === "Not Found";
+      } catch { /* A transport failure may have no HTTP response. */ }
+    }
+    if (!(fetcher instanceof BlockfrostProvider && missingComponent)) {
+      const detail = status === undefined ? "" : ` (HTTP ${status})`;
+      throw new Error(`Provider unreachable while reading campaign outputs${detail}.`);
+    }
+  }
+  if (!empty) {
+    throw new Error("Provider returned inconsistent campaign outputs. Refresh the campaign data.");
+  }
+  if (typeof fetcher.fetchLatestBlock === "function") {
+    await chainTime(fetcher);
   }
   return utxos;
 }

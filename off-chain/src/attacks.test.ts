@@ -701,19 +701,21 @@ describe("Part A.1: script-address & indexer poisoning attacks", () => {
     await expect(findReferenceScript(failingFetcher, PROTOCOL)).rejects.toThrow(/503/);
 
     // BlockfrostProvider swallows HTTP errors in fetchAddressUTxOs and returns [].
-    // Verify our health probe (`blocks/latest`) distinguishes outage from closed.
+    // A failed address index must propagate through all three readers.
     const bfOutage = new BlockfrostProvider("https://example.invalid/api/v0");
     vi.spyOn(bfOutage, "fetchAddressUTxOs").mockResolvedValue([]);
-    vi.spyOn(bfOutage, "get").mockRejectedValue(new Error("Blockfrost 502 Bad Gateway"));
+    vi.spyOn(bfOutage, "get").mockRejectedValue(JSON.stringify({ status: 502 }));
 
     await expect(getCampaign(bfOutage, PROTOCOL, genuineTokenId)).rejects.toThrow(/502/);
     await expect(listCampaigns(bfOutage, PROTOCOL)).rejects.toThrow(/502/);
     await expect(findReferenceScript(bfOutage, PROTOCOL)).rejects.toThrow(/502/);
 
-    // When blocks/latest succeeds and address has no matching UTxO, campaign is genuinely closed.
+    // A healthy address index and chain tip confirm that the campaign is absent.
     const bfHealthy = new BlockfrostProvider("https://example.invalid/api/v0");
     vi.spyOn(bfHealthy, "fetchAddressUTxOs").mockResolvedValue([]);
-    vi.spyOn(bfHealthy, "get").mockResolvedValue({ time: Math.floor(NOW / 1000) });
+    vi.spyOn(bfHealthy, "get").mockImplementation(async (path) =>
+      path === "blocks/latest" ? { time: Math.floor(NOW / 1000) } : [],
+    );
 
     expect(await getCampaign(bfHealthy, PROTOCOL, genuineTokenId)).toBeNull();
     expect(await listCampaigns(bfHealthy, PROTOCOL)).toEqual([]);
