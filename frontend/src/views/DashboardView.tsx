@@ -125,7 +125,7 @@ export function DashboardView({
             <section className="stack-xs" aria-label="Refunds available">
               <h2 className="section-title">{refunds.length === 1 ? "A refund is available" : "Refunds are available"}</h2>
               {refunds.map(task => <a className="link" href={`#/campaign/${task.campaignId}`} key={task.campaignId}>
-                {task.title} · {sanitizeOnChainText(find(task.campaignId)!.live.campaign.terms.title)}
+                {task.title} Â· {sanitizeOnChainText(find(task.campaignId)!.live.campaign.terms.title)}
               </a>)}
             </section>
           )}
