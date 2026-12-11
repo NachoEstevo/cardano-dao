@@ -54,6 +54,7 @@ import {
   DEVNET_TX_TTL_MS,
   exactMinimumCampaignReserve,
   minimumCampaignReserve,
+  resolveCampaignNetwork,
   missingApprovers,
   payRedeemer,
   refundRedeemer,
@@ -937,5 +938,14 @@ describe("minimal cosigning helpers", () => {
         now: dueAt,
       }),
     ).rejects.toThrow(/already passed/i);
+  });
+});
+
+describe("Campaign network clock", () => {
+  it("rejects a missing slot or time before deriving devnet validity bounds", async () => {
+    for (const block of [{ slot: null, time: 100 }, { slot: 4, time: null }]) {
+      const provider = { get: async (path: string) => path === "genesis" ? {} : block };
+      await expect(resolveCampaignNetwork("devnet", provider)).rejects.toThrow(/slot timing/);
+    }
   });
 });

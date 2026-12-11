@@ -1,6 +1,7 @@
 import {
   BuiltTx,
   core,
+  customNetwork,
   type Data,
   DEFAULT_PROTOCOL_PARAMETERS,
   guard,
@@ -320,6 +321,40 @@ export function refundRedeemer(): Data {
 }
 
 // --------------------------- Slot & TTL helpers ------------------------------
+
+/** Resolve the private chain's slot clock from its own genesis and latest block. */
+export async function resolveCampaignNetwork(
+  network: "devnet" | "mainnet" | "preprod" | "preview",
+  provider: Pick<IFetcher, "get">,
+): Promise<NetworkInput> {
+  if (network !== "devnet") return network;
+  let slotLengthMs = 1000;
+  let epochLength = 432000;
+  let magic: number | undefined;
+  try {
+    const genesis = await provider.get("genesis");
+    if (Number(genesis?.slot_length) > 0) slotLengthMs = Number(genesis.slot_length) * 1000;
+    if (Number(genesis?.epoch_length) > 0) epochLength = Number(genesis.epoch_length);
+    if (Number.isSafeInteger(genesis?.network_magic)) magic = genesis.network_magic;
+  } catch {
+    // No genesis endpoint (Yaci Store): keep the devnet default of 1 s slots.
+  }
+  const block = await provider.get("blocks/latest");
+  const slot = block?.slot;
+  const time = block?.time;
+  const systemStart = time * 1000 - slot * slotLengthMs;
+  if (!Number.isSafeInteger(slot) || slot < 0 || !Number.isSafeInteger(time) || time <= 0 ||
+      !Number.isSafeInteger(time * 1000) || !Number.isSafeInteger(systemStart) || systemStart <= 0) {
+    throw new Error("The devnet returned no latest block to derive its slot timing");
+  }
+  return customNetwork({
+    name: "devnet",
+    magic,
+    systemStart,
+    slotLengthMs,
+    epochLength,
+  });
+}
 
 function isPublicNetwork(network: NetworkInput): boolean {
   return PUBLIC_NETWORK_NAMES.has(networkConfig(network).name);

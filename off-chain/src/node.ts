@@ -3,13 +3,13 @@ import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 
 import { config as loadDotenv } from "dotenv";
 import {
   BlockfrostProvider,
-  customNetwork,
   MeshWallet,
   type NetworkInput,
   YaciProvider,
 } from "@meshsdk/core";
 import { DEFAULT_PROPOSE_TTL_MS } from "@contracts-library/meshjs";
 
+import { resolveCampaignNetwork } from "./transactions.js";
 import { getDeployment, type NetworkDeployment } from "./deployments.js";
 import {
   chainTime,
@@ -291,32 +291,7 @@ export async function resolveNetwork(
   env: ReadOnlyEnv,
   provider: ChainProvider,
 ): Promise<NetworkInput> {
-  if (env.provider.kind !== "yaci") return env.network;
-
-  let slotLengthMs = 1000;
-  let epochLength = 432000;
-  let magic: number | undefined;
-  try {
-    const genesis = await provider.get("genesis");
-    if (Number(genesis?.slot_length) > 0) slotLengthMs = Number(genesis.slot_length) * 1000;
-    if (Number(genesis?.epoch_length) > 0) epochLength = Number(genesis.epoch_length);
-    if (Number.isSafeInteger(genesis?.network_magic)) magic = genesis.network_magic;
-  } catch {
-    // No genesis endpoint (Yaci Store): keep the devnet default of 1 s slots.
-  }
-  const block = await provider.get("blocks/latest");
-  const slot = Number(block?.slot);
-  const time = Number(block?.time);
-  if (!Number.isFinite(slot) || !Number.isFinite(time)) {
-    throw new Error("The devnet returned no latest block to derive its slot timing");
-  }
-  return customNetwork({
-    name: "devnet",
-    magic,
-    systemStart: time * 1000 - slot * slotLengthMs,
-    slotLengthMs,
-    epochLength,
-  });
+  return resolveCampaignNetwork(env.provider.kind === "yaci" ? "devnet" : env.network, provider);
 }
 
 /**
