@@ -192,25 +192,8 @@ export async function createMeshProvider(plan: ProviderPlan): Promise<MeshChainP
   }
 
   switch (plan.transport) {
-    case "yaci": {
-      class YaciChainProvider extends YaciProvider {
-        override async fetchTxInfo(hash: string) {
-          const info = await super.fetchTxInfo(hash);
-          if (info.validContract !== undefined) return info;
-          // Yaci 2.0.7 exposes script validity as "invalid".
-          const record: unknown = await this.get(`txs/${hash}`);
-          if (
-            record !== null && typeof record === "object" &&
-            "hash" in record && record.hash === hash &&
-            "invalid" in record && typeof record.invalid === "boolean"
-          ) {
-            return { ...info, validContract: !record.invalid };
-          }
-          return info;
-        }
-      }
-      return new YaciChainProvider(plan.endpoint);
-    }
+    case "yaci":
+      return new YaciProvider(plan.endpoint);
     case "blockfrost":
       return new BlockfrostProvider(plan.endpoint);
     case "koios":

@@ -427,7 +427,7 @@ export async function submitCampaignTx(params: {
 }): Promise<TxReceipt> {
   const { tx, provider, wallet, onProgress } = params;
   const receipt = { txHash: tx.txHash, feeLovelace: tx.summary.fee };
-  const { submitSignedTx } = await loadOffChainLibrary();
+  const { confirmCampaignTransaction, submitSignedTx } = await loadOffChainLibrary();
   let acknowledged = false;
   onProgress({ phase: "submitting", txHash: tx.txHash });
   try {
@@ -439,7 +439,7 @@ export async function submitCampaignTx(params: {
 
   onProgress({ phase: "confirming", txHash: tx.txHash });
   try {
-    await tx.built.awaitInclusion();
+    await confirmCampaignTransaction(tx.txHash, provider);
   } catch (error) {
     if (isRecord(error) && error.code === "SCRIPT_FAILED") {
       return { ...receipt, phase: "rejected" };

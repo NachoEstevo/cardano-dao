@@ -9,6 +9,7 @@ import {
 } from "./protocol";
 
 const SAMPLE_TX_HASH = "aa".repeat(32);
+const SAMPLE_BLOCK_HASH = "77".repeat(32);
 const SAMPLE_AUTH_HASH = "bb".repeat(28);
 const SAMPLE_POLICY_ID = "cc".repeat(28);
 const SAMPLE_SCRIPT_HASH = "dd".repeat(28);
@@ -151,10 +152,37 @@ describe("protocol configuration parsing and blueprint verification", () => {
 
 describe("campaign submission receipts", () => {
   it.each([
-    ["SUBMIT_FAILED", "CONFIRM_TIMEOUT", "submission-uncertain"],
-    [null, "CONFIRM_TIMEOUT", "submitted"],
-    [null, "SCRIPT_FAILED", "rejected"],
-  ])("retains the transaction hash after %s and %s", async (submitError, inclusionError, phase) => {
+    {
+      name: "a lost response and incomplete receipt",
+      submitError: "SUBMIT_FAILED",
+      observation: { validContract: true },
+      phase: "submission-uncertain",
+    },
+    {
+      name: "a receipt missing its block",
+      submitError: null,
+      observation: { hash: SAMPLE_TX_HASH, validContract: true },
+      phase: "submitted",
+    },
+    {
+      name: "a receipt for a different transaction",
+      submitError: null,
+      observation: { hash: SAMPLE_BLOCK_HASH, block: SAMPLE_TX_HASH, validContract: true },
+      phase: "submitted",
+    },
+    {
+      name: "a confirmed script failure",
+      submitError: null,
+      observation: { hash: SAMPLE_TX_HASH, block: SAMPLE_BLOCK_HASH, validContract: false },
+      phase: "rejected",
+    },
+    {
+      name: "a confirmed successful transaction after a lost response",
+      submitError: "SUBMIT_FAILED",
+      observation: { hash: SAMPLE_TX_HASH, block: SAMPLE_BLOCK_HASH, validContract: true },
+      phase: "confirmed",
+    },
+  ])("retains the transaction hash for $name", async ({ submitError, observation, phase }) => {
     const offchain = await library.loadOffChainLibrary();
     const submitSignedTx = vi.fn().mockImplementation(() => {
       if (submitError) throw Object.assign(new Error(submitError), { code: submitError });
@@ -164,14 +192,15 @@ describe("campaign submission receipts", () => {
       .mockResolvedValue({ ...offchain, submitSignedTx });
     const tx = {
       txHash: SAMPLE_TX_HASH,
-      summary: { fee: 180_000n },
-      built: {
-        awaitInclusion: vi.fn().mockRejectedValue(
-          Object.assign(new Error(inclusionError), { code: inclusionError }),
-        ),
-      },
+      summary: { fee: 180_000n, action: "contribute", closed: false },
+      built: { inputs: [] },
     };
-    const input = { tx, provider: {}, wallet: {}, onProgress: vi.fn() };
+    const input = {
+      tx,
+      provider: { fetchTxInfo: async () => observation },
+      wallet: { rawChangeAddressHex: "" },
+      onProgress: vi.fn(),
+    };
     try {
       await expect(submitCampaignTx(input as unknown as Parameters<typeof submitCampaignTx>[0]))
         .resolves.toMatchObject({ phase, txHash: SAMPLE_TX_HASH });
