@@ -106,12 +106,19 @@ async function main() {
   //    reliable liveness + correctness check on a fresh devnet. A well-formed
   //    response proves the Yaci Store indexer is serving the chain.
   const block = await getJson("blocks/latest");
-  if (typeof block.hash !== "string" || typeof block.slot !== "number") {
+  if (typeof block.hash !== "string" || !/^[0-9a-f]{64}$/i.test(block.hash) || typeof block.slot !== "number") {
     fail(`Latest block missing expected fields: ${JSON.stringify(block).slice(0, 200)}`);
   }
   pass(`Indexer serving the chain (latest block: hash=${block.hash}, height=${block.height}, slot=${block.slot}).`);
 
-  // 2. Blueprint — produced by the on-chain `just build`. Optional: a project
+  // 2. Co-signing needs the bytes of the original bodies in a block.
+  const { cborHex } = await getJson(`blocks/${block.hash}/cbor/hex`);
+  if (typeof cborHex !== "string" || !/^(?:[0-9a-f]{2})+$/i.test(cborHex)) {
+    fail("Indexer did not return block CBOR for co-signing.");
+  }
+  pass("Indexer serving block CBOR for co-signing.");
+
+  // 3. Blueprint — produced by the on-chain `just build`. Optional: a project
   //    may not have built (or may not have) an on-chain component yet.
   if (existsSync(blueprintPath)) {
     let blueprint;
