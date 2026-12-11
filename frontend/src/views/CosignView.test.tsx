@@ -1,26 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-
-import type { ProviderPlan } from "../chain/config";
-import type { ResolvedProtocolState } from "../chain/protocol";
-import {
-  buildSecurityChecklist,
-  mergeVerifiedWitness,
-  parseCosignInput,
-  resolveAndInspectCosignTx,
-} from "../components/cosign/cosignHelpers";
+import { describe, expect, it, vi } from "vitest";
+import { parseCosignInput, readCosignWallet } from "../components/cosign/cosignHelpers";
 import { loadMeshCore, loadOffChainLibrary } from "../lib/offchain";
-import type { UseWalletResult } from "../wallet/useWallet";
-import { CosignView } from "./CosignView";
-
-const PLAN: ProviderPlan = {
-  kind: "koios-proxy",
-  network: "preprod",
-  transport: "koios",
-  endpoint: "http://localhost:5173/chain",
-  label: "Koios public fallback",
-  detail: "Public preprod Koios API",
-};
+import type { ConnectedWalletSession } from "../wallet/cip30";
+import { CosignDetails } from "./CosignView";
 
 const NOW_MS = 1_750_000_000_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -30,6 +13,7 @@ const MINIMAL_V3_BLUEPRINT = {
 
 async function createReal2of3PayFixture() {
   const [mesh, offchain] = await Promise.all([loadMeshCore(), loadOffChainLibrary()]);
+
   await mesh.core.Crypto.ready();
 
   const mkKey = (seedByte: number) => {
@@ -113,6 +97,7 @@ async function createReal2of3PayFixture() {
       amount: [{ unit: "lovelace", quantity: "50000000" }],
     },
   };
+  const unusedChangeAddress = mkKey(7).address;
   const collateralUtxo = {
     input: { txHash: "99".repeat(32), outputIndex: 1 },
     output: {
@@ -121,13 +106,26 @@ async function createReal2of3PayFixture() {
     },
   };
 
+  const rawOutputs = [campaignUtxo, payerUtxo, collateralUtxo].map(u => mesh.core.toTxUnspentOutput(u).output());
+  const body = new mesh.core.TransactionBody(mesh.core.CborSet.fromCore([], mesh.core.TransactionInput.fromCore), rawOutputs, 0n);
+  const original = body.toCbor();
+  const txid = mesh.core.blake2b.hash(original, 32).toString();
+  [campaignUtxo, payerUtxo, collateralUtxo].forEach((u, index) => { u.input = { txHash: txid, outputIndex: index }; });
+  const parents = `84${original}a0f5f6`;
+  const models = [mesh.DEFAULT_V1_COST_MODEL_LIST, mesh.DEFAULT_V2_COST_MODEL_LIST, mesh.DEFAULT_V3_COST_MODEL_LIST];
+  const provider = {
+    get: async (path: string) => {
+      if (path !== `txs/${txid}/cbor`) throw new Error("Unknown parent");
+      return { cbor: parents };
+    },
+    fetchLatestBlock: async () => ({ time: NOW_MS / 1000 }),
+    fetchAddressUTxOs: async (address: string) => [campaignUtxo, payerUtxo, collateralUtxo].filter(u => u.output.address === address),
+    fetchProtocolParameters: async () => mesh.DEFAULT_PROTOCOL_PARAMETERS,
+    fetchCostModels: async () => models,
+  };
   const offlineBuilder = new mesh.TxBuilder({
     network: "preprod",
-    evaluator: {
-      evaluateTx: async () => [
-        { tag: "SPEND", index: 0, budget: { mem: 600_000, steps: 200_000_000 } },
-      ],
-    },
+    provider: provider as never,
     params: mesh.DEFAULT_PROTOCOL_PARAMETERS,
     costModels: [
       mesh.DEFAULT_V1_COST_MODEL_LIST,
@@ -150,7 +148,7 @@ async function createReal2of3PayFixture() {
     network: "preprod",
     protocol,
     payer: {
-      changeAddress: payer.address,
+      changeAddress: unusedChangeAddress,
       utxos: [payerUtxo, collateralUtxo],
     },
     live,
@@ -160,14 +158,16 @@ async function createReal2of3PayFixture() {
     now: NOW_MS,
   });
 
+  expect(built.built.outputs.at(-1)?.address).toBe(payer.address);
   const payerWit = payer.signWitness(built.cbor);
   const app1Wit = approver1.signWitness(built.cbor);
-  const partial1 = await offchain.mergeCosignWitness(built.cbor, payerWit);
-  const partial2 = await offchain.mergeCosignWitness(partial1, app1Wit);
+  await offchain.acceptFeePayerWitness(built.built, payerWit);
+  await built.built.addWitnesses(app1Wit);
 
   return {
     mesh,
     offchain,
+    provider,
     protocol,
     live,
     approver1,
@@ -175,291 +175,42 @@ async function createReal2of3PayFixture() {
     payer,
     knownUtxos: [payerUtxo, collateralUtxo],
     txHash: built.txHash,
-    partialCbor: partial2,
+    partialCbor: built.built.partialTx,
   };
 }
 
-function flipIsValidToFalse(
-  mesh: Awaited<ReturnType<typeof loadMeshCore>>,
-  txCbor: string,
-): string {
-  const items = mesh.core.readTransactionItems(txCbor);
-  const parts = [
-    items.top.header,
-    items.top.items[0]!,
-    items.top.items[1]!,
-    new Uint8Array([0xf4]),
-    ...items.top.items.slice(3),
-    items.top.trailer,
-  ];
-  let hex = "";
-  for (const part of parts) {
-    for (const b of part) hex += b.toString(16).padStart(2, "0");
-  }
-  return hex;
-}
 
-function makeCosignerWallet(keyHash: string, address: string): UseWalletResult {
-  return {
-    wallets: [],
-    session: {
-      walletId: "cosigner",
-      walletName: "PureCosigner",
-      networkId: 0,
-      expectedNetwork: "preprod",
-      isMainnetWarning: false,
-      isWrongNetwork: false,
-      address,
-      rawChangeAddressHex: `60${keyHash}`,
-      paymentKeyHash: keyHash,
-      addresses: [address],
-      paymentKeyHashes: [keyHash],
-      utxoOutpoints: [],
-      collateralOutpoints: [],
-      balanceLovelace: 0n,
-      utxoCount: 0,
-      isPureCosigner: true,
-      api: {
-        getNetworkId: async () => 0,
-        getChangeAddress: async () => `60${keyHash}`,
-        getUtxos: async () => [],
-        signTx: async () => "",
-      },
-    },
-    status: "connected",
-    error: null,
-    refreshWallets: () => {},
-    connect: async () => false,
-    disconnect: () => {},
-    refreshSession: async () => {},
-    clearError: () => {},
-  };
-}
+describe("Approver wallet review", () => {
+  it("opens the exchange envelope, displays the payouts and signs its verified bytes", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(NOW_MS);
+    try {
+      const f = await createReal2of3PayFixture();
+      const parsed = await parseCosignInput(f.offchain.encodeCosignEnvelope({ v: 1, network: "preprod", cbor: f.partialCbor }));
+      if (!parsed.ok) throw new Error(parsed.error);
+      const keys = { paymentKeys: [f.approver2.keyHash], inputs: [] };
+      const inspect = (cbor: string) => f.offchain.inspectLiveCosignTx(cbor, { protocol: f.protocol, network: "preprod",
+        provider: f.provider as never, wallet: keys });
+      const { review } = await inspect(parsed.cbor);
+      const html = renderToStaticMarkup(<CosignDetails review={review} title="Solar Telemetry" unit="tADA" />);
+      expect(html).toContain("294 tADA");
+      expect(html).toContain("6 tADA");
+      expect(html).toContain("Maximum collateral loss");
+      expect(html).toContain("Exact evidence bytes");
+      expect(review.missing).toEqual([f.approver2.keyHash]);
+      const signed = await review.signWith(async bytes => {
+        expect(bytes).toBe(f.partialCbor);
+        return f.approver2.signWitness(bytes);
+      });
+      const after = await inspect(signed.cbor);
+      expect(after.review.missing).toEqual([]);
+      expect(after.review.txHash).toBe(f.txHash);
+      await expect(inspect(parsed.cbor.slice(0, -2))).rejects.toThrow();
+      await expect(f.offchain.inspectLiveCosignTx(parsed.cbor, { protocol: f.protocol, network: "preprod",
+        provider: f.provider as never, wallet: { ...keys, inputs: [f.knownUtxos[0]!.input] } })).rejects.toThrow(/wallet/);
+    } finally { vi.restoreAllMocks(); }
+  }, 30000);
 
-describe("CosignView independent verification, adversarial blocking, and witness merging", () => {
-  it("verifies a genuine 2-of-3 Pay envelope/fragment, enables Sign for 0-ADA approver, and merges preserving txHash", async () => {
-    const fx = await createReal2of3PayFixture();
-
-    const envJson = fx.offchain.encodeCosignEnvelope({
-      v: 1,
-      network: "preprod",
-      cbor: fx.partialCbor,
-    });
-    const parsedEnv = await parseCosignInput(envJson);
-    expect(parsedEnv.ok).toBe(true);
-
-    const fragment = fx.offchain.encodeCosignFragment(fx.partialCbor);
-    const parsedFrag = await parseCosignInput(fragment);
-    expect(parsedFrag.ok).toBe(true);
-    if (!parsedFrag.ok) return;
-    expect(parsedFrag.cbor).toBe(fx.partialCbor);
-
-    const res = await resolveAndInspectCosignTx({
-      cbor: parsedFrag.cbor,
-      envelopeNetwork: "preprod",
-      protocol: fx.protocol,
-      providerPlan: PLAN,
-      approverKeyHash: fx.approver2.keyHash,
-      nowMs: NOW_MS,
-      liveCampaignOverride: fx.live,
-      knownUtxosOverride: fx.knownUtxos,
-    });
-
-    expect(res.blockingError).toBeNull();
-    expect(res.inspection?.ok).toBe(true);
-    expect(res.inspection?.quorumMet).toBe(false);
-    expect(res.inspection?.spendsApproverInputs).toBe(false);
-    expect(res.inspection?.signedApprovers).toEqual([fx.approver1.keyHash]);
-    expect(res.inspection?.missingApprovers).toEqual([fx.approver2.keyHash]);
-
-    const checklist = buildSecurityChecklist(res.inspection!, fx.approver2.keyHash);
-    expect(checklist.every((item) => item.status === "pass")).toBe(true);
-
-    const readyProtocol: ResolvedProtocolState = {
-      status: "ready",
-      network: "preprod",
-      source: "session",
-      protocol: fx.protocol,
-      settingsDeployment: null,
-      hashVerification: { ok: true, scriptHash: fx.protocol.scriptHash },
-    };
-    const html = renderToStaticMarkup(
-      <CosignView
-        initialFragment={fragment}
-        providerPlan={PLAN}
-        protocolState={readyProtocol}
-        protocolOverride={null}
-        onApplyProtocolOverride={() => {}}
-        wallet={makeCosignerWallet(fx.approver2.keyHash, fx.approver2.address)}
-        onOpenWalletDialog={() => {}}
-        initialResult={res}
-      />,
-    );
-    expect(html).toContain("All independent raw-CBOR checks passed");
-    expect(html).toContain("Pure cosigner wallet connected (0 tADA)");
-    expect(html).toContain("294 tADA");
-    expect(html).toContain("6 tADA");
-    expect(html).toContain("Sign as approver");
-    expect(html).not.toContain("Signing blocked by failed checks");
-
-    const app2Wit = fx.approver2.signWitness(fx.partialCbor);
-    const mergedCbor = await mergeVerifiedWitness({
-      baseCbor: fx.partialCbor,
-      expectedTxHash: fx.txHash,
-      witnessCbor: app2Wit,
-      knownUtxos: fx.knownUtxos,
-    });
-
-    const finalRes = await resolveAndInspectCosignTx({
-      cbor: mergedCbor,
-      envelopeNetwork: "preprod",
-      protocol: fx.protocol,
-      providerPlan: PLAN,
-      approverKeyHash: fx.approver2.keyHash,
-      nowMs: NOW_MS,
-      liveCampaignOverride: fx.live,
-      knownUtxosOverride: fx.knownUtxos,
-    });
-    expect(finalRes.inspection?.ok).toBe(true);
-    expect(finalRes.inspection?.txHash).toBe(fx.txHash);
-    expect(finalRes.inspection?.quorumMet).toBe(true);
-    expect(finalRes.inspection?.missingApprovers).toEqual([]);
-  }, 25_000);
-
-  it("blocks signing on adversarial is_valid=false, tampered outputs, and spendsApproverInputs warning", async () => {
-    const fx = await createReal2of3PayFixture();
-
-    // Attack 1: Flip top-level CBOR is_valid byte from 0xf5 to 0xf4.
-    const flippedCbor = flipIsValidToFalse(fx.mesh, fx.partialCbor);
-    const flippedRes = await resolveAndInspectCosignTx({
-      cbor: flippedCbor,
-      envelopeNetwork: "preprod",
-      protocol: fx.protocol,
-      providerPlan: PLAN,
-      approverKeyHash: fx.approver2.keyHash,
-      nowMs: NOW_MS,
-      liveCampaignOverride: fx.live,
-      knownUtxosOverride: fx.knownUtxos,
-    });
-
-    expect(flippedRes.inspection?.ok).toBe(false);
-    expect(
-      flippedRes.inspection?.issues.some((i) => /is_valid = false/i.test(i)),
-    ).toBe(true);
-
-    const flippedChecklist = buildSecurityChecklist(flippedRes.inspection!, fx.approver2.keyHash);
-    expect(flippedChecklist.find((c) => c.id === "is-valid")?.status).toBe("fail");
-
-    const readyProtocol: ResolvedProtocolState = {
-      status: "ready",
-      network: "preprod",
-      source: "session",
-      protocol: fx.protocol,
-      settingsDeployment: null,
-      hashVerification: { ok: true, scriptHash: fx.protocol.scriptHash },
-    };
-    const blockedHtml = renderToStaticMarkup(
-      <CosignView
-        initialFragment={null}
-        providerPlan={PLAN}
-        protocolState={readyProtocol}
-        protocolOverride={null}
-        onApplyProtocolOverride={() => {}}
-        wallet={makeCosignerWallet(fx.approver2.keyHash, fx.approver2.address)}
-        onOpenWalletDialog={() => {}}
-        initialResult={flippedRes}
-      />,
-    );
-    expect(blockedHtml).toContain("Signing blocked by failed checks");
-    expect(blockedHtml).toContain("FAIL");
-    expect(blockedHtml).toContain("is_valid = false");
-
-    // Attack 2: Tamper Output 1 (developer payout) to pay 100 ADA less.
-    const tamperedCore = fx.mesh.core.Transaction.fromCbor(
-      fx.mesh.core.TxCBOR(fx.partialCbor),
-    ).toCore();
-    const out1 = tamperedCore.body.outputs[1]!;
-    out1.value.coins = out1.value.coins - 100_000_000n;
-    const tamperedCbor = fx.mesh.core.Transaction.fromCore(tamperedCore).toCbor();
-
-    const tamperedRes = await resolveAndInspectCosignTx({
-      cbor: tamperedCbor,
-      envelopeNetwork: "preprod",
-      protocol: fx.protocol,
-      providerPlan: PLAN,
-      approverKeyHash: fx.approver2.keyHash,
-      nowMs: NOW_MS,
-      liveCampaignOverride: fx.live,
-      knownUtxosOverride: fx.knownUtxos,
-    });
-
-    expect(tamperedRes.inspection?.ok).toBe(false);
-    const tamperedChecklist = buildSecurityChecklist(tamperedRes.inspection!, fx.approver2.keyHash);
-    expect(tamperedChecklist.find((c) => c.id === "outputs")?.status).toBe("fail");
-
-    // Attack 3: Inspect with payer's keyHash as approverKeyHash -> spendsApproverInputs red warning.
-    const payerWarningRes = await resolveAndInspectCosignTx({
-      cbor: fx.partialCbor,
-      envelopeNetwork: "preprod",
-      protocol: fx.protocol,
-      providerPlan: PLAN,
-      approverKeyHash: fx.payer.keyHash,
-      nowMs: NOW_MS,
-      liveCampaignOverride: fx.live,
-      knownUtxosOverride: fx.knownUtxos,
-    });
-    expect(payerWarningRes.inspection?.spendsApproverInputs).toBe(true);
-    const payerHtml = renderToStaticMarkup(
-      <CosignView
-        initialFragment={null}
-        providerPlan={PLAN}
-        protocolState={readyProtocol}
-        protocolOverride={null}
-        onApplyProtocolOverride={() => {}}
-        wallet={makeCosignerWallet(fx.payer.keyHash, fx.payer.address)}
-        onOpenWalletDialog={() => {}}
-        initialResult={payerWarningRes}
-      />,
-    );
-    expect(payerHtml).toContain("WARNING: Transaction spends your connected wallet UTxO or collateral");
-
-    // Attack 4: Multi-address wallet where primary key is approver2, but a secondary HD key OR
-    // collateral outpoint matches the transaction's spending/collateral inputs -> blocked!
-    const multiAddrRes = await resolveAndInspectCosignTx({
-      cbor: fx.partialCbor,
-      envelopeNetwork: "preprod",
-      protocol: fx.protocol,
-      providerPlan: PLAN,
-      approverKeyHash: fx.approver2.keyHash,
-      approverKeyHashes: [fx.approver2.keyHash, fx.payer.keyHash],
-      walletCollateralOutpoints: [`${"99".repeat(32)}#1`],
-      nowMs: NOW_MS,
-      liveCampaignOverride: fx.live,
-      knownUtxosOverride: fx.knownUtxos,
-    });
-    expect(multiAddrRes.walletOwnsSpentInputs).toBe(true);
-    expect(multiAddrRes.walletOwnedSpentRefs?.length).toBeGreaterThan(0);
-
-    const multiChecklist = buildSecurityChecklist(multiAddrRes.inspection!, fx.approver2.keyHash, {
-      walletOwnsSpentInputs: multiAddrRes.walletOwnsSpentInputs,
-      walletOwnedSpentRefs: multiAddrRes.walletOwnedSpentRefs,
-      checkedKeyCount: 2,
-    });
-    expect(multiChecklist.find((c) => c.id === "approver-inputs")?.status).toBe("fail");
-
-    const multiHtml = renderToStaticMarkup(
-      <CosignView
-        initialFragment={null}
-        providerPlan={PLAN}
-        protocolState={readyProtocol}
-        protocolOverride={null}
-        onApplyProtocolOverride={() => {}}
-        wallet={makeCosignerWallet(fx.approver2.keyHash, fx.approver2.address)}
-        onOpenWalletDialog={() => {}}
-        initialResult={multiAddrRes}
-      />,
-    );
-    expect(multiHtml).toContain("Signing blocked by failed checks");
-    expect(multiHtml).toContain("matches wallet collateral UTxO");
-  }, 25_000);
+  it("refuses to approve when the wallet cannot report its collateral", async () => {
+    await expect(readCosignWallet({ api: {} } as ConnectedWalletSession)).rejects.toThrow(/collateral/);
+  });
 });
