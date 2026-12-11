@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { App } from "./App";
+import { App, getRouteDocumentTitle } from "./App";
+import { Dialog, getWrappedFocusIndex } from "./ui/Dialog";
 import { TxStatus } from "./ui";
 
 describe("Cardao Build landing page and UI primitives", () => {
@@ -66,5 +67,40 @@ describe("Cardao Build landing page and UI primitives", () => {
     );
     expect(failedHtml).toContain("Signature declined");
     expect(failedHtml).toContain('role="alert"');
+  });
+
+  it("exposes focusable main/section targets, route titles, and dialog focus wrapping", () => {
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toContain('id="main-content"');
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain('id="worked-example"');
+
+    expect(getRouteDocumentTitle({ kind: "home", section: null })).toContain("Cardao Build");
+    expect(getRouteDocumentTitle({ kind: "campaigns" })).toBe("Live campaigns | Cardao Build");
+    expect(getRouteDocumentTitle({ kind: "campaign", id: "11".repeat(32) })).toBe(
+      "Campaign detail | Cardao Build",
+    );
+    expect(getRouteDocumentTitle({ kind: "create" })).toBe("Create a campaign | Cardao Build");
+    expect(getRouteDocumentTitle({ kind: "cosign", fragment: null })).toBe(
+      "Inspect a campaign transaction | Cardao Build",
+    );
+    expect(getRouteDocumentTitle({ kind: "not-found", path: "/x" })).toBe(
+      "Route not found | Cardao Build",
+    );
+
+    // Dialog aria-describedby links subtitle and Tab wraps cleanly across boundaries
+    const dialogHtml = renderToStaticMarkup(
+      <Dialog open title="Connect wallet" subtitle="Choose an extension" onClose={() => {}}>
+        <button type="button">Check again</button>
+      </Dialog>,
+    );
+    expect(dialogHtml).toContain('aria-labelledby="');
+    expect(dialogHtml).toContain('aria-describedby="');
+    expect(dialogHtml).toContain("Choose an extension");
+
+    expect(getWrappedFocusIndex(2, 3, false)).toBe(0);
+    expect(getWrappedFocusIndex(0, 3, true)).toBe(2);
+    expect(getWrappedFocusIndex(-1, 3, false)).toBe(0);
+    expect(getWrappedFocusIndex(0, 0, false)).toBe(-1);
   });
 });

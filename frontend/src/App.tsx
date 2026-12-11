@@ -12,7 +12,7 @@ import {
 import { fetchChainTip, type ChainTipSnapshot } from "./chain/provider";
 import { WalletDialog } from "./components/WalletDialog";
 import { WorkedExampleSection } from "./components/WorkedExampleSection";
-import { useHashRoute } from "./router";
+import { useHashRoute, type AppRoute } from "./router";
 import { Button, Card, Notice } from "./ui";
 import { CampaignDetailView } from "./views/CampaignDetailView";
 import { CampaignsListView } from "./views/CampaignsListView";
@@ -73,6 +73,23 @@ const NAV_ITEMS = [
   { id: "create", label: "Create", href: "#/create" },
   { id: "cosign", label: "Cosign", href: "#/cosign" },
 ] as const;
+
+export function getRouteDocumentTitle(route: AppRoute): string {
+  switch (route.kind) {
+    case "home":
+      return "Cardao Build | Milestone crowdfunding on Cardano Preprod";
+    case "campaigns":
+      return "Live campaigns | Cardao Build";
+    case "campaign":
+      return "Campaign detail | Cardao Build";
+    case "create":
+      return "Create a campaign | Cardao Build";
+    case "cosign":
+      return "Inspect a campaign transaction | Cardao Build";
+    case "not-found":
+      return "Route not found | Cardao Build";
+  }
+}
 
 export function App() {
   const { route } = useHashRoute();
@@ -157,15 +174,42 @@ export function App() {
     };
   }, [needsProtocol, providerPlan.network, protocolOverride]);
 
-  // Scroll to in-page section anchors when navigating on the Overview route.
+  const mainRef = useRef<HTMLElement | null>(null);
+  const previousRouteKeyRef = useRef<string | null>(null);
+
+  const routeKey =
+    route.kind === "home"
+      ? `home:${route.section ?? ""}`
+      : route.kind === "campaign"
+        ? `campaign:${route.id}`
+        : route.kind === "cosign"
+          ? `cosign:${route.fragment ?? ""}`
+          : route.kind === "not-found"
+            ? `not-found:${route.path}`
+            : route.kind;
+
   useEffect(() => {
+    document.title = getRouteDocumentTitle(route);
+    const isInitialMount = previousRouteKeyRef.current === null;
+    const routeChanged = previousRouteKeyRef.current !== routeKey;
+    previousRouteKeyRef.current = routeKey;
+
     if (route.kind === "home" && route.section) {
       const target = document.getElementById(route.section);
       if (target) {
         target.scrollIntoView();
+        if (!isInitialMount && target instanceof HTMLElement) {
+          target.focus({ preventScroll: true });
+        }
       }
+      return;
     }
-  }, [route]);
+
+    if (!isInitialMount && routeChanged) {
+      window.scrollTo(0, 0);
+      mainRef.current?.focus({ preventScroll: true });
+    }
+  }, [route, routeKey]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -196,7 +240,18 @@ export function App() {
 
   return (
     <>
-      <a className="skip-link" href="#main-content">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(e) => {
+          e.preventDefault();
+          const main = mainRef.current ?? document.getElementById("main-content");
+          if (main) {
+            main.focus();
+            main.scrollIntoView();
+          }
+        }}
+      >
         Skip to main content
       </a>
 
@@ -264,7 +319,7 @@ export function App() {
         </nav>
       </header>
 
-      <main id="main-content">
+      <main id="main-content" ref={mainRef} tabIndex={-1}>
         {wallet.session?.isWrongNetwork ? (
           <div className="container" style={{ paddingTop: "var(--space-4)" }}>
             <Notice
@@ -370,7 +425,12 @@ export function App() {
               </div>
             </section>
 
-            <section id="how-it-works" className="section" aria-labelledby="how-it-works-title">
+            <section
+              id="how-it-works"
+              className="section"
+              aria-labelledby="how-it-works-title"
+              tabIndex={-1}
+            >
               <div className="container">
                 <header className="section__header">
                   <h2 id="how-it-works-title" className="section__title">

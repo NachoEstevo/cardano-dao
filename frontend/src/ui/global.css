@@ -4,6 +4,10 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-padding-top: 84px;
+}
+
 html,
 body {
   margin: 0;
@@ -51,6 +55,11 @@ textarea {
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
+}
+
+#main-content:focus:not(:focus-visible),
+section[tabindex="-1"]:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .mono {

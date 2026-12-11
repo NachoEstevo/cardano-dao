@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { LiveCampaign } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../chain/config";
@@ -72,6 +72,12 @@ export function CampaignDetailView({
   const closingAction = receipt?.phase === "confirmed" ? receipt.closingAction : undefined;
   const clockMs = nowMs ?? Date.now();
   const unit = adaUnitForNetwork(providerPlan.network);
+
+  useEffect(() => {
+    if (live?.campaign.terms.title) {
+      document.title = `${sanitizeOnChainText(live.campaign.terms.title)} | Cardao Build`;
+    }
+  }, [live?.campaign.terms.title]);
 
   const handleCampaignUpdated = (next: TxReceipt) => {
     setReceipt(next);

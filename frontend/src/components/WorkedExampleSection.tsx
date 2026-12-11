@@ -81,7 +81,12 @@ export function WorkedExampleSection() {
   ];
 
   return (
-    <section id="worked-example" className="section" aria-labelledby="worked-example-title">
+    <section
+      id="worked-example"
+      className="section"
+      aria-labelledby="worked-example-title"
+      tabIndex={-1}
+    >
       <div className="container">
         <header className="section__header">
           <h2 id="worked-example-title" className="section__title">
