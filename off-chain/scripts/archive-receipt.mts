@@ -10,7 +10,9 @@ if (protocol.scriptHash !== record.scriptHash) throw new Error("Unexpected deplo
 const proof: Record<string, unknown[]> = {};
 const collect: ReceiptReader = async <T,>(path: string, body?: Record<string, unknown>) => {
   const rows = await fetchReceiptRows<T>("https://preprod.koios.rest/api/v1", path, body);
-  proof[path.split("?")[0]!] = rows;
+  const resource = path.split("?")[0]!;
+  // Several milestone payments can require separate lookups of earlier transaction bodies.
+  (proof[resource] ??= []).push(...rows);
   return rows;
 };
 const receipt = await readPreprodClosure(protocol, id, collect);

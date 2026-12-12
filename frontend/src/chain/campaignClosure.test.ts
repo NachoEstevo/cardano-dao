@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getDeployment, resolveCampaignProtocol, settingsRefFor } from "cardao-build-off-chain";
+import { core, pubKeyAddress, serializeAddressObj } from "@meshsdk/core";
+import { campaignDatum, getDeployment, payRedeemer, refundRedeemer, resolveCampaignProtocol, settingsRefFor } from "cardao-build-off-chain";
 import { readPreprodClosure, type ReceiptReader } from "./campaignClosure";
 
 const archives = import.meta.glob<Record<string, unknown[]>>("./receipts/*.json", { eager: true, import: "default" });
@@ -14,10 +15,113 @@ describe("published Preprod receipts", () => {
       expect(receipt?.live.id).toBe(id);
       expect(receipt?.outputs[0]?.amount).toBe(receipt?.live.campaign.terms.reserve);
       expect(receipt?.fee).toBeGreaterThan(0n);
+      expect(receipt?.payments).toHaveLength(receipt!.live.campaign.evidence.length + Number(receipt!.action === "pay"));
     });
     it("rejects missing transaction bytes and ignores mismatched campaign IDs", async () => {
       await expect(readPreprodClosure(protocol, id, read({ ...proof, "/tx_cbor": [] }))).rejects.toThrow("Missing confirmed");
       expect(await readPreprodClosure(protocol, "ab".repeat(32), read(proof))).toBeNull();
     });
   }
+});
+
+// Small signed transaction bodies exercise the receipt reader without a provider or a browser wallet.
+const faults = ["signature", "quorum", "recipient", "amount", "evidence", "final evidence", "token", "body"] as const;
+async function paymentHistory(scenario?: "refund" | typeof faults[number]) {
+  await core.Crypto.ready();
+  const keys = [1, 2, 3].map(seed => core.Ed25519PrivateKey.fromNormalBytes(new Uint8Array(32).fill(seed)));
+  const approvers = keys.map(k => k.toPublic().hash().hex());
+  const address = (n: number) => serializeAddressObj(pubKeyAddress(n.toString().repeat(56)), 0);
+  const id = "ab".repeat(32);
+  const unit = core.AssetId(protocol.policyId + id);
+  const ada = 1_000_000n;
+  const terms = {
+    title: "Reports", brief: "Four releases", sponsor: address(1), developer: address(2), feeTo: address(3),
+    reserve: 5n * ada, goal: 10, minimum: 1, approvers, quorum: 2, fee: 200, fundingDeadline: 1_800_000_000_000,
+    milestones: [10n, 2n, 20n, 3n].map((price, i) => ({ unitPrice: price * ada, deadline: 1_800_000_100_000 + i * 100_000 })),
+  };
+  const notes = ["v1", "v2", "v3", "v4"];
+  const refund = scenario === "refund";
+  const payout = (to: string, amount: bigint) =>
+    new core.TransactionOutput(core.toAddress(to), core.toValue([{ unit: "lovelace", quantity: String(amount * ada) }]));
+  const payments: { tx_hash: string; block_hash: string; cbor: string }[] = [];
+  let previous = "cc".repeat(32);
+  const schedule = [[98n, 2n, 255n], [20n, 0n, 235n], [196n, 4n, 35n], [30n, 0n, 0n]] as const;
+  for (const [i, [developer, fee, left]] of schedule.slice(0, refund ? 2 : 4).entries()) {
+    const returning = refund && i === 1;
+    let first = payout(terms.sponsor, 5n);
+    if (left && !returning) {
+      const token = scenario === "token" && i === 0 ? core.AssetId(protocol.policyId + "ba".repeat(32)) : unit;
+      first = new core.TransactionOutput(core.toAddress(protocol.address),
+        core.toValue([{ unit: "lovelace", quantity: String(left * ada) }, { unit: token, quantity: "1" }]));
+      first.setDatum(core.Serialization.Datum.newInlineData(core.toPlutusData(campaignDatum({
+        terms, positions: [{ refundTo: address(4), units: 10 }], evidence: notes.slice(0, i + 1),
+      }))));
+    }
+    const recipient = scenario === "recipient" && i === 0 ? terms.sponsor : terms.developer;
+    const amount = developer + (scenario === "amount" && i === 3 ? 1n : 0n);
+    const outputs = [first, returning ? payout(address(4), 250n) : payout(recipient, amount)];
+    if (fee) outputs.push(payout(terms.feeTo, fee));
+    const inputs = core.CborSet.fromCore([
+      { txId: core.deserializeTxHash("00".repeat(32)), index: i + 1 },
+      { txId: core.deserializeTxHash(previous), index: 0 },
+    ], core.TransactionInput.fromCore);
+    const body = new core.TransactionBody(inputs, outputs, 300_000n);
+    // A second valid signature cannot count if the body only requires one approver.
+    const required = scenario === "quorum" && i === 0 ? 1 : 2;
+    body.setRequiredSigners(core.CborSet.fromCore(approvers.slice(0, required), core.Hash.fromCore));
+    if (!left || returning) body.setMint(new Map([[unit, -1n]]));
+    const witnesses = new core.TransactionWitnessSet();
+    const note = scenario === "evidence" && i === 1 ? "other" : notes[i]!;
+    const data = core.toPlutusData(returning ? refundRedeemer() : payRedeemer(note));
+    const spend = new core.Redeemer(core.RedeemerTag.Spend, 1n, data, new core.ExUnits(1n, 1n));
+    witnesses.setRedeemers(core.Redeemers.fromCore([spend.toCore()]));
+    const signed = keys.slice(0, 2).map((key, j) => {
+      const message = scenario === "signature" && i === 0 && j === 1 ? previous : body.hash();
+      return new core.VkeyWitness(key.toPublic().hex(), key.sign(core.HexBlob(message)).hex()).toCore();
+    });
+    witnesses.setVkeys(core.CborSet.fromCore(signed, core.VkeyWitness.fromCore));
+    previous = body.hash();
+    if (scenario === "body" && i === 0) body.setFee(1n);
+    payments.push({ tx_hash: previous, block_hash: "dd".repeat(32), cbor: new core.Transaction(body, witnesses).toCbor() });
+  }
+  const spent = { tx_hash: payments.at(-2)!.tx_hash, tx_index: 0 };
+  const hash = core.toPlutusData(payRedeemer(scenario === "final evidence" ? "other" : "v4")).hash();
+  const requests: unknown[] = [];
+  const reader: ReceiptReader = async <T,>(path: string, body?: Record<string, unknown>) => {
+    if (path.startsWith("/asset_history")) return [{ policy_id: protocol.policyId, asset_name: id,
+      minting_txs: [{ quantity: "1", tx_hash: "cc".repeat(32) }, { quantity: "-1", tx_hash: previous }] }] as T[];
+    if (path === "/tx_info") return [{ tx_hash: previous, tx_timestamp: 1_800_000_000,
+      inputs: [{ ...spent, asset_list: [{ policy_id: protocol.policyId, asset_name: id, quantity: "1" }] }],
+      plutus_contracts: [{ script_hash: protocol.scriptHash, valid_contract: true, spends_input: spent,
+        input: { redeemer: { purpose: "spend", datum: { hash, value: { constructor: refund ? 2 : 1 } } } } }],
+    }] as T[];
+    const hashes = body!._tx_hashes as string[];
+    requests.push(hashes);
+    return payments.filter(t => hashes.includes(t.tx_hash)) as T[];
+  };
+  return { receipt: await readPreprodClosure(protocol, id, reader), hashes: payments.map(t => t.tx_hash), requests };
+}
+
+describe("milestone payment proofs", () => {
+  it("follows the three preceding payments and reads final evidence from the closing spend", async () => {
+    const { receipt, hashes, requests } = await paymentHistory();
+    expect(receipt?.payments).toEqual([
+      { milestone: 1, txHash: hashes[0], evidence: "v1", developer: 98_000_000n, protocolFee: 2_000_000n, verifiedApprovers: 2 },
+      { milestone: 2, txHash: hashes[1], evidence: "v2", developer: 20_000_000n, protocolFee: 0n, verifiedApprovers: 2 },
+      { milestone: 3, txHash: hashes[2], evidence: "v3", developer: 196_000_000n, protocolFee: 4_000_000n, verifiedApprovers: 2 },
+      { milestone: 4, txHash: hashes[3], evidence: "v4", developer: 30_000_000n, protocolFee: 0n, verifiedApprovers: 2 },
+    ]);
+    expect(requests).toEqual([[hashes[2], hashes[3]], [hashes[1]], [hashes[0]]]);
+  });
+  it("reuses the parent payment when a refund closes the campaign", async () => {
+    const { receipt, hashes, requests } = await paymentHistory("refund");
+    expect(receipt?.payments).toEqual([
+      { milestone: 1, txHash: hashes[0], evidence: "v1", developer: 98_000_000n, protocolFee: 2_000_000n, verifiedApprovers: 2 },
+    ]);
+    expect(receipt?.outputs[1]).toMatchObject({ role: "Contributor refund", amount: 250_000_000n });
+    expect(requests).toEqual([hashes]);
+  });
+  it.each(faults)("rejects a mismatched %s", async fault => {
+    await expect(paymentHistory(fault)).rejects.toThrow(/payment|campaign|approver|evidence/i);
+  });
 });
