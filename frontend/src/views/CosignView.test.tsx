@@ -52,7 +52,7 @@ async function createReal2of3PayFixture() {
   const campaign = {
     terms: {
       title: "Solar Telemetry",
-      brief: "Deliver open-source sensor node.",
+      brief: "Deliver open-source sensor node.\nCheck \u202e<firmware>.",
       developer: developer.address,
       sponsor: sponsor.address,
       reserve,
@@ -190,8 +190,17 @@ describe("Approver wallet review", () => {
       const keys = { paymentKeys: [f.approver2.keyHash], inputs: [] };
       const inspect = (cbor: string) => f.offchain.inspectLiveCosignTx(cbor, { protocol: f.protocol, network: "preprod",
         provider: f.provider as never, wallet: keys });
-      const { review } = await inspect(parsed.cbor);
-      const html = renderToStaticMarkup(<CosignDetails review={review} unit="tADA" />);
+      const { review, campaign } = await inspect(parsed.cbor);
+      const brief = campaign.campaign.terms.brief;
+      const html = renderToStaticMarkup(<CosignDetails review={review} brief={brief} unit="tADA" />);
+      expect(html).toContain("Deliver open-source sensor node.");
+      expect(html).toContain("Check &lt;firmware&gt;.");
+      expect(html).not.toContain("\u202e");
+      expect(html).toContain("Evidence for milestone 1");
+      expect(html).toContain('href="https://example.org/milestone-1"');
+      expect(html).toContain("1 of 2 required approvals");
+      expect(html).toContain("Network fee paid by the initiator");
+      expect(html).toContain(campaign.campaign.terms.developer);
       expect(html).toContain("294 tADA");
       expect(html).toContain("6 tADA");
       expect(html).toContain("Maximum collateral loss");
@@ -208,6 +217,9 @@ describe("Approver wallet review", () => {
       });
       const after = await inspect(signed.cbor);
       expect(after.review.missing).toEqual([]);
+      const complete = renderToStaticMarkup(<CosignDetails review={after.review} brief={brief} unit="tADA" />);
+      expect(complete).toContain("2 of 2 required approvals");
+      expect(complete).not.toContain("Waiting");
       expect(after.review.txHash).toBe(f.txHash);
       await expect(f.offchain.submitReviewedCosign({ ...after.review }, submitter)).rejects.toThrow(/live chain/);
       expect(submitter.submitTx).not.toHaveBeenCalled();

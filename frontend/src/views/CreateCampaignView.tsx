@@ -482,14 +482,17 @@ export function CreateCampaignView({
                 rows={4}
                 value={draft.brief}
                 onChange={(e) => edit({ brief: e.target.value })}
-                aria-describedby="create-brief-counter"
+                aria-describedby="create-brief-hint create-brief-counter"
                 aria-invalid={
                   (showErrors && syncMetrics.briefBytes === 0) || syncMetrics.briefBytes > MAX_BRIEF_BYTES
                     ? true
                     : undefined
                 }
-                placeholder="What each milestone ships, and how approvers can check it."
+                placeholder="Milestone 1: Publish the app. Approvers can install it and export a sample report."
               />
+              <p id="create-brief-hint" className="field__hint">
+                For each milestone, describe what you’ll deliver and how approvers can check it.
+              </p>
             </div>
           </section>
 

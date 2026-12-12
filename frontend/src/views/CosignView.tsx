@@ -81,8 +81,9 @@ function summarize(review: StrictCosignReview, unit: "ADA" | "tADA") {
   return { amount, whom, summary };
 }
 
-export function CosignDetails({ review, unit, myKeys = [] }: {
+export function CosignDetails({ review, brief, unit, myKeys = [] }: {
   readonly review: StrictCosignReview;
+  readonly brief: string;
   readonly unit: "ADA" | "tADA";
   readonly myKeys?: readonly string[];
 }) {
@@ -92,16 +93,24 @@ export function CosignDetails({ review, unit, myKeys = [] }: {
     review.payouts.filter((payout) => payout.role === role).reduce((sum, { lovelace }) => sum + lovelace, 0n);
   const developer = review.payouts.find(({ role }) => role === "developer");
   const reserve = paid("sponsor");
+  const approvals = review.approvers.filter(key => review.signed.includes(key)).length;
 
   return (
     <>
-      {review.evidence && review.evidence.text !== null ? (
+      {review.action === "pay" ? (
         <div className="stack-xs">
-          <h2 className="section-title">Delivered</h2>
-          <Evidence text={review.evidence.text} />
+          <h2 className="section-title">Campaign brief</h2>
+          <p className="story__brief"><bdi>{sanitizeOnChainText(brief)}</bdi></p>
+          <h2 className="section-title">Evidence for milestone {review.milestone}</h2>
+          {review.evidence?.text && sanitizeOnChainText(review.evidence.text).trim() ? (
+            <Evidence text={review.evidence.text} />
+          ) : (
+            <p>The evidence has no readable text. Check the exact bytes below before signing.</p>
+          )}
         </div>
       ) : null}
 
+      <h2 className="section-title">{approvals} of {review.approvers.length} required approvals</h2>
       <ul className="people" aria-label="Approvers">
         {review.approvers.map((key) => {
           const signed = review.signed.includes(key);
@@ -133,7 +142,7 @@ export function CosignDetails({ review, unit, myKeys = [] }: {
         {review.action === "pay" ? <ReceiptRow label="Protocol fee">{amount(paid("protocol"))}</ReceiptRow> : null}
         {reserve > 0n ? <ReceiptRow label="Reserve back to the sponsor">{amount(reserve)}</ReceiptRow> : null}
         {review.locked > 0n ? <ReceiptRow label="Stays in the campaign">{amount(review.locked)}</ReceiptRow> : null}
-        <ReceiptRow label="Network fee, not yours">{amount(review.networkFee)}</ReceiptRow>
+        <ReceiptRow label="Network fee paid by the initiator">{amount(review.networkFee)}</ReceiptRow>
       </Receipt>
 
       <details className="more">
@@ -253,7 +262,7 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
         current();
         setReviewed(next);
         setState({ phase: "signed", txHash: review.txHash, feeLovelace: review.networkFee, summary,
-          note: signed.missing.length ? "Send the new link to the approvers who have not signed." : "Everyone signed. It can be sent now." });
+          note: signed.missing.length ? "Send this updated transaction to the next approver." : "All required approvals are in. Send the transaction to Cardano." });
       } else {
         const lib = await loadOffChainLibrary();
         current();
@@ -342,7 +351,7 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
               ) : null}
             </dl>
 
-            <CosignDetails review={review} unit={unit} myKeys={walletIdentity(session)?.keyHashes} />
+            <CosignDetails review={review} brief={reviewed.campaign.campaign.terms.brief} unit={unit} myKeys={walletIdentity(session)?.keyHashes} />
 
             <div className="stack-sm">
               {confirmed ? null : review.missing.length === 0 ? (
@@ -358,7 +367,7 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
                   {busyLabel ?? "Sign as approver"}
                 </Button>
               ) : (
-                <p>Your wallet has nothing left to sign here.</p>
+                <p>This wallet has no signature to add. Share the latest copy with the next approver.</p>
               )}
 
               {!confirmed && review.missing.length > 0 && !busy ? (

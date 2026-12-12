@@ -149,7 +149,8 @@ describe("CreateCampaignView and validateTerms + reserve sizing", () => {
     expect(html).toContain("980 tADA");
     expect(html).toContain("20 tADA");
     expect(html).toContain('aria-describedby="create-title-counter"');
-    expect(html).toContain('aria-describedby="create-brief-counter"');
+    expect(html).toContain('aria-describedby="create-brief-hint create-brief-counter"');
+    expect(html).toContain('id="create-brief-hint"');
     expect(html).toContain("<fieldset class=\"floor\">");
     expect(html).toContain('aria-label="Remove milestone 1"');
     expect(html).toContain('aria-label="Remove milestone 2"');

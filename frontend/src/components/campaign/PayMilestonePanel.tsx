@@ -176,7 +176,9 @@ export function PayMilestonePanel({
         phase: "signed",
         txHash: built.txHash,
         feeLovelace: built.summary.fee,
-        note: `${status.signed.length} of ${status.required.length} approvers have signed. Send the link below to the rest.`,
+        note: status.missing.length === 0
+          ? "All required approvals are in. Open this transaction in Sign a payment to send it."
+          : `${status.signed.length} of ${status.required.length} required approvals. Send this to the next approver. Each signer passes on the updated copy.`,
         summary,
       });
       setShareBundle({
