@@ -91,6 +91,7 @@ export function CampaignsListView({
         {providerPlan.network === "preprod" && providerPlan.kind !== "devnet" ? (
           <div className="row-actions">
             <a className="link" href="#/history">Project history</a>
+            <a className="link" href="#/ventures">Back a project and share sales</a>
             <a className="link" href="#/clubs">Explore backer clubs</a>
             <a className="link" href="#/treasuries">Member treasuries</a>
           </div>

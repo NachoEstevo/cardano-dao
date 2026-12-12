@@ -3,6 +3,17 @@ import { describe, expect, it } from "vitest";
 import { parseRoute, routeToHash } from "./router";
 
 describe("hash router", () => {
+  it("round-trips public project links without accepting an embedded transaction or extra action", () => {
+    const id = "bc".repeat(32);
+    for (const path of ["#/ventures", "#/ventures/new", "#/venture/" + id]) {
+      expect(routeToHash(parseRoute(path))).toBe(path);
+    }
+    expect(parseRoute("#/venture/" + id.toUpperCase())).toEqual({ kind: "venture", id });
+    for (const path of ["#/venture/1", "#/ventures/new/buy", "#/venture/" + id + "/approve"]) {
+      expect(parseRoute(path).kind).toBe("not-found");
+    }
+  });
+
   it("round-trips a treasury invitation, setup and an optional source club", () => {
     const id = "be".repeat(32);
     for (const path of ["#/treasuries", "#/treasuries/new", "#/treasuries/new/club/" + id, "#/treasury/" + id]) {

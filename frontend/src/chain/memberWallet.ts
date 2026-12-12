@@ -1,19 +1,36 @@
-import type { BuiltClubTx, BuiltTreasuryTx, LiveClub, LiveTreasury } from "cardao-build-off-chain";
+import type { UTxO } from "@meshsdk/core";
+import type {
+  BuiltClubTx, BuiltTreasuryTx, BuiltVentureTx, LiveClub, LiveTreasury, LiveVenture,
+  TreasuryAction, TreasuryProtocol, VentureAction, VentureProtocol,
+} from "cardao-build-off-chain";
 
 import { loadMeshCore } from "../lib/offchain";
 import type { TxLifecycleState } from "../ui/TxStatus";
 import {
   evaluateNetworkMismatch, verifyWalletIdentityBeforeSign, WalletKeyUnavailableError, type ConnectedWalletSession,
 } from "../wallet/cip30";
+import { mapChainError, type MappedError } from "../wallet/errors";
 import type { ProviderPlan } from "./config";
 import type { MemberQuote } from "./pendingMember";
-import { submitCampaignTx } from "./protocol";
+import { submitCampaignTx, type loadCampaignChain } from "./protocol";
+import { fetchChainTip } from "./provider";
 
 /** Only messages from local checks are safe to show verbatim. */
 export class MemberReviewError extends Error {}
 
+export function memberTransactionError(error: unknown, subject: "treasury" | "project"): MappedError {
+  if (error instanceof MemberReviewError) return {
+    kind: "unknown", title: `Could not prepare the ${subject} transaction`,
+    message: error.message, action: "Review the details before trying again.",
+  };
+  const mapped = mapChainError(error);
+  return mapped.kind === "collateral-warning"
+    ? { ...mapped, message: "Your wallet’s collateral failed a safety check." }
+    : mapped;
+}
+
 export function memberWalletProblem(
-  subject: "Club" | "Treasury", plan: ProviderPlan, session: ConnectedWalletSession | null,
+  subject: "Club" | "Treasury" | "Project", plan: ProviderPlan, session: ConnectedWalletSession | null,
 ): string | null {
   if (plan.network !== "preprod" || (plan.transport !== "koios" && plan.transport !== "blockfrost")) {
     return `${subject} transactions require a Cardano Preprod provider.`;
@@ -35,10 +52,68 @@ export function ownsPaymentKey(session: ConnectedWalletSession | null, key: stri
     .some(hash => hash?.toLowerCase() === key.toLowerCase());
 }
 
+function changed(): never {
+  throw Object.assign(new Error("The reviewed output has changed."), { code: "UTXO_NOT_FOUND" });
+}
+
+function sameOutput(a: UTxO, b: UTxO) {
+  return a.input.txHash === b.input.txHash && a.input.outputIndex === b.input.outputIndex &&
+    a.output.plutusData === b.output.plutusData;
+}
+
+type ReviewedOutput = Pick<LiveClub, "unit" | "lovelace" | "utxo">;
+type MemberStateRequest =
+  | { action: "open" }
+  | { action: TreasuryAction["action"]; live: LiveTreasury }
+  | { action: VentureAction["action"]; live: LiveVenture };
+
+export function assertReviewedOutput(expected: ReviewedOutput, current: ReviewedOutput | null) {
+  if (!current || current.unit !== expected.unit || current.lovelace !== expected.lovelace ||
+      !sameOutput(current.utxo, expected.utxo)) changed();
+}
+
+/** Only opening a treasury or project references Settings. An update to the
+ * rules must never block a later payment, refund or settlement. */
+export async function currentMemberState(
+  request: MemberStateRequest, protocol: TreasuryProtocol | VentureProtocol, plan: ProviderPlan,
+  chain: Awaited<ReturnType<typeof loadCampaignChain>>, reviewedSettings?: UTxO,
+) {
+  const { offchain, provider } = chain;
+  const [tip, current] = await Promise.all([
+    fetchChainTip(plan),
+    request.action === "open"
+      ? offchain.findSettingsUtxo(provider, protocol.settings)
+      : protocol.kind === "treasury"
+        ? offchain.getTreasury(provider, protocol, request.live.id)
+        : offchain.getVenture(provider, protocol, request.live.id),
+  ]);
+  if (tip.isStale || tip.blockTimeMs === null) {
+    throw new MemberReviewError("No recent Preprod block is available. Refresh or switch providers.");
+  }
+  const now = tip.blockTimeMs;
+  if (request.action !== "open") {
+    assertReviewedOutput(request.live, current && "utxo" in current ? current : null);
+    return { now, settingsUtxo: undefined, rules: undefined };
+  }
+  if (!current || !("output" in current) || !current.output.plutusData) {
+    const subject = protocol.kind === "treasury" ? "treasury" : "project";
+    throw new MemberReviewError(`A confirmed Settings output is required to open a ${subject}.`);
+  }
+  if (reviewedSettings && !sameOutput(reviewedSettings, current)) changed();
+  const { rules } = offchain.decodeSettings(current.output.plutusData, 0).state;
+  if (!rules.open) {
+    throw new MemberReviewError(protocol.kind === "treasury"
+      ? "New treasuries are paused. Existing groups can still settle."
+      : "New projects are paused. Existing projects can still settle.");
+  }
+  return { now, settingsUtxo: current, rules };
+}
+
 /** The builder verifies an ordered prefix of state and payout outputs. A payout
  * and change can share an address, so only count payments in that prefix. */
 export async function reviewMemberWallet(
-  session: ConnectedWalletSession, tx: BuiltClubTx | BuiltTreasuryTx, previous: LiveClub | LiveTreasury | null,
+  session: ConnectedWalletSession, tx: BuiltClubTx | BuiltTreasuryTx | BuiltVentureTx,
+  previous: LiveClub | LiveTreasury | LiveVenture | null,
 ) {
   const { recipients, fee, validUntil } = tx.summary;
   const change = tx.built.outputs.slice(recipients.length);
@@ -52,7 +127,7 @@ export async function reviewMemberWallet(
   let incoming = 0n;
   let otherRecipients = false;
   for (const payout of recipients) {
-    if (payout.role === "treasury" || payout.role === "club") continue;
+    if (payout.role === "treasury" || payout.role === "club" || payout.role === "venture") continue;
     if (ownsPaymentKey(session, deserializeAddress(payout.address).pubKeyHash)) incoming += payout.lovelace;
     else otherRecipients = true;
   }

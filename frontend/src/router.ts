@@ -7,6 +7,9 @@ export type AppRoute =
   | { readonly kind: "campaign"; readonly id: string }
   | { readonly kind: "clubs" }
   | { readonly kind: "club"; readonly id: string }
+  | { readonly kind: "ventures" }
+  | { readonly kind: "new-venture" }
+  | { readonly kind: "venture"; readonly id: string }
   | { readonly kind: "treasuries" }
   | { readonly kind: "treasury"; readonly id: string }
   | { readonly kind: "new-treasury"; readonly clubId: string | null }
@@ -20,6 +23,7 @@ const COSIGN_FRAGMENT_PREFIX = "cosign=";
 /**
  * Parse a browser URL hash into a typed application route.
  * Recognizes `#/`, `#/campaigns`, `#/campaign/<id>`, `#/history[/<address>]`, `#/clubs`, `#/club/<id>`, `#/create`, `#/dashboard`,
+ * `#/ventures`, `#/ventures/new`, `#/venture/<id>`,
  * `#/treasuries`, `#/treasuries/new[/club/<id>]`, `#/treasury/<id>`, `#/cosign`, and `#cosign=<base64url>` deep-links (preserving base64url case).
  */
 export function parseRoute(rawHash: string): AppRoute {
@@ -56,6 +60,10 @@ export function parseRoute(rawHash: string): AppRoute {
   if (history) return { kind: "history", developer: history[1] ?? null };
   const club = /^\/club\/([0-9a-fA-F]{64})$/.exec(normalized);
   if (club) return { kind: "club", id: club[1]!.toLowerCase() };
+  if (normalized === "/ventures") return { kind: "ventures" };
+  if (normalized === "/ventures/new") return { kind: "new-venture" };
+  const venture = /^\/venture\/([0-9a-fA-F]{64})$/.exec(normalized);
+  if (venture) return { kind: "venture", id: venture[1]!.toLowerCase() };
   if (normalized === "/treasuries") return { kind: "treasuries" };
   const start = /^\/treasuries\/new(?:\/club\/([0-9a-fA-F]{64}))?$/.exec(normalized);
   if (start) return { kind: "new-treasury", clubId: start[1]?.toLowerCase() ?? null };
@@ -101,6 +109,12 @@ export function routeToHash(route: AppRoute): string {
       return `#/club/${route.id}`;
     case "campaign":
       return `#/campaign/${encodeURIComponent(route.id)}`;
+    case "ventures":
+      return "#/ventures";
+    case "new-venture":
+      return "#/ventures/new";
+    case "venture":
+      return `#/venture/${route.id}`;
     case "treasuries":
       return "#/treasuries";
     case "treasury":

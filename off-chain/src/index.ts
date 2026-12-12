@@ -22,6 +22,7 @@ export * from "./launch-receipt.js";
 export * from "./payment-proof.js";
 export * from "./protocol.js";
 export * from "./settings.js";
+export * from "./service-claim.js";
 export * from "./transactions.js";
 export * from "./treasury.js";
 export * from "./treasury-protocol.js";

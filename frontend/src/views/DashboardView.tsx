@@ -13,6 +13,7 @@ import { SavedReceipts } from "../components/campaign/SavedReceipts";
 import { ChainProblem, PlotsLoading } from "../components/ChainState";
 import { ClubDashboard, useClubDashboard } from "../components/club/ClubDashboard";
 import { Empty } from "../components/Empty";
+import { VentureDashboard, useVentureDashboard } from "../components/venture/VentureDashboard";
 import { TreasuryDashboard, useTreasuryDashboard } from "../components/treasury/TreasuryDashboard";
 import { Scene, Sky } from "../components/tower/Scene";
 import { Tower } from "../components/tower/Tower";
@@ -53,6 +54,7 @@ export function DashboardView({
   const deployment = session && !session.isWrongNetwork ? clubCampaign(providerPlan, protocolState) : null;
   const clubs = useClubDashboard(providerPlan, deployment, identity, now);
   const treasuries = useTreasuryDashboard(providerPlan, deployment, identity, now);
+  const ventures = useVentureDashboard(providerPlan, deployment, identity, now);
 
   const saved = protocolState.status === "ready" && providerPlan.network === "preprod" && providerPlan.kind !== "devnet"
     ? <SavedReceipts key={protocolState.protocol.policyId} policy={protocolState.protocol.policyId} /> : null;
@@ -70,7 +72,7 @@ export function DashboardView({
             </Button>
           }
         >
-          Connect to see your campaigns, backer clubs and treasuries.
+          Connect to see your campaigns, backer projects, clubs and treasuries.
         </Empty>
       </section>
     );
@@ -95,6 +97,9 @@ export function DashboardView({
   const campaign = tasks.find(task => !task.refundAvailable);
   const club = clubs.tasks[0];
   const treasury = treasuries.tasks[0];
+  const projectRefunds = ventures.tasks.filter(t => t.refund > 0n);
+  const venture = ventures.tasks.find(t => !t.refund && t.priority < 3);
+  const memberTasks = club || treasury || ventures.tasks.length > 0;
   // Each list is already ordered. Compare its first action, keeping refunds visible separately.
   const next = [
     campaign && !refreshing ? {
@@ -105,6 +110,10 @@ export function DashboardView({
     club ? {
       href: `#/club/${club.id}`, title: club.title, name: club.offer,
       priority: club.priority, due: club.date?.ms ?? Infinity,
+    } : null,
+    venture ? {
+      href: `#/venture/${venture.id}`, title: venture.title, name: venture.name,
+      priority: venture.priority, due: venture.date.ms,
     } : null,
     treasury ? {
       href: `#/treasury/${treasury.id}`, title: treasury.title, name: treasury.name,
@@ -118,22 +127,25 @@ export function DashboardView({
         <h1 id="dashboard-title" className="page__title">
           Dashboard
         </h1>
-        {mine.length > 0 || club || treasury ? (
+        {mine.length > 0 || memberTasks ? (
           <a className="link" href="#/create">
             Start a campaign
           </a>
         ) : null}
       </header>
 
-      {protocolState.status === "ready" && refunds.length > 0 && (
+      {protocolState.status === "ready" && refunds.length + projectRefunds.length > 0 && (
         <section className="stack-xs" aria-label="Refunds available">
-          <h2 className="section-title">{refunds.length === 1 ? "A refund is available" : "Refunds are available"}</h2>
+          <h2 className="section-title">{refunds.length + projectRefunds.length === 1 ? "A refund is available" : "Refunds are available"}</h2>
+          {projectRefunds.map(task => <a className="link" href={`#/venture/${task.id}`} key={task.id}>
+            {task.detail} · <bdi>{task.name}</bdi>
+          </a>)}
           {refunds.map(task => <a className="link" href={`#/campaign/${task.campaignId}`} key={task.campaignId}>
             {task.title} · <bdi>{sanitizeOnChainText(find(task.campaignId)!.live.campaign.terms.title)}</bdi>
           </a>)}
         </section>
       )}
-      {deployment && (club || treasury) && next && (
+      {deployment && memberTasks && next && (
         <section className="stack-xs" aria-label="Next action">
           <h2 className="section-title">Next action</h2>
           <a className="link" href={next.href}>
@@ -152,7 +164,7 @@ export function DashboardView({
           onRetry={() => void refresh()}
           retrying={refreshing}
         />
-      ) : !mine.length && (club || treasury) ? (
+      ) : !mine.length && memberTasks ? (
         <p>No active campaigns for this wallet. <a className="link" href="#/campaigns">Explore campaigns</a></p>
       ) : mine.length === 0 ? (
         <Empty
@@ -221,6 +233,7 @@ export function DashboardView({
         </>
       )}
 
+      {deployment && <VentureDashboard {...ventures} />}
       {deployment && <ClubDashboard {...clubs} />}
       {deployment && <TreasuryDashboard {...treasuries} />}
       {saved}

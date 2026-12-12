@@ -23,6 +23,7 @@ import { useWallet } from "./wallet/useWallet";
 // Keep the transaction forms and receipt readers out of the public landing page.
 const CampaignDetailView = lazy(() => import("./views/CampaignDetailView").then(m => ({ default: m.CampaignDetailView })));
 const ClubsView = lazy(() => import("./views/ClubsView").then(m => ({ default: m.ClubsView })));
+const VenturesView = lazy(() => import("./views/VenturesView").then(m => ({ default: m.VenturesView })));
 const TreasuriesView = lazy(() => import("./views/TreasuriesView").then(m => ({ default: m.TreasuriesView })));
 const HistoryView = lazy(() => import("./views/HistoryView").then(m => ({ default: m.HistoryView })));
 const CosignView = lazy(() => import("./views/CosignView").then(m => ({ default: m.CosignView })));
@@ -65,6 +66,11 @@ export function getRouteDocumentTitle(route: AppRoute): string {
     case "clubs":
     case "club":
       return "Backer clubs | Cardao Build";
+    case "venture":
+    case "ventures":
+      return "Backer projects | Cardao Build";
+    case "new-venture":
+      return "Start a backer project | Cardao Build";
     case "treasuries":
     case "treasury":
       return "Member treasuries | Cardao Build";
@@ -170,7 +176,7 @@ export function App() {
   const routeKey =
     route.kind === "home"
       ? `home:${route.section ?? ""}`
-      : route.kind === "campaign" || route.kind === "club" || route.kind === "treasury"
+      : route.kind === "campaign" || route.kind === "club" || route.kind === "venture" || route.kind === "treasury"
         ? `${route.kind}:${route.id}`
         : route.kind === "new-treasury"
           ? `new-treasury:${route.clubId ?? ""}`
@@ -229,7 +235,8 @@ export function App() {
       ? `Local devnet (${providerPlan.network})`
       : `Cardano ${providerPlan.network.charAt(0).toUpperCase()}${providerPlan.network.slice(1)}`;
 
-  const section = ["campaign", "club", "clubs", "history", "treasuries", "treasury", "new-treasury"].includes(route.kind) ? "campaigns" : route.kind;
+  const section = ["campaign", "club", "clubs", "history", "ventures", "venture", "new-venture",
+    "treasuries", "treasury", "new-treasury"].includes(route.kind) ? "campaigns" : route.kind;
   const wrongNetwork = wallet.session?.isWrongNetwork === true;
   const openWalletDialog = useCallback(() => setWalletDialogOpen(true), []);
   // On a phone, the bottom of a campaign belongs to its own action.
@@ -303,6 +310,9 @@ export function App() {
           />
         ) : route.kind === "history" ? (
           <HistoryView key={routeKey} developer={route.developer} plan={providerPlan} protocolState={protocolState} />
+        ) : route.kind === "ventures" || route.kind === "venture" || route.kind === "new-venture" ? (
+          <VenturesView key={routeKey} route={route} providerPlan={providerPlan}
+            protocolState={protocolState} wallet={wallet} onOpenWalletDialog={openWalletDialog} />
         ) : route.kind === "treasuries" || route.kind === "treasury" || route.kind === "new-treasury" ? (
           <TreasuriesView key={routeKey} route={route} providerPlan={providerPlan}
             protocolState={protocolState} wallet={wallet} onOpenWalletDialog={openWalletDialog} />

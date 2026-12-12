@@ -1,4 +1,4 @@
-import type { Cip30WalletApi } from "@meshsdk/core";
+import type { Cip30WalletApi, DataSignature } from "@meshsdk/core";
 
 import type { CardanoNetwork, ProviderPlan } from "../chain/config";
 import {
@@ -11,6 +11,7 @@ import { loadMeshCore } from "../lib/offchain";
 import { mapChainError } from "./errors";
 
 export type Cip30ExtendedApi = Cip30WalletApi & {
+  signData?(addressHex: string, payloadHex: string): Promise<DataSignature>;
   getBalance?(): Promise<string>;
   getUsedAddresses?(): Promise<string[]>;
   getUnusedAddresses?(): Promise<string[]>;

@@ -38,6 +38,11 @@ one reviewer 10. The larger member could not push through another 15 alone.
 or see [what happened when one member never joined](https://rally-cardano-preprod.vercel.app/#/treasury/91c2b8e40822ea0340118a79425d6479bacfecd636acec2d8a154bc1e945f638).
 The [five-wallet ledger](docs/treasury-preprod.md) accounts for every lovelace.
 
+**[What if a backer declines the delivery?](docs/venture-preprod.md)**
+In the new backer projects, only approving backers pay when the vote passes.
+They share later sales through the contract and may receive nothing.
+The Preprod checkpoint lists one confirmed refund and four open test projects.
+
 [Use the app](docs/using-the-app.md) · [Operate Preprod](docs/preprod.md) · [Campaign specification](spec/campaign.md) · [Project pitch (PDF)](pitch.pdf)
 
 [Release checklist, two-minute walkthrough and Mainnet gates](docs/release-plan.md)

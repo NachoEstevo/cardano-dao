@@ -10,7 +10,8 @@ import { clubSummary } from "./clubs";
 import type { ProviderPlan } from "./config";
 import { formatAda, parseAdaToLovelace, parseUtcDateTimeLocal, sanitizeOnChainText } from "./format";
 import {
-  MemberReviewError as ClubReviewError, memberWalletProblem, ownsPaymentKey, reviewMemberWallet, signMemberTx,
+  assertReviewedOutput, MemberReviewError as ClubReviewError, memberWalletProblem, ownsPaymentKey,
+  reviewMemberWallet, signMemberTx,
 } from "./memberWallet";
 import { loadCampaignChain } from "./protocol";
 import { fetchChainTip } from "./provider";
@@ -90,12 +91,7 @@ async function currentState(
       : offchain.getClub(provider, protocol, expected.id),
     fetchChainTip(plan),
   ]);
-  if (!current || current.unit !== expected.unit || current.lovelace !== expected.lovelace ||
-      current.utxo.input.txHash !== expected.utxo.input.txHash ||
-      current.utxo.input.outputIndex !== expected.utxo.input.outputIndex ||
-      current.utxo.output.plutusData !== expected.utxo.output.plutusData) {
-    throw Object.assign(new Error("The reviewed output has changed."), { code: "UTXO_NOT_FOUND" });
-  }
+  assertReviewedOutput(expected, current);
   if (tip.isStale || tip.blockTimeMs === null) {
     throw new ClubReviewError("The provider has no recent Preprod block. Refresh the page or switch providers.");
   }

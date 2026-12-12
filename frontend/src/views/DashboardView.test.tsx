@@ -7,6 +7,7 @@ import type { ResolvedProtocolState } from "../chain/protocol";
 import * as chain from "../chain/useChainRead";
 import * as club from "../components/club/ClubDashboard";
 import * as treasury from "../components/treasury/TreasuryDashboard";
+import * as ventures from "../components/venture/VentureDashboard";
 import type { ConnectedWalletSession } from "../wallet/cip30";
 import { mapChainError } from "../wallet/errors";
 import type { UseWalletResult } from "../wallet/useWallet";
@@ -158,7 +159,26 @@ describe("DashboardView", () => {
     expect(failed).not.toContain("No live treasuries");
   });
 
-  it("highlights the closest action across all three lists while keeping refunds first", () => {
+  it("places project refunds above an upcoming delivery vote and links directly to the correct project", () => {
+    const due = {
+      id: "af".repeat(32), title: "Release approved deposits", name: "Mobile app", roles: ["Backer"],
+      priority: 1, detail: "Your refund · 25 tADA", refund: 25_000_000n, date: { label: "Available since", ms: NOW_MS },
+    };
+    const vote = {
+      ...due, id: "bb".repeat(32), title: "Review the delivery and vote", name: "Wallet tool",
+      detail: "One vote pending", refund: 0n, priority: 0, date: { label: "Voting closes", ms: NOW_MS + DAY_MS },
+    };
+    vi.spyOn(ventures, "useVentureDashboard").mockReturnValue({
+      status: "ready", refreshing: false, refresh: async () => {}, tasks: [vote, due],
+    });
+    const page = render(MY_WALLET, [], publicProtocol);
+    expect(page).toMatch(/A refund is available.*Your refund · 25 tADA.*Next action.*Review the delivery and vote/s);
+    expect(page.split("Next action</h2>")[0]).toContain(`href="#/venture/${due.id}"`);
+    expect(page.split("Next action</h2>")[1]?.split("</section>")[0]).toContain(`href="#/venture/${vote.id}"`);
+    expect(page).toContain("1d left");
+  });
+
+  it("highlights the closest action across lists while keeping refunds first", () => {
     const read = { status: "ready", refreshing: false, refresh: async () => {} } as const;
     const vote = {
       id: "cc".repeat(32), title: "Vote on the grant", offer: "Support", roles: ["Member"],

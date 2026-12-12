@@ -5,8 +5,9 @@ import type { ClubQuote } from "./clubActions";
 import type { ProviderPlan } from "./config";
 import { createMeshProvider } from "./provider";
 import type { TreasuryQuote } from "./treasuryActions";
+import type { VentureQuote } from "./ventureActions";
 
-export type MemberQuote = ClubQuote | TreasuryQuote;
+export type MemberQuote = ClubQuote | TreasuryQuote | VentureQuote;
 
 type Pending = { txHash: string; validUntil: number; openedId?: string; settlement?: true };
 const hash = /^[a-f0-9]{64}$/;
@@ -40,9 +41,9 @@ export async function checkReviewedTransaction(quote: MemberQuote, receipt: TxRe
 }
 
 /** Keep one outstanding payment per source across changes of wallet and state output.
- * An opening has no treasury ID until its founder's seed has been selected. */
+ * An opening has no treasury or project ID until its seed has been selected. */
 export function memberTransactions<Quote extends MemberQuote>(
-  kind: "club" | "treasury",
+  kind: "club" | "treasury" | "venture",
   identify: (quote: Quote) => { unit: string; openedId?: string },
   sign: (quote: Quote, isCurrent: () => boolean, report: (state: TxLifecycleState) => void) => Promise<TxReceipt>,
 ) {
@@ -50,10 +51,11 @@ export function memberTransactions<Quote extends MemberQuote>(
   // A settlement consumes the last output. Preserve its public hash until the
   // tab closes, but never trust storage as proof of confirmation after reload.
   const confirmed = new Map<string, string>();
-  const openedField = kind === "club" ? "openedClubId" : "openedTreasuryId";
+  const openedField = { club: "openedClubId", treasury: "openedTreasuryId", venture: "openedVentureId" }[kind];
 
   function key(unit: string) {
-    if (!(kind === "treasury" && unit === "open") && !/^[a-f0-9]{120}$/.test(unit)) {
+    const opening = kind !== "club" && unit === "open";
+    if (!opening && !/^[a-f0-9]{120}$/.test(unit)) {
       throw new Error("Invalid transaction source.");
     }
     return `rally:preprod:${kind}:${unit}`;
@@ -125,7 +127,8 @@ export function memberTransactions<Quote extends MemberQuote>(
           if (!isCurrent() || read(unit)) throw new Error("The transaction review changed.");
           if (Date.now() >= tx.summary.validUntil) throw new Error("EXPIRED");
           const record = parse({
-            txHash: state.txHash, validUntil: tx.summary.validUntil, openedId, settlement: quote.request.action === "settle",
+            txHash: state.txHash, validUntil: tx.summary.validUntil, openedId,
+            settlement: quote.request.action === "settle" || tx.summary.closed,
           }, "openedId");
           if (!record || record.txHash !== tx.txHash) throw new Error("Invalid transaction ID.");
           save(unit, record);

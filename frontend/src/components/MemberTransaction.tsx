@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { LiveCampaign, LiveClub, LiveTreasury } from "cardao-build-off-chain";
+import type { LiveCampaign, LiveClub, LiveTreasury, LiveVenture } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../chain/config";
 import { formatUtcDateTime, sanitizeOnChainText } from "../chain/format";
@@ -68,7 +68,7 @@ function StorageWarning() {
 /** The parent is keyed by unit. Preserve a pending payment across wallet or output changes. */
 export function useMemberTransaction<Quote extends MemberQuote>(
   props: MemberWalletProps<Quote["protocol"]>,
-  source: LiveCampaign | LiveClub | LiveTreasury | null,
+  source: LiveCampaign | LiveClub | LiveTreasury | LiveVenture | null,
   transactions: ReturnType<typeof memberTransactions<Quote>>,
   build: (request: Quote["request"], session: ConnectedWalletSession) => Promise<Quote>,
   mapError: (error: unknown) => MappedError,
@@ -201,7 +201,9 @@ export function useMemberTransaction<Quote extends MemberQuote>(
         </div>
       )}
       {record?.openedId && state.phase === "confirmed" && (
-        <a className="btn btn--primary" href={`#/${transactions.kind}/${record.openedId}`}>View {transactions.kind}</a>
+        <a className="btn btn--primary" href={`#/${transactions.kind}/${record.openedId}`}>
+          View {transactions.kind === "venture" ? "project" : transactions.kind}
+        </a>
       )}
       {recovered && !record?.settlement && <Button onClick={dismiss}>Done</Button>}
     </>

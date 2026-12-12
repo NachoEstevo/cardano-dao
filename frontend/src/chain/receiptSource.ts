@@ -7,6 +7,7 @@ type Archive = Record<string, unknown[]>;
 const campaigns = import.meta.glob<Archive>("./receipts/*.json", { import: "default" });
 const clubs = import.meta.glob<Archive>("./club-receipts/*.json", { import: "default" });
 const treasuries = import.meta.glob<Archive>("./treasury-receipts/*.json", { import: "default" });
+const ventures = import.meta.glob<Archive>("./venture-receipts/*.json", { import: "default" });
 
 export function publicReader(plan: ProviderPlan): ReceiptReader {
   if (plan.kind === "devnet" || plan.network !== "preprod") throw new Error("Preprod receipts only.");
@@ -15,8 +16,8 @@ export function publicReader(plan: ProviderPlan): ReceiptReader {
 }
 
 /** Public, policy-scoped witnesses, verified by the same reader as a live response. */
-export function receiptSource(kind: "campaign" | "club" | "treasury", policy: string) {
-  const index = { campaign: campaigns, club: clubs, treasury: treasuries }[kind];
+export function receiptSource(kind: "campaign" | "club" | "treasury" | "venture", policy: string) {
+  const index = { campaign: campaigns, club: clubs, treasury: treasuries, venture: ventures }[kind];
   const folder = kind === "campaign" ? "./receipts/" : `./${kind}-receipts/`;
   const prefix = folder + policy + "-";
   const ids = Object.keys(index).filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length, -5));
