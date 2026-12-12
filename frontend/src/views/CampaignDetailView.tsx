@@ -11,12 +11,12 @@ import {
 import { useChainRead } from "../chain/useChainRead";
 import { useNow } from "../chain/useNow";
 import { campaignLink } from "../chain/campaignLink";
-import { fetchReceiptRows, readPreprodClosure, type CampaignClosure, type ReceiptReader } from "../chain/campaignClosure";
-import { explorerTxUrl } from "../chain/explorer";
+import { fetchReceiptRows, readPreprodClosure, type ReceiptReader } from "../chain/campaignClosure";
 import { computeCampaignOverview, type CampaignStageSummary } from "../components/CampaignCard";
-import { CampaignPicture } from "../components/campaign/CampaignPicture";
+import { CampaignPicture, type FloorLabel } from "../components/campaign/CampaignPicture";
 import { campaignInvolvement, walletIdentity } from "../components/campaign/campaignRoles";
 import { CampaignStory } from "../components/campaign/CampaignStory";
+import { ClosureReceipt } from "../components/campaign/ClosureReceipt";
 import { computeContributionBounds, computeMilestoneSchedule } from "../components/campaign/campaignViewModel";
 import { ContributePanel, parseUnits } from "../components/campaign/ContributePanel";
 import { PayMilestonePanel } from "../components/campaign/PayMilestonePanel";
@@ -112,13 +112,13 @@ export function CampaignDetailView({
         };
         const closure = await readPreprodClosure(protocol, campaignId, readArchive);
         if (!closure) throw new Error("The archived campaign has no closing transaction.");
-        return { live: null, closure };
+        return { live: null, closure, archived: true };
       }
       const live = await fetchSingleCampaign(providerPlan, protocol, campaignId);
       const closure = !live && isPreprod
         ? await readPreprodClosure(protocol, campaignId, (path, body) => fetchReceiptRows(
           providerPlan.transport === "koios" ? providerPlan.endpoint : "https://rally-cardano-preprod.vercel.app/chain", path, body)) : null;
-      return { live, closure };
+      return { live, closure, archived: false };
     };
   }, [campaignId, initialLive, providerPlan, protocolState]);
   const { result, lastData, loading, refreshing, refresh } = useChainRead(readCampaign);
@@ -150,7 +150,7 @@ export function CampaignDetailView({
     const closure = data.closure;
     return (
       <ClosedCampaign live={closure.live} action={closure.action}>
-        <ClosureReceipt receipt={closure} plan={providerPlan} />
+        <ClosureReceipt receipt={closure} plan={providerPlan} archived={data.archived} />
         <CopyButton value={campaignLink(campaignId, protocolState)} label="Copy receipt link" />
       </ClosedCampaign>
     );
@@ -228,12 +228,17 @@ function ClosedCampaign({ live, action, children }: {
 }) {
   const drawing = campaignTower(live.id, live.campaign, { due: action === "refund" });
   const spec: TowerSpec = action === "pay" ? { ...drawing, paid: drawing.shares.length } : drawing;
+  const floors: FloorLabel[] = spec.funded === 1 ? live.campaign.terms.milestones.map((m, index) => ({
+    number: index + 1, deadlineMs: null, status: index < spec.paid ? "paid" : "refunded",
+    grossLovelace: BigInt(live.campaign.terms.goal) * m.unitPrice,
+  })) : [];
   return (
     <article className="container campaign" aria-labelledby="campaign-title">
-      <CampaignPicture spec={spec} />
+      <CampaignPicture spec={spec} milestones={floors} />
       <div className="campaign__side">
         <header className="stack-xs">
-          <p className="campaign__stage">{action === "pay" ? "Campaign completed" : "Campaign refunded"}</p>
+          <p className="campaign__stage">{action === "pay" ? "Campaign completed" :
+            spec.paid > 0 ? "Campaign partially refunded" : "Campaign refunded"}</p>
           <h1 id="campaign-title" className="campaign__title">
             <bdi>{sanitizeOnChainText(live.campaign.terms.title)}</bdi>
           </h1>
@@ -249,35 +254,6 @@ function ClosedCampaign({ live, action, children }: {
         </a>
       </div>
     </article>
-  );
-}
-
-function ClosureReceipt({ receipt, plan }: { receipt: CampaignClosure; plan: ProviderPlan }) {
-  const { terms, positions, evidence } = receipt.live.campaign;
-  const unit = adaUnitForNetwork(plan.network);
-  const unitCost = terms.milestones.reduce((sum, milestone) => sum + milestone.unitPrice, 0n);
-  return (
-    <section className="stack-md" aria-label="Confirmed closing receipt">
-      <p>Confirmed on Cardano Preprod on {new Date(receipt.at).toISOString().replace("T", " ").slice(0, 19)} UTC.</p>
-      <p>{receipt.reason} {receipt.action === "refund" ? evidence.length : terms.milestones.length} of {terms.milestones.length} milestones paid.</p>
-      <h2 className="section-title">Contributions</h2>
-      {positions.length === 0 && <p>No contributions were recorded.</p>}
-      <ul>{positions.map(p => <li key={p.refundTo}>
-        {formatAda(BigInt(p.units) * unitCost, { unit })} · <code className="receipt-address">{p.refundTo}</code>
-      </li>)}</ul>
-      <h2 className="section-title">Closing payouts</h2>
-      <ol start={0}>{receipt.outputs.map((out, index) => <li key={index}>
-        {out.role} · <strong>{formatAda(out.amount, { unit })}</strong><br />
-        <code className="receipt-address">{out.address}</code>
-      </li>)}</ol>
-      {receipt.soleSigner?.independentRefund && <p>A wallet outside the campaign activated this refund after the deadline. The contributors did not need to sign.</p>}
-      {receipt.soleSigner && <p>Signing key<br /><code className="receipt-address">{receipt.soleSigner.paymentKeyHash}</code></p>}
-      <p>Network fee paid by the sender: {formatAda(receipt.fee, { unit })}.</p>
-      <div className="row-actions">
-        <a className="link" href={explorerTxUrl(plan, receipt.created)!}>Creation transaction</a>
-        <a className="link" href={explorerTxUrl(plan, receipt.closed)!}>Closing transaction</a>
-      </div>
-    </section>
   );
 }
 

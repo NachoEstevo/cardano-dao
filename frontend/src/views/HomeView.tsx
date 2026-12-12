@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { LiveCampaign } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../chain/config";
+import { workedReceiptLink } from "../chain/campaignLink";
 import type { ResolvedProtocolState } from "../chain/protocol";
 import { useLiveCampaigns } from "../chain/useLiveCampaigns";
 import { useNow } from "../chain/useNow";
@@ -99,8 +100,8 @@ export function HomeView({ providerPlan, protocolState, onReachCampaigns }: Home
             </h1>
             <p className="lede">Pay for work as it ships. Get back what is left if it stops.</p>
             <div className="hero__actions">
-              <a className="btn btn--primary btn--lg" href="#/campaigns">
-                Explore campaigns
+              <a className="btn btn--primary btn--lg" href={workedReceiptLink(protocolState)}>
+                View a Preprod receipt
               </a>
               <a className="link" href="#worked-example">
                 See worked example
@@ -131,7 +132,7 @@ export function HomeView({ providerPlan, protocolState, onReachCampaigns }: Home
 
       <GoingUpNow providerPlan={providerPlan} protocolState={protocolState} />
 
-      <WorkedExampleSection />
+      <WorkedExampleSection receiptLink={workedReceiptLink(protocolState)} />
     </>
   );
 }

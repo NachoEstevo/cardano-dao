@@ -126,7 +126,8 @@ describe("CampaignsListView", () => {
     );
 
     expect(html).toContain("No live campaigns on chain");
-    expect(html).toContain("Create the first campaign");
+    expect(html).toContain("Create a campaign");
+    expect(html).toContain("View a closed campaign on Preprod");
   });
 
   it("renders live campaigns with their stage, money, milestones, and time left", () => {

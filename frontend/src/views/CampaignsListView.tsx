@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { LiveCampaign } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../chain/config";
+import { workedReceiptLink } from "../chain/campaignLink";
 import type { ResolvedProtocolState, SessionProtocolOverride } from "../chain/protocol";
 import { useLiveCampaigns } from "../chain/useLiveCampaigns";
 import { useNow } from "../chain/useNow";
@@ -118,10 +119,12 @@ export function CampaignsListView({
           title="No live campaigns on chain"
           action={
             <a className="btn btn--primary btn--md" href="#/create">
-              Create the first campaign
+              Create a campaign
             </a>
           }
-        />
+        >
+          <a className="link" href={workedReceiptLink(protocolState)}>View a closed campaign on Preprod</a>
+        </Empty>
       ) : (
         <>
           <p className="sr-only" role="status">

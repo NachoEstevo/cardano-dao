@@ -49,7 +49,7 @@ const ENDINGS: Record<
   "both-paid": { name: "All delivered", funded: 1, paid: 2 },
 };
 
-export function WorkedExampleSection() {
+export function WorkedExampleSection({ receiptLink }: { receiptLink: string }) {
   // This ending shows a payment and a refund at once.
   const [selectedId, setSelectedId] = useState<WorkedExampleOutcome["id"]>(
     "second-milestone-missed",
@@ -133,6 +133,9 @@ export function WorkedExampleSection() {
           </dl>
         </div>
 
+        {active.id === "second-milestone-missed" && (
+          <a className="link" href={receiptLink}>Verify this outcome on Preprod</a>
+        )}
         <details className="more">
           <summary>All four endings</summary>
           <div className="more__body">

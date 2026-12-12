@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { campaignLink } from "./campaignLink";
+import { campaignLink, workedReceiptId, workedReceiptLink } from "./campaignLink";
 import * as library from "../lib/offchain";
 import {
   parseManualSettingsRef,
@@ -98,6 +98,8 @@ describe("protocol configuration parsing and blueprint verification", () => {
     expect(campaignLink(id, ready)).toBe(`https://rally-cardano-preprod.vercel.app/#/campaign/${id}`);
     const devnet = await resolveProtocolState({ network: "preprod", override, devnet: true });
     expect(campaignLink(id, devnet)).toBe(`#/campaign/${id}`);
+    expect(workedReceiptLink(ready)).toBe(`#/campaign/${workedReceiptId}`);
+    expect(workedReceiptLink(devnet)).toBe(`https://rally-cardano-preprod.vercel.app/#/campaign/${workedReceiptId}`);
   });
 
   it("never loads the public Preprod registry for a local devnet", async () => {

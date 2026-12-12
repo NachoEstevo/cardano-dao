@@ -7,8 +7,9 @@ import { tierPositions, towerSpan } from "../tower/Tower";
 import type { TowerSpec } from "../tower/towerModel";
 import type { MilestoneRowView } from "./campaignViewModel";
 
-export interface FloorLabel extends Pick<MilestoneRowView, "number" | "grossLovelace" | "status"> {
+export interface FloorLabel extends Pick<MilestoneRowView, "number" | "grossLovelace"> {
   readonly deadlineMs: number | null;
+  readonly status: MilestoneRowView["status"] | "refunded";
 }
 
 export interface CampaignPictureProps {
@@ -25,6 +26,7 @@ export interface CampaignPictureProps {
 
 function floorNote({ status, deadlineMs }: FloorLabel, closed: boolean, nowMs: number): string {
   if (status === "paid") return "Paid";
+  if (status === "refunded") return "Refunded";
   if (status === "overdue") return "Missed";
   if (closed) return "Not paid";
   if (deadlineMs === null) return "";
