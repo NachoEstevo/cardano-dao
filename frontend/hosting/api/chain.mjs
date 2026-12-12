@@ -1,6 +1,6 @@
 // Same-origin access to public Preprod only. Forward the payload, never credentials.
 const reads = new Set(["tip", "genesis", "epoch_params", "asset_history"]);
-const posts = new Set(["address_utxos", "address_info", "utxo_info", "tx_info", "tx_cbor", "tx_status", "ogmios", "submittx"]);
+const posts = new Set(["address_utxos", "address_info", "block_info", "utxo_info", "tx_info", "tx_cbor", "tx_status", "ogmios", "submittx"]);
 const history = new Set(["asset_history", "tx_info", "tx_cbor"]);
 const MAX_BYTES = 262144;
 

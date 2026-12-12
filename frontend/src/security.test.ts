@@ -562,6 +562,13 @@ describe("Local CBOR pre-sign and post-sign verification (anti-blind-signing)", 
 });
 
 describe("/chain proxy guard, UTxO HTTP errors, and production dist CSP", () => {
+  it("allows Mesh block lookups only by POST on the Koios proxy", () => {
+    const req = { method: "POST", url: "/chain/block_info", headers: { host: "localhost:5173" } };
+    expect(validateChainProxyRequest(req, "koios-proxy").allowed).toBe(true);
+    expect(validateChainProxyRequest({ ...req, method: "GET" }, "koios-proxy").allowed).toBe(false);
+    expect(validateChainProxyRequest(req, "blockfrost-proxy").allowed).toBe(false);
+  });
+
   it("forwards read-only transaction CBOR over each supported proxy", () => {
     const hash = "a".repeat(64);
     const headers = { host: "localhost:5173", "sec-fetch-site": "same-origin" };

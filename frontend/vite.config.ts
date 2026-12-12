@@ -31,6 +31,7 @@ const KOIOS_GET_PATHS = [
 const KOIOS_POST_PATHS = [
   /^\/address_utxos$/,
   /^\/address_info$/,
+  /^\/block_info$/,
   /^\/utxo_info$/,
   /^\/tx_info$/,
   /^\/tx_cbor$/,

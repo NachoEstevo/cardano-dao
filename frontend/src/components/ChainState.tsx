@@ -31,6 +31,20 @@ export function ContractsNotice({ protocolState, children }: {
   readonly children: ReactNode;
 }) {
   if (protocolState.status === "ready" || protocolState.status === "loading") return null;
+  if (protocolState.status === "error" && protocolState.message.startsWith("Failed to fetch dynamically imported module")) {
+    const reload = () => {
+      if (window.confirm("Reload this page? Any unsaved changes will be lost.")) window.location.reload();
+    };
+    return (
+      <Notice
+        tone="danger"
+        title="The app could not finish loading"
+        action={<Button size="sm" onClick={reload}>Reload page</Button>}
+      >
+        <p>Check your connection and copy any unsaved work before reloading.</p>
+      </Notice>
+    );
+  }
   return protocolState.status === "undeployed" ? (
     <Notice tone="warning" title="Preprod deployment pending">
       <p>{children}</p>
