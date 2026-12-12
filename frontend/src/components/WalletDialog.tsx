@@ -141,8 +141,8 @@ function Connected({ session, wallet, network, onClose }: {
 
       {session.paymentKeyHash ? (
         <div className="stack-xs">
-          <p>To approve payments for a campaign, give its sponsor your key.</p>
-          <CopyButton value={session.paymentKeyHash} label="Copy my key" variant="secondary" size="md" />
+          <p>Share only your public payment key hash with the sponsor. Never share your recovery phrase or signing key.</p>
+          <CopyButton value={session.paymentKeyHash} label="Copy public key hash" variant="secondary" size="md" />
         </div>
       ) : null}
 

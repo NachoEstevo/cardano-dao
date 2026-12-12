@@ -145,7 +145,7 @@ each creation preview.
 
 ## Create and fund the samples with browser wallets
 
-1. Have Ana connect her account and use **Copy my key** in the wallet
+1. Have Ana connect her account and use **Copy public key hash** in the wallet
    dialog to give the sponsor her public payment key hash. The sponsor adds
    their own hash with **Use my key**.
 2. With the sponsor connected, choose **Create**. Enter the title, brief,

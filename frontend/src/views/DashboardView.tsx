@@ -8,6 +8,7 @@ import { useNow } from "../chain/useNow";
 import { computeCampaignOverview } from "../components/CampaignCard";
 import { campaignInvolvement, ROLE_LABELS, walletIdentity } from "../components/campaign/campaignRoles";
 import { campaignTask, sortTasks } from "../components/campaign/campaignTasks";
+import { SavedReceipts } from "../components/campaign/SavedReceipts";
 import { ChainProblem, PlotsLoading } from "../components/ChainState";
 import { Empty } from "../components/Empty";
 import { Scene, Sky } from "../components/tower/Scene";
@@ -46,9 +47,12 @@ export function DashboardView({
     session !== null && initialCampaigns === undefined,
   );
 
+  const saved = protocolState.status === "ready" && providerPlan.network === "preprod" && providerPlan.kind !== "devnet"
+    ? <SavedReceipts key={protocolState.protocol.policyId} policy={protocolState.protocol.policyId} /> : null;
   if (session === null) {
     return (
-      <section className="container page">
+      <section className="container page stack-md">
+        {saved}
         <Empty
           headingLevel={1}
           spec={SAMPLE}
@@ -107,7 +111,7 @@ export function DashboardView({
         />
       ) : mine.length === 0 ? (
         <Empty
-          title="An empty lot, for now"
+          title="No active campaigns for this wallet"
           action={
             <div className="row-actions">
               <a className="btn btn--primary btn--md" href="#/campaigns">
@@ -180,16 +184,17 @@ export function DashboardView({
         </>
       )}
 
+      {saved}
       <section className="approver-key" aria-labelledby="approver-key-title">
         <div>
           <h2 id="approver-key-title" className="section-title">
             Signing for someone?
           </h2>
-          <p>Send them your key. They send you payments to sign.</p>
+          <p>Share only your public payment key hash with the sponsor. Never share your recovery phrase or signing key.</p>
         </div>
         <div className="row-actions">
           {session.paymentKeyHash ? (
-            <CopyButton value={session.paymentKeyHash} label="Copy my key" />
+            <CopyButton value={session.paymentKeyHash} label="Copy public key hash" />
           ) : null}
           <a className="link" href="#/cosign">
             Sign a payment

@@ -17,6 +17,7 @@ import { CampaignPicture, type FloorLabel } from "../components/campaign/Campaig
 import { campaignInvolvement, walletIdentity } from "../components/campaign/campaignRoles";
 import { CampaignStory } from "../components/campaign/CampaignStory";
 import { ClosureReceipt } from "../components/campaign/ClosureReceipt";
+import { SaveReceipt } from "../components/campaign/SavedReceipts";
 import { computeContributionBounds, computeMilestoneSchedule } from "../components/campaign/campaignViewModel";
 import { ContributePanel, parseUnits } from "../components/campaign/ContributePanel";
 import { PayMilestonePanel } from "../components/campaign/PayMilestonePanel";
@@ -152,6 +153,10 @@ export function CampaignDetailView({
       <ClosedCampaign live={closure.live} action={closure.action}>
         <ClosureReceipt receipt={closure} plan={providerPlan} archived={data.archived} />
         <CopyButton value={campaignLink(campaignId, protocolState)} label="Copy receipt link" />
+        {protocolState.status === "ready" && (
+          <SaveReceipt key={protocolState.protocol.policyId} policy={protocolState.protocol.policyId}
+            id={closure.live.id} title={closure.live.campaign.terms.title} />
+        )}
       </ClosedCampaign>
     );
   }

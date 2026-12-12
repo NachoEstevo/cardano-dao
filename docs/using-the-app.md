@@ -79,9 +79,16 @@ and collateral. The reserve stays in the campaign until it closes.
 
 Open **Dashboard** with your wallet connected to see live campaigns you sponsor,
 back, develop for, or approve. **Up next** links to actions your wallet can take,
-such as checking a milestone or getting an eligible refund. **Copy my key**
+such as checking a milestone or getting an eligible refund. **Copy public key hash**
 copies your public payment key hash to share with a sponsor who wants to name you
-as an approver.
+as an approver. Never share your recovery phrase or signing key.
+
+After a campaign closes, it leaves the live list. Open the confirmed Preprod
+receipt and choose **Save receipt** to keep a shortcut in **Dashboard**. This
+stores only the public campaign title and ID under the current deployment in
+this browser. Anyone using the same browser profile can see these shortcuts,
+even without a wallet. Choose **Remove** to forget a link on this device.
+It stays public on chain. If storage is disabled, use **Copy receipt link**.
 
 ## Review a payment before signing
 

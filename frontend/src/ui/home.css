@@ -280,6 +280,20 @@
   margin-top: var(--space-12);
 }
 
+.saved-receipt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding-block: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.saved-receipt .mono {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
 .task {
   display: flex;
   align-items: center;

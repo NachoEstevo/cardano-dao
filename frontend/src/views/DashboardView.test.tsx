@@ -135,8 +135,10 @@ describe("DashboardView", () => {
     expect(html).toContain("Mine twice");
     expect(html).toContain("Sponsor, Approver");
     expect(render(MY_WALLET, [campaign("11", "Not mine", 40, {})])).toContain(
-      "An empty lot, for now",
+      "No active campaigns for this wallet",
     );
+    expect(html).toContain("Copy public key hash");
+    expect(html).toContain("Never share your recovery phrase");
   });
 
   it("puts money that can move now first, then the closest deadline", () => {
