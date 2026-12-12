@@ -1,8 +1,7 @@
 import { serializeData } from "@meshsdk/core";
 import { bool, decodeKeyAddress, decodeTextBytes, fields, hash, lovelace, type PlutusJson } from "./datum.js";
 import { getDeployment } from "./deployments.js";
-import { decodeSettings, holdsSettingsNft } from "./settings.js";
-import { type Read, type RecordTx, type StateHistory, stateHistory, verifyBurn, verifyOpening } from "./state-receipt.js";
+import { type Read, readMemberRules, type RecordTx, type StateHistory, stateHistory, verifyBurn, verifyOpening } from "./state-receipt.js";
 import {
   buyFromTreasury, type Invoice, joinTreasury, openTreasury, proposeInvoice, resolveInvoice,
   type Treasury, TREASURY_RESERVE, treasuryBalance, treasuryDatum, treasuryDecision, treasuryPayouts, voteOnInvoice,
@@ -52,25 +51,6 @@ function checkState(actual: Treasury, expected: Treasury) {
   if (serializeData(treasuryDatum(actual), "Mesh") !== serializeData(treasuryDatum(expected), "Mesh")) {
     throw new Error("Treasury terms, balances or votes differ from the signed action.");
   }
-}
-
-/** Read Settings at the exact outpoint referenced by Open, even if the
- * operator has paused new treasuries since then. */
-async function verifySettings(
-  tx: RecordTx, protocol: TreasuryProtocol, lookup: (hash: string) => Promise<RecordTx>,
-) {
-  const script = getDeployment("preprod")!.treasury?.referenceScript;
-  const refs = (tx.body.referenceInputs ?? []).filter(r =>
-    !(script && r.txId === script.txHash && r.index === script.outputIndex));
-  if (refs.length > 8) throw new Error("Too many references to replay this opening.");
-  for (const ref of refs) {
-    const source = await lookup(ref.txId);
-    const out = source.outputs[ref.index];
-    if (!out?.output.plutusData || !holdsSettingsNft(out, protocol.settings)) continue;
-    if (!decodeSettings(out.output.plutusData, 0).state.rules.open) throw new Error("Settings did not allow opening.");
-    return;
-  }
-  throw new Error("Cannot authenticate the treasury's opening Settings reference.");
 }
 
 function authorized(tx: RecordTx, key: PlutusJson) {
@@ -126,13 +106,13 @@ function verifyStep(tx: RecordTx, before: Treasury, after: Treasury): TreasuryEv
 }
 
 async function replay(protocol: TreasuryProtocol, id: string, history: StateHistory): Promise<TreasuryHistory> {
-  const { opened, states, lookup } = history;
+  const { opened, states } = history;
   const [opening] = states;
   let treasury = stateOf(opening, protocol, id);
   const member = treasury.joined[0];
   const { start, end } = verifyOpening(opening, protocol.policyId, id, member);
   checkState(treasury, openTreasury(treasury.terms, start, end));
-  await verifySettings(opening, protocol, lookup);
+  await readMemberRules(protocol, getDeployment("preprod")!.treasury?.referenceScript, opening, history);
   const balance = treasuryBalance(treasury);
   const events: TreasuryEvent[] = [{
     txHash: opened, fee: opening.body.fee, action: "open", member, amount: balance - TREASURY_RESERVE, balance,

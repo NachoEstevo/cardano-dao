@@ -20,7 +20,7 @@ export function ensureTestDeployment(protocol: StateScript, network: NetworkInpu
  * value is an error, since hiding it could make a live contract look closed. */
 export async function listMemberStates<P extends StateScript, T extends { id: string }>(
   provider: IFetcher, protocol: P, requested: string | undefined,
-  kind: "club" | "treasury", parse: (utxo: UTxO, protocol: P) => T | null,
+  kind: "club" | "treasury" | "venture", parse: (utxo: UTxO, protocol: P) => T | null,
 ): Promise<T[]> {
   const id = requested?.toLowerCase();
   if (id !== undefined && !/^[a-f0-9]{64}$/.test(id)) throw new Error(`Invalid ${kind} ID.`);

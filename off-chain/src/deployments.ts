@@ -26,6 +26,8 @@ export type NetworkDeployment = {
   club?: { scriptHash: string; referenceScript: ReferenceScriptLocation };
   /** Fixed-term member treasury anchored to the same Settings instance. */
   treasury?: { scriptHash: string; referenceScript?: ReferenceScriptLocation };
+  /** Backer projects bind the sales split before accepting funds. */
+  venture?: { scriptHash: string; referenceScript?: ReferenceScriptLocation };
 };
 
 /** Result of comparing a locally compiled script hash against a deployment. */
@@ -55,6 +57,9 @@ export const DEPLOYMENTS: Readonly<Record<PublicNetwork, NetworkDeployment | nul
     },
     scriptHash: "932757e8b54472757783d56f139d693419b038a09b6946754ce479f8",
     referenceScript: { txHash: "78f039529fb5dc4ca56881fea9efc766f0cf45705745af77e2a00452c2f5fbe5", outputIndex: 0 },
+    venture: {
+      scriptHash: "b5a8f9374de0d14d6c7d380c6243aeab7ab416fc8f843465ac760aed",
+    },
     treasury: {
       scriptHash: "c526241d07dcc6efd72daa48cc6fb5a5bb4c8514e5cac386afd69de5",
       referenceScript: { txHash: "8c03d5a1ad617f4d14ff7ed816db6114a32ba1d71a2cd598e4e54414cae0cf7a", outputIndex: 0 },

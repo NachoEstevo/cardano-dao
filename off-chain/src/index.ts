@@ -28,3 +28,7 @@ export * from "./treasury-protocol.js";
 export * from "./treasury-receipt.js";
 export { StateAlreadySettled } from "./state-receipt.js";
 export * from "./treasury-transactions.js";
+export * from "./venture.js";
+export * from "./venture-protocol.js";
+export * from "./venture-receipt.js";
+export * from "./venture-transactions.js";

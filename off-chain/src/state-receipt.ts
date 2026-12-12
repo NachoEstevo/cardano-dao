@@ -1,7 +1,9 @@
 import { core, networkConfig, signedKeyHashes, timeAt } from "@meshsdk/core";
 import { bytes, fields, nonNegativeInt, parseDatum } from "./datum.js";
+import type { ReferenceScriptLocation } from "./deployments.js";
 import { isAdaPayout } from "./payment-proof.js";
 import { campaignTokenName } from "./protocol.js";
+import { decodeSettings, holdsSettingsNft, type SettingsRef } from "./settings.js";
 
 const digest = /^[0-9a-f]{64}$/;
 const preprod = networkConfig("preprod");
@@ -73,6 +75,26 @@ async function inspect(record: StateRecord) {
   };
 }
 
+/** Use the Settings output referenced at opening, even if the operator has
+ * paused new projects or changed fees since then. */
+export async function readMemberRules(
+  protocol: { settings: SettingsRef }, reference: ReferenceScriptLocation | undefined,
+  opening: RecordTx, history: StateHistory,
+) {
+  const refs = (opening.body.referenceInputs ?? []).filter(r =>
+    !(reference && r.txId === reference.txHash && r.index === reference.outputIndex));
+  if (refs.length > 8) throw new Error("Too many references to replay this opening.");
+  for (const ref of refs) {
+    const source = await history.lookup(ref.txId);
+    const out = source.outputs[ref.index];
+    if (!out?.output.plutusData || !holdsSettingsNft(out, protocol.settings)) continue;
+    const rules = decodeSettings(out.output.plutusData, 0).state.rules;
+    if (!rules.open) throw new Error("Settings did not allow opening.");
+    return rules;
+  }
+  throw new Error("Cannot authenticate the opening Settings reference.");
+}
+
 export function verifyOpening(tx: RecordTx, policy: string, id: string, signer: string) {
   const [seed] = fields(tx.mint(), 1);
   const [seedHash, seedIndex] = fields(seed, 2);
@@ -102,7 +124,7 @@ export class StateAlreadySettled extends Error {}
 
 /** Locate a unique mint even when a burn has already been indexed. */
 export async function mintHistory(
-  read: Read, kind: "campaign" | "club" | "treasury", policy: string, id: string,
+  read: Read, kind: "campaign" | "club" | "treasury" | "venture", policy: string, id: string,
 ) {
   if (typeof id !== "string" || !digest.test(id)) throw new Error(`Invalid ${kind} ID.`);
   const history = await read<{
@@ -145,7 +167,7 @@ export function verifyStateTransaction(tx: RecordTx, unit: string, closing = fal
 /** Only spend redeemers pointing to output zero link the history. Never infer
  * an ordering from the indexer's response, transaction timestamps or fees. */
 export async function stateHistory(
-  read: Read, kind: "club" | "treasury", policy: string, id: string, activeTx?: string,
+  read: Read, kind: "club" | "treasury" | "venture", policy: string, id: string, activeTx?: string,
 ): Promise<StateHistory | null> {
   const history = await mintHistory(read, kind, policy, id);
   if (!history) return null;
