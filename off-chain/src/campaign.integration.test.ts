@@ -8,6 +8,7 @@ import {
   guard,
   MeshWallet,
   mint,
+  type NetworkInput,
   output,
   slotAt,
   spend,
@@ -52,6 +53,8 @@ import {
   refundRedeemer,
   submitSignedTx,
 } from "./transactions.js";
+import { getTreasury, type LiveTreasury, resolveTreasuryProtocol } from "./treasury-protocol.js";
+import { buildOpenTreasuryTx, buildTreasuryTx, type TreasuryAction } from "./treasury-transactions.js";
 
 // End-to-end live Yaci DevKit integration suite for the campaign validator:
 // 1. Launch Settings + publish reference script at the campaign address.
@@ -67,6 +70,8 @@ import {
 //    250 / 740 ada + reserve).
 // 5. The club survives campaign closure. Both members approve a grant, then
 //    a bystander settles the round and burns its token.
+// 6. In parallel with the campaign deadlines, two independent treasuries
+//    reach expiry. One pays an invoice and the other refunds its founder.
 //
 // Gated on INDEXER_URL (devnet) AND presence of the `campaign` validator in the
 // bundled blueprint so unit runs and starter-blueprint builds skip cleanly.
@@ -187,6 +192,99 @@ function expectPayout(utxos: UTxO[], index: number, address: string, amount: big
   expect(output.amount).toMatchObject([{ unit: "lovelace", quantity: amount.toString() }]);
 }
 
+async function startTreasuries(
+  provider: YaciProvider, network: NetworkInput, settings: ProtocolSettings,
+  { owner, ana, bruno, customer, reviewer, bystander }: {
+    owner: Actor; ana: Actor; bruno: Actor; customer: Actor; reviewer: Actor; bystander: Actor;
+  },
+) {
+  const protocol = resolveTreasuryProtocol(settings.ref);
+  const publication = await buildPublishScriptTx({ provider, network, protocol, payer: owner.wallet });
+  const txHash = await signAndConfirm(provider, publication.built, protocol.address);
+  const referenceScriptUtxo = await findReferenceScript(provider, protocol, { txHash, outputIndex: 0 });
+  expect(referenceScriptUtxo?.input.txHash).toBe(txHash);
+  const context = { provider, network, protocol, referenceScriptUtxo };
+
+  async function confirmState(built: BuiltTx, id: string) {
+    const hash = await signAndConfirm(provider, built, protocol.address);
+    const live = await getTreasury(provider, protocol, id);
+    if (!live) throw new Error(`Expected live treasury ${id}`);
+    expect(live.utxo.input).toEqual({ txHash: hash, outputIndex: 0 });
+    return live;
+  }
+
+  async function open(name: string) {
+    const fundingDeadline = (await chainTime(provider)) + 60_000;
+    const tx = await buildOpenTreasuryTx({
+      ...context, payer: ana.wallet,
+      terms: {
+        name, purpose: "Maintain the integration", offer: "Installation",
+        members: [{ refundTo: ana.address, units: 25 }, { refundTo: bruno.address, units: 75 }],
+        unitPrice: ADA, price: 20n * ADA, maxInvoice: 15n * ADA, spendLimit: 25n * ADA,
+        fundingDeadline, voteWindow: 120_000, closesAt: fundingDeadline + 240_000,
+      },
+    });
+    const live = await confirmState(tx.built, tx.summary.treasuryId);
+    expect(live.lovelace).toBe(40n * ADA);
+    return live;
+  }
+
+  async function advance(live: LiveTreasury, actor: Actor, action: Exclude<TreasuryAction, { action: "settle" }>) {
+    const tx = await buildTreasuryTx({ ...context, live, payer: actor.wallet, ...action });
+    return confirmState(tx.built, live.id);
+  }
+
+  async function settle(live: LiveTreasury) {
+    const tx = await buildTreasuryTx({ ...context, live, payer: bystander.wallet, action: "settle" });
+    const hash = await signAndConfirm(provider, tx.built, ana.address);
+    const payouts = await provider.fetchUTxOs(hash);
+    expectPayout(payouts, 0, ana.address, 15n * ADA);
+    expect(tx.built.prototype.body.mint).toEqual({ [protocol.policyId]: { [live.id]: "-1" } });
+    expect(payouts.some(u => u.output.amount.some(a => a.unit === live.unit))).toBe(false);
+    expect(await getTreasury(provider, protocol, live.id)).toBeNull();
+    return payouts;
+  }
+
+  const first = await open("Integration DAO");
+  const funded = await advance(first, bruno, { action: "join", member: bruno.keyHash });
+  expect(funded.lovelace).toBe(115n * ADA);
+  const sold = await advance(funded, customer, { action: "buy" });
+  expect(sold.lovelace).toBe(135n * ADA);
+  expect(sold.treasury.sales).toBe(1);
+  let voted = await advance(sold, ana, {
+    action: "propose",
+    invoice: {
+      proposer: ana.keyHash, recipient: reviewer.address,
+      title: "Review", evidence: "Compatibility report", amount: 10n * ADA,
+    },
+  });
+  for (const member of [ana, bruno]) {
+    voted = await advance(voted, member, { action: "vote", voter: member.keyHash, approve: true });
+  }
+  expect(voted.treasury.pending?.ballots).toEqual([
+    { voter: bruno.keyHash, approve: true }, { voter: ana.keyHash, approve: true },
+  ]);
+  const incomplete = await open("Missing second member");
+
+  return async function finishTreasuries() {
+    await waitUntil(provider, incomplete.treasury.terms.fundingDeadline + 1_000);
+    const refunds = await settle(incomplete);
+    expectPayout(refunds, 1, ana.address, 25n * ADA);
+    expect(sumToAddress(refunds, bruno.address)).toBe(0n);
+
+    await waitUntil(provider, voted.treasury.pending!.voteClose + 1_000);
+    const paid = await advance(voted, bystander, { action: "resolve" });
+    expectPayout(await provider.fetchUTxOs(paid.utxo.input.txHash), 1, reviewer.address, 10n * ADA);
+    expect(paid.lovelace).toBe(125n * ADA);
+    expect(paid.treasury).toMatchObject({ spent: 10n * ADA, pending: null });
+
+    await waitUntil(provider, paid.treasury.terms.closesAt + 1_000);
+    const payouts = await settle(paid);
+    expectPayout(payouts, 1, ana.address, 27_500_000n);
+    expectPayout(payouts, 2, bruno.address, 82_500_000n);
+  };
+}
+
 /**
  * Assert that a transaction error came from Plutus script execution failure
  * (not a Phase-1 fee, input, validity interval, or missing witness error).
@@ -205,7 +303,7 @@ function expectScriptRejection(error: unknown, label: string): void {
 }
 
 (canRun ? describe : describe.skip)("Campaign protocol on a live Yaci devnet", () => {
-  it("settles competing contributions and refunds, pays milestones, settles a club and rejects all 3 theft attacks on chain", async () => {
+  it("settles competing contributions and refunds, pays milestones, settles a club and two treasuries and rejects all 3 theft attacks on chain", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
 
     // Create distinct actors for every protocol role.
@@ -276,6 +374,11 @@ function expectScriptRejection(error: unknown, label: string): void {
     });
     expect(refScriptUtxo).not.toBeNull();
     expect(refScriptUtxo!.input.txHash).toBe(publishHash);
+
+    // Let the treasury term run during the existing campaign and club waits.
+    const finishTreasuries = await startTreasuries(provider, network, settings, {
+      owner, ana, bruno, customer, reviewer, bystander,
+    });
 
     const baseTerms = (
       title: string,
@@ -819,5 +922,7 @@ function expectScriptRejection(error: unknown, label: string): void {
     expect(settlement.built.prototype.body.mint).toEqual({ [clubProtocol.policyId]: { [clubId]: "-1" } });
     expect(payouts.some(u => u.output.amount.some(a => a.unit === round.unit))).toBe(false);
     expect(await getClub(provider, clubProtocol, clubId)).toBeNull();
+
+    await finishTreasuries();
   }, 720_000);
 });

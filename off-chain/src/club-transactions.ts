@@ -1,7 +1,6 @@
 import {
   type BuiltTx, type Data, guard, mConStr0, mConStr1, mConStr2, mint,
-  networkConfig, output, referenceInput, serializeData, slotAt, spend, timeAt,
-  TxBuilder, type TxPart, validity,
+  referenceInput, serializeData, spend, TxBuilder, type TxPart,
 } from "@meshsdk/core";
 import { encodeCampaignDatum, nextMilestone } from "./campaign.js";
 import {
@@ -10,11 +9,11 @@ import {
 } from "./club.js";
 import { assertClubDeployment, type ClubProtocol, type LiveClub, parseLiveClub } from "./club-protocol.js";
 import { encodeBool, parseAddress } from "./datum.js";
+import { buildMemberPayments, memberSeed, windowFor } from "./member-transaction.js";
 import { type LiveCampaign, campaignTokenName, parseLiveCampaign } from "./protocol.js";
 import { chainTime } from "./settings.js";
 import {
-  type StateTxContext, closeMintRedeemer, createMintRedeemer, defaultTxTtlMs,
-  resolveScriptInput, roundValidityInward,
+  type StateTxContext, closeMintRedeemer, createMintRedeemer, resolveScriptInput,
 } from "./transactions.js";
 
 export type ClubTxContext = StateTxContext & { protocol: ClubProtocol };
@@ -47,58 +46,17 @@ export type BuiltClubTx = {
   };
 };
 
-function windowFor(ctx: ClubTxContext, now: number, earliest?: number, deadline?: number) {
-  const config = networkConfig(ctx.network);
-  const start = timeAt(config, slotAt(config, now, "down"));
-  const bounds = roundValidityInward({
-    from: Math.max(start, earliest ?? start),
-    until: Math.min(now + defaultTxTtlMs(ctx.network), deadline ?? Infinity),
-  }, ctx.network);
-  if (bounds.from! > now || bounds.until! <= now) {
-    throw new Error("This club action is not available at the current chain tip.");
-  }
-  return { from: bounds.from!, until: bounds.until!, part: validity({
-    invalidBefore: bounds.invalidBefore!, invalidHereafter: bounds.invalidHereafter!,
-  }) };
-}
-
-function stateOutput(protocol: ClubProtocol, id: string, club: Club) {
-  return output({
-    address: protocol.address,
-    value: { lovelace: clubBalance(club), [protocol.policyId + id]: 1n },
-    datum: { type: "inline", data: clubDatum(club) },
-  });
-}
-
 async function finish(
   ctx: ClubTxContext, builder: TxBuilder, parts: TxPart[],
   window: ReturnType<typeof windowFor>, payouts: Transfer[],
   summary: Pick<BuiltClubTx["summary"], "action" | "clubId" | "campaignId" | "nextClub">,
 ): Promise<BuiltClubTx> {
   const { nextClub, clubId } = summary;
-  const recipients: Transfer[] = [];
-  if (nextClub) {
-    parts.push(stateOutput(ctx.protocol, clubId, nextClub));
-    recipients.push({ role: "club", address: ctx.protocol.address, lovelace: clubBalance(nextClub) });
-  }
-  for (const p of payouts) {
-    parts.push(output({ address: p.address, value: { lovelace: p.lovelace } }));
-    recipients.push(p);
-  }
-  const built = await builder.build([...parts, window.part], { payer: ctx.payer });
-  for (const [i, expected] of recipients.entries()) {
-    const actual = built.outputs[i];
-    if (actual?.address !== expected.address || actual.value.lovelace !== expected.lovelace) {
-      throw new Error("The built transaction does not match the club's required payments.");
-    }
-  }
-  return {
-    built, txHash: built.txHash, cbor: built.tx,
-    summary: {
-      ...summary, recipients, fee: built.fee, closed: !nextClub,
-      validFrom: window.from, validUntil: window.until,
-    },
-  };
+  const tx = await buildMemberPayments<Transfer>(ctx, builder, parts, window, nextClub && {
+    id: clubId, datum: clubDatum(nextClub),
+    payment: { role: "club", address: ctx.protocol.address, lovelace: clubBalance(nextClub) },
+  }, payouts);
+  return { ...tx, summary: { ...tx.summary, ...summary } };
 }
 
 export async function buildOpenClubTx(
@@ -119,13 +77,7 @@ export async function buildOpenClubTx(
   const initial = openClub(project, terms, window.from, window.until);
   const builder = ctx.builder ?? new TxBuilder({ network: ctx.network, provider: ctx.provider });
   const developer = parseAddress(initial.terms.developer)!.payment.hash;
-  const payer = await builder.readPayer(ctx.payer);
-  const candidates = payer.utxos.filter(u => !u.script && parseAddress(u.address)?.payment.kind === "key");
-  // Prefer a large input so the wallet can keep a smaller one as collateral.
-  const chosen = candidates.sort((a, b) => a.value.lovelace > b.value.lovelace ? -1 :
-    a.value.lovelace < b.value.lovelace ? 1 : 0)[0];
-  if (!chosen) throw new Error("A funded wallet is required to open a club.");
-  const seed = { txHash: chosen.txHash, outputIndex: chosen.outputIndex };
+  const seed = await memberSeed(builder, ctx);
   const clubId = campaignTokenName(seed);
   const parts = [
     spend.pubKey({ utxo: seed }),

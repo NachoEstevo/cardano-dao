@@ -34,6 +34,7 @@ import {
 
 import { LANGUAGE_VERSION } from "./blueprint.js";
 import { assertClubDeployment, type ClubProtocol } from "./club-protocol.js";
+import { assertTreasuryDeployment, type TreasuryProtocol } from "./treasury-protocol.js";
 import {
   applyContribution,
   applyPayment,
@@ -581,8 +582,9 @@ export async function resolveScriptInput(ctx: StateTxContext): Promise<PlutusScr
   }
   if (ctx.referenceScriptUtxo !== undefined) {
     if (!isMatchingReferenceScriptUtxo(ctx.referenceScriptUtxo, ctx.protocol)) {
+      const script = "kind" in ctx.protocol ? "treasury" : "settings" in ctx.protocol ? "campaign" : "club";
       throw new Error(
-        `Provided reference script UTxO does not match ${"settings" in ctx.protocol ? "campaign" : "club"} script hash ${ctx.protocol.scriptHash}.`,
+        `Provided reference script UTxO does not match ${script} script hash ${ctx.protocol.scriptHash}.`,
       );
     }
     return { reference: ctx.referenceScriptUtxo, version: LANGUAGE_VERSION };
@@ -714,9 +716,10 @@ function assertTxIsValidFlag(txCbor: string): void {
  * Because the output holds no state token, it can never be spent.
  */
 export async function buildPublishScriptTx(
-  ctx: StateTxContext & { protocol: CampaignProtocol | ClubProtocol },
+  ctx: StateTxContext & { protocol: CampaignProtocol | ClubProtocol | TreasuryProtocol },
 ): Promise<BuiltCampaignTx> {
   if ("campaign" in ctx.protocol) assertClubDeployment(ctx.protocol, ctx.network, ctx.builder);
+  else if ("kind" in ctx.protocol) assertTreasuryDeployment(ctx.protocol, ctx.network, ctx.builder);
   const builder = resolveBuilder(ctx);
   const built = await builder.build(
     [

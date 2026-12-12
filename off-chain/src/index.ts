@@ -21,3 +21,7 @@ export * from "./payment-proof.js";
 export * from "./protocol.js";
 export * from "./settings.js";
 export * from "./transactions.js";
+export * from "./treasury.js";
+export * from "./treasury-protocol.js";
+export * from "./treasury-receipt.js";
+export * from "./treasury-transactions.js";

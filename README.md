@@ -61,12 +61,14 @@ with the [deployment registry](off-chain/src/deployments.ts) before signing.
 | --- | --- | --- |
 | Campaign | `addr_test1wzfjw4lgk4z8yaths02k7yuady6pnvpc5zdkj3n4fnj8n7qss73e0` | `932757e8b54472757783d56f139d693419b038a09b6946754ce479f8` |
 | Backer club | `addr_test1wqvvlaumgdvdh3qc4a3wjulzje48sxafam9daf7ymna5spge8qkjx` | `18cff79b4358dbc418af62e973e2966a781ba9eecadea7c4dcfb4805` |
+| Member treasury | `addr_test1wrzjvfqaqlwvdm7h9k4y3nr0kkjmkny9znju4sux4ltfmegeazq08` | `c526241d07dcc6efd72daa48cc6fb5a5bb4c8514e5cac386afd69de5` |
 | Settings | `addr_test1wz2gvu0he06xw5xzsnujwu4hhang446es68d5j62yn9qfrsvl4z9l` | `948671f7cbf46750c284f92772b7bf668ad759868eda4b4a24ca048e` |
 
 The [campaign script](https://preprod.cardanoscan.io/transaction/78f039529fb5dc4ca56881fea9efc766f0cf45705745af77e2a00452c2f5fbe5),
-[club script](https://preprod.cardanoscan.io/transaction/88dba3f95da61f735111d57075de71b6435b88d89a8be7375fcb0ba169f43553)
+[club script](https://preprod.cardanoscan.io/transaction/88dba3f95da61f735111d57075de71b6435b88d89a8be7375fcb0ba169f43553),
+[treasury script](https://preprod.cardanoscan.io/transaction/8c03d5a1ad617f4d14ff7ed816db6114a32ba1d71a2cd598e4e54414cae0cf7a)
 and [original Settings output](https://preprod.cardanoscan.io/transaction/13b2e05fc00fc6dec3641f732f4704a1dc692408d3be92846ff682a74b173f02)
-are at output index 0. Each campaign or club has its own asset name. Never
+are at output index 0. Each campaign, club or treasury has its own asset name. Never
 send funds directly to these addresses.
 
 ## What happens after a team delivers
@@ -89,6 +91,24 @@ and the local devnet. See the [limits and payout rules](spec/club.md).
 For an interactive test, open **Explore → Explore backer clubs**. To open a
 round, connect the developer wallet to a fully funded campaign with at
 least one paid and one pending milestone. [Wallet walkthrough](docs/using-the-app.md#backer-clubs)
+
+## Running a shared service
+
+Two to eight teams can open a separate [member treasury](spec/treasury.md).
+Each deposits an agreed amount. If anyone misses the funding deadline, any
+wallet can send the deposits back. Once everyone joins, the treasury can
+charge a fixed price for a service and pay invoices. Two keys representing
+more than half the units must approve each invoice. The group can spend at
+most a quarter of the original target per invoice and half in total. Each
+member can propose once. Members cannot exit early.
+
+After expiry any wallet can resolve the last invoice and distribute the
+balance. The founder gets a separate 15 tADA reserve back. The treasury
+uses ContractsLibrary Settings for admission, the DAO winner function for
+votes and the Smart Wallet spending limit predicate for payouts. It does
+not deploy the complete DAO or Smart Wallet validators. A key can represent
+the same person as another key. Delivery, identity and future sales depend
+on the participants.
 
 ## How a campaign pays out
 
