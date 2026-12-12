@@ -134,6 +134,40 @@ approvals are present, select **Send it**.
 **Refund everyone early** also requires the campaign's quorum. Once a refund
 is due, any wallet with enough funds for the fee and collateral can submit it.
 
+## Backer clubs
+
+1. Select **Explore → Explore backer clubs** or [compare the two archived
+   rounds](https://rally-cardano-preprod.vercel.app/#/clubs) without connecting a wallet. The
+   [transaction log](club-preprod.md) explains what each test wallet did.
+2. **Builder.** After a first milestone payment, open the original campaign
+   with the developer wallet and choose **Open a backer club** before the
+   next deadline. At least one milestone must remain unpaid. Use 2–8 original
+   members with distinct payment keys, different from the developer's.
+   Enter a service, price, treasury amount, one proposed expense, its
+   recipient, the amount and two UTC deadlines. Check your separate 10 tADA
+   reserve and the full list of members before signing. Share the exact
+   club link. A campaign can have more than one club.
+3. **Customer.** Review the offer, price, seller and treasury split. A purchase
+   pays the seller immediately. Delivery is a matter of trust. Buyers have
+   no automatic refund or vote. Only transactions through this club count.
+4. **Member.** Open **Dashboard** to see your live clubs. Voting begins once
+   sales close. The treasury must cover four times the proposed expense.
+   Review its recipient before choosing yes or no. The latest confirmed
+   ballot for each key counts. Changing a vote costs another network fee.
+   Approval requires two keys and more than half of all units. One person
+   can control several keys.
+5. **Anyone.** Once voting closes, review settlement. Verify every output
+   and pay the network fee to send all payouts together. Without a qualifying
+   vote the entire treasury goes to the members. With no sales, only the
+   seller's reserve returns. Reopen the same link for the signed history
+   and CSV. An indexer can take time to show the burn.
+
+If the network response is lost, keep the original transaction ID. This tab
+can recover a pending club check after a reload when session storage works.
+It cannot coordinate across tabs or devices. After expiry, check both wallet
+history and the explorer before clearing the warning. A transaction may
+already have paid before expiry.
+
 ## Read the transaction status
 
 | Status in the app | What to do |

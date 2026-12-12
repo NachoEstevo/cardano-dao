@@ -2,6 +2,7 @@ import type { UTxO } from "@meshsdk/core";
 import type {
   Blueprint,
   BuiltCampaignTx,
+  BuiltClubTx,
   CampaignProtocol,
   DeploymentVerification,
   LiveCampaign,
@@ -423,7 +424,7 @@ export async function loadCampaignChain(plan: ProviderPlan, wallet: ConnectedWal
 }
 
 export async function submitCampaignTx(params: {
-  readonly tx: BuiltCampaignTx;
+  readonly tx: BuiltCampaignTx | BuiltClubTx;
   readonly provider: MeshChainProvider;
   readonly wallet: ConnectedWalletSession;
   readonly summary: TxSummary;

@@ -1,5 +1,6 @@
 import type { LiveCampaign } from "cardao-build-off-chain";
 
+import { clubCampaign } from "../chain/clubs";
 import type { ProviderPlan } from "../chain/config";
 import { adaUnitForNetwork, formatSpan, sanitizeOnChainText } from "../chain/format";
 import type { ResolvedProtocolState } from "../chain/protocol";
@@ -10,6 +11,7 @@ import { campaignInvolvement, ROLE_LABELS, walletIdentity } from "../components/
 import { campaignTask, sortTasks } from "../components/campaign/campaignTasks";
 import { SavedReceipts } from "../components/campaign/SavedReceipts";
 import { ChainProblem, PlotsLoading } from "../components/ChainState";
+import { ClubDashboard } from "../components/club/ClubDashboard";
 import { Empty } from "../components/Empty";
 import { Scene, Sky } from "../components/tower/Scene";
 import { Tower } from "../components/tower/Tower";
@@ -72,6 +74,7 @@ export function DashboardView({
   const campaigns = initialCampaigns ?? (result?.status === "ready" ? result.data : []);
   const error = result?.status === "error" ? result.error : null;
   const identity = walletIdentity(session);
+  const deployment = clubCampaign(providerPlan, protocolState);
   const mine = campaigns
     .map((live) => ({
       live,
@@ -184,6 +187,9 @@ export function DashboardView({
         </>
       )}
 
+      {deployment && identity && !session.isWrongNetwork && (
+        <ClubDashboard plan={providerPlan} campaign={deployment} identity={identity} now={now} />
+      )}
       {saved}
       <section className="approver-key" aria-labelledby="approver-key-title">
         <div>

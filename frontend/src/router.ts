@@ -4,6 +4,8 @@ export type AppRoute =
   | { readonly kind: "home"; readonly section: string | null }
   | { readonly kind: "campaigns" }
   | { readonly kind: "campaign"; readonly id: string }
+  | { readonly kind: "clubs" }
+  | { readonly kind: "club"; readonly id: string }
   | { readonly kind: "create" }
   | { readonly kind: "dashboard" }
   | { readonly kind: "cosign"; readonly fragment: string | null }
@@ -13,7 +15,7 @@ const COSIGN_FRAGMENT_PREFIX = "cosign=";
 
 /**
  * Parse a browser URL hash into a typed application route.
- * Recognizes `#/`, `#/campaigns`, `#/campaign/<id>`, `#/create`, `#/dashboard`,
+ * Recognizes `#/`, `#/campaigns`, `#/campaign/<id>`, `#/clubs`, `#/club/<id>`, `#/create`, `#/dashboard`,
  * `#/cosign`, and `#cosign=<base64url>` deep-links (preserving base64url case).
  */
 export function parseRoute(rawHash: string): AppRoute {
@@ -45,6 +47,9 @@ export function parseRoute(rawHash: string): AppRoute {
   if (normalized === "/campaigns") {
     return { kind: "campaigns" };
   }
+  if (normalized === "/clubs") return { kind: "clubs" };
+  const club = /^\/club\/([0-9a-fA-F]{64})$/.exec(normalized);
+  if (club) return { kind: "club", id: club[1]!.toLowerCase() };
   if (normalized === "/create") {
     return { kind: "create" };
   }
@@ -77,6 +82,10 @@ export function routeToHash(route: AppRoute): string {
       return route.section ? `#${route.section}` : "#/";
     case "campaigns":
       return "#/campaigns";
+    case "clubs":
+      return "#/clubs";
+    case "club":
+      return `#/club/${route.id}`;
     case "campaign":
       return `#/campaign/${encodeURIComponent(route.id)}`;
     case "create":

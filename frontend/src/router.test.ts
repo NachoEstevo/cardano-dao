@@ -3,6 +3,14 @@ import { describe, expect, it } from "vitest";
 import { parseRoute, routeToHash } from "./router";
 
 describe("hash router", () => {
+  it("round-trips club IDs and refuses ambiguous links", () => {
+    const id = "AB".repeat(32);
+    expect(routeToHash(parseRoute("#/clubs"))).toBe("#/clubs");
+    expect(routeToHash(parseRoute(`#/club/${id}`))).toBe(`#/club/${id.toLowerCase()}`);
+    for (const ref of ["# /club", "#/club/test", `#/club/${id}/extra`, "#/club/%2F"]) {
+      expect(parseRoute(ref).kind).not.toBe("club");
+    }
+  });
   it("parses overview routes and in-page anchors", () => {
     expect(parseRoute("")).toEqual({ kind: "home", section: null });
     expect(parseRoute("#")).toEqual({ kind: "home", section: null });

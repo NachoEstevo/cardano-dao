@@ -128,27 +128,12 @@ export async function readPreprodClosure(protocol: CampaignProtocol, id: string,
       throw new Error("Missing payment evidence.");
     }
     const hex = core.HexBlob.fromBytes(bytes);
-    if ((milestone <= notes.length && notes[milestone - 1] !== hex) || notes.slice(0, milestone - 1).includes(hex)) {
-      throw new Error("Payment evidence does not match the campaign history.");
-    }
-    const split = lib.paymentSplit({ ...campaign, evidence: evidence.slice(0, milestone - 1) });
-    const pays = (i: number, address: string, amount: bigint) => {
-      const out = tx.body.outputs[i];
-      return out?.address === address && out.value.coins === amount && !out.value.assets?.size &&
-        !out.datum && !out.datumHash && !out.scriptReference;
-    };
-    if (!split || lib.unitsLeft(campaign) !== 0 || !pays(1, terms.developer, split.developer) ||
-        (split.fee && !pays(2, terms.feeTo, split.fee))) throw new Error("Unexpected milestone payment.");
-    const required = new Set<string>(tx.body.requiredExtraSignatures ?? []);
     const verified = new Set(await signedKeyHashes(tx.raw));
-    const verifiedApprovers = [...required].filter(k => terms.approvers.includes(k) && verified.has(k)).length;
-    if (verifiedApprovers < terms.quorum || [...required].some(k => !verified.has(k))) {
-      throw new Error("Missing or invalid payment approval.");
-    }
+    const payment = lib.verifyPaymentProof(campaign, milestone, hex, tx.body, verified);
     let note: string;
     try { note = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
     catch { note = `0x${hex}`; }
-    return { milestone, txHash: tx.hash, evidence: note, developer: split.developer, protocolFee: split.fee, verifiedApprovers };
+    return { milestone, txHash: tx.hash, evidence: note, ...payment };
   }
 
   // The last continuing output contains every earlier note. Fetch only its preceding

@@ -15,6 +15,13 @@ check the payment, evidence, signatures and refund.
 
 [Replay the five transactions](docs/milestone-preprod.md) · [Full refund example](docs/four-wallet-preprod.md) · [Deployment registry](off-chain/src/deployments.ts)
 
+**[Can a 75% backer spend alone?](https://rally-cardano-preprod.vercel.app/#/clubs)**
+Two teams paid for a reporting tool. The developer shared later sales with
+the backers. Compare [a vote by both members](https://rally-cardano-preprod.vercel.app/#/club/0e09be5afd76ad54a88395acebac5dd3b0d6d40868b73e9e4f5b749b75ec8908)
+with [a vote by the largest member alone](https://rally-cardano-preprod.vercel.app/#/club/52f7cff9626aa7d5c3a550a8f870a1ad68d585be52caf399dd3547528741ebfc).
+Both rounds settled on Preprod. Our team controlled the test wallets.
+[Follow the money and replay the two votes](docs/club-preprod.md).
+
 [Use the app](docs/using-the-app.md) · [Operate Preprod](docs/preprod.md) · [Campaign specification](spec/campaign.md) · [Project pitch (PDF)](pitch.pdf)
 
 [Release checklist, two-minute walkthrough and Mainnet gates](docs/release-plan.md)
@@ -75,6 +82,9 @@ Only purchases through the club count. A customer pays upfront and relies on
 the seller for delivery. The club grants no ownership or guaranteed income.
 The [transaction builders](off-chain/src/club-transactions.ts) are for Preprod
 and the local devnet. See the [limits and payout rules](spec/club.md).
+For an interactive test, open **Explore → Explore backer clubs**. To open a
+round, connect the developer wallet to a fully funded campaign with at
+least one paid and one pending milestone. [Wallet walkthrough](docs/using-the-app.md#backer-clubs)
 
 ## How a campaign pays out
 

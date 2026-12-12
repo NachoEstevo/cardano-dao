@@ -1,5 +1,11 @@
 import type { CampaignClosure } from "./campaignClosure";
 
+/** Only protocol identifiers and non-negative integer fields. Never export user-authored text. */
+export function ledgerRow(cells: (string | number | bigint)[]) {
+  if (cells.some(cell => !/^[a-zA-Z0-9_]*$/.test(String(cell)))) throw new Error("Invalid ledger field.");
+  return cells.join(",");
+}
+
 /** The verified receipt contains aggregate positions, not individual deposit transactions. */
 export function receiptLedger(receipt: CampaignClosure) {
   const { live, action, payments, outputs, closed } = receipt;
@@ -23,10 +29,7 @@ export function receiptLedger(receipt: CampaignClosure) {
   ];
   function row(entry: string, position: number | "", milestone: number | "", address: string,
     amount: bigint, includedTopUp: bigint | "", txHash: string) {
-    const cells = [live.id, entry, position, milestone, address, amount, includedTopUp, txHash];
-    // No free text, spreadsheet operators, separators or control characters in any cell.
-    if (cells.some(cell => !/^[a-zA-Z0-9_]*$/.test(String(cell)))) throw new Error("Invalid ledger field.");
-    lines.push(cells.join(","));
+    lines.push(ledgerRow([live.id, entry, position, milestone, address, amount, includedTopUp, txHash]));
   }
   positions.forEach((p, i) => row("contribution_position", i + 1, "", p.refundTo, p.contributed, "", ""));
   for (const p of payments) {

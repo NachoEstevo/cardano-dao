@@ -88,6 +88,9 @@ export function CampaignsListView({
         <h1 id="campaigns-title" className="page__title">
           Explore
         </h1>
+        {providerPlan.network === "preprod" && providerPlan.kind !== "devnet" ? (
+          <a className="link" href="#/clubs">Explore backer clubs</a>
+        ) : null}
         {error === null && stages.length > 1 ? (
           <div className="filter-bar" role="group" aria-label="Filter campaigns by stage">
             {[{ id: null, label: "All" }, ...stages].map(({ id, label }) => (

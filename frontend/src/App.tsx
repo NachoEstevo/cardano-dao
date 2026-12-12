@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getActiveProviderPlan } from "./chain/config";
 import {
@@ -15,13 +15,16 @@ import { SiteHeader, TabBar } from "./components/SiteHeader";
 import { WalletDialog } from "./components/WalletDialog";
 import { useHashRoute, type AppRoute } from "./router";
 import { Button, Notice } from "./ui";
-import { CampaignDetailView } from "./views/CampaignDetailView";
 import { CampaignsListView } from "./views/CampaignsListView";
-import { CosignView } from "./views/CosignView";
-import { CreateCampaignView } from "./views/CreateCampaignView";
 import { DashboardView } from "./views/DashboardView";
 import { HomeView } from "./views/HomeView";
 import { useWallet } from "./wallet/useWallet";
+
+// Keep the transaction forms and receipt readers out of the public landing page.
+const CampaignDetailView = lazy(() => import("./views/CampaignDetailView").then(m => ({ default: m.CampaignDetailView })));
+const ClubsView = lazy(() => import("./views/ClubsView").then(m => ({ default: m.ClubsView })));
+const CosignView = lazy(() => import("./views/CosignView").then(m => ({ default: m.CosignView })));
+const CreateCampaignView = lazy(() => import("./views/CreateCampaignView").then(m => ({ default: m.CreateCampaignView })));
 
 type ThemeChoice = "system" | "light" | "dark";
 
@@ -55,6 +58,9 @@ export function getRouteDocumentTitle(route: AppRoute): string {
       return "Live campaigns | Cardao Build";
     case "campaign":
       return "Campaign detail | Cardao Build";
+    case "clubs":
+    case "club":
+      return "Backer clubs | Cardao Build";
     case "create":
       return "Create a campaign | Cardao Build";
     case "dashboard":
@@ -155,8 +161,8 @@ export function App() {
   const routeKey =
     route.kind === "home"
       ? `home:${route.section ?? ""}`
-      : route.kind === "campaign"
-        ? `campaign:${route.id}`
+      : route.kind === "campaign" || route.kind === "club"
+        ? `${route.kind}:${route.id}`
         : route.kind === "cosign"
           ? `cosign:${route.fragment ?? ""}`
           : route.kind === "not-found"
@@ -210,7 +216,7 @@ export function App() {
       ? `Local devnet (${providerPlan.network})`
       : `Cardano ${providerPlan.network.charAt(0).toUpperCase()}${providerPlan.network.slice(1)}`;
 
-  const section = route.kind === "campaign" ? "campaigns" : route.kind;
+  const section = ["campaign", "club", "clubs"].includes(route.kind) ? "campaigns" : route.kind;
   const wrongNetwork = wallet.session?.isWrongNetwork === true;
   const openWalletDialog = useCallback(() => setWalletDialogOpen(true), []);
   // On a phone, the bottom of a campaign belongs to its own action.
@@ -266,6 +272,7 @@ export function App() {
           </div>
         ) : null}
 
+        <Suspense fallback={<p className="container page" role="status">Loading page…</p>}>
         {route.kind === "home" ? (
           <HomeView
             providerPlan={providerPlan}
@@ -280,6 +287,15 @@ export function App() {
             onApplyProtocolOverride={handleApplyProtocolOverride}
             runtimeProviderKey={runtimeDemeterKey}
             onApplyProviderKey={setRuntimeDemeterKey}
+          />
+        ) : route.kind === "clubs" || route.kind === "club" ? (
+          <ClubsView
+            key={routeKey}
+            id={route.kind === "club" ? route.id : undefined}
+            providerPlan={providerPlan}
+            protocolState={protocolState}
+            wallet={wallet}
+            onOpenWalletDialog={openWalletDialog}
           />
         ) : route.kind === "campaign" ? (
           <CampaignDetailView
@@ -337,6 +353,7 @@ export function App() {
             />
           </section>
         )}
+        </Suspense>
       </main>
 
       <SiteFooter

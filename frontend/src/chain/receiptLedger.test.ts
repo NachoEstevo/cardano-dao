@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { readPreprodClosure, type ReceiptReader } from "./campaignClosure";
 import { workedReceiptId } from "./campaignLink";
 import { receiptLedger } from "./receiptLedger";
+import { clubDemoProject } from "./clubs";
 
 const archives = import.meta.glob<Record<string, unknown[]>>("./receipts/*.json", { eager: true, import: "default" });
 const protocol = resolveCampaignProtocol({ settings: settingsRefFor(getDeployment("preprod")!.settings, 0), networkId: 0 });
@@ -35,6 +36,21 @@ it("exports the worked example by position, separating closing expenses from con
     `${id},closing_network_fee,,,,299302,,${receipt.closed}`,
     "",
   ]);
+});
+
+it("replays the completed source project for both club rounds", async () => {
+  const receipt = await archived(clubDemoProject);
+  expect(receipt.action).toBe("pay");
+  expect(receipt.live.campaign.terms).toMatchObject({ quorum: 2 });
+  expect(receipt.live.campaign.terms.approvers).toHaveLength(3);
+  expect(receipt.payments.map(p => [p.verifiedApprovers, p.evidence])).toEqual([
+    [2, "https://github.com/NachoEstevo/cardano-dao/blob/579225ed561d826e6ed55d927d7d19bfc2e4ec91/docs/milestone-preprod.md"],
+    [2, "https://github.com/NachoEstevo/cardano-dao/blob/9692061be1ddc72e7b5777ad67bdf128c7d6734e/frontend/src/chain/receiptLedger.ts"],
+  ]);
+  const ledger = receiptLedger(receipt);
+  expect(ledger.positions.map(p => p.contributed)).toEqual([50_000_000n, 150_000_000n]);
+  expect(ledger).toMatchObject({ total: 200_000_000n, developer: 196_000_000n, fees: 4_000_000n,
+    returned: 0n, topUp: 0n, reserveReturned: 4_534_160n });
 });
 
 it.each([

@@ -7,6 +7,13 @@ Start with [the public receipt](https://rally-cardano-preprod.vercel.app/#/campa
 and [the wallet guide](using-the-app.md). All amounts in the demo are test ada.
 This is a Preprod prototype. No paying customer, audit or Mainnet deployment is claimed.
 
+The [completed project and two club settlements](club-preprod.md) now cover
+the successful path as well. Open [the comparison](https://rally-cardano-preprod.vercel.app/#/clubs)
+to see why a 75% backer could not authorize a grant alone. The seller set
+the terms before any customer paid. The original campaign and club reserves
+are separate. This is one scoped community decision, with no standing
+investment mandate.
+
 ## Decisions before submission
 
 The [official rules](https://alwaystrue.io/terms-hackathon) set the deadline at
@@ -17,8 +24,8 @@ personal details private.
 | When | Owner | Exit check | If it fails |
 | --- | --- | --- | --- |
 | Now | Team lead | Match the original kickoff receipt to the public repository and roster. Confirm each member registered. Check any repository rename with the organizers. | Escalate immediately. Current public visibility and the scaffold commit alone cannot prove timely entry or continuous visibility. |
-| Before freeze | Protocol | Match both deployed policies to the compiled blueprint. Replay the milestone payment, independent refund and [four-wallet refund](four-wallet-preprod.md). Verify block inclusion, signatures, amounts and the token burn. | Block release on a mismatch. Keep the last verified receipt available. |
-| Before freeze | App | Start from a clean checkout with the [README](../README.md) command. Open both receipts in a fresh browser without a wallet. Verify links, amounts, mobile wrapping and keyboard access. Check that the app distinguishes archived receipts from live data. | Use the last working deployment. Do not present a local simulation as a chain payment. |
+| Before freeze | Protocol | Check the Settings deployment and match campaign and club policies to the compiled blueprint. Replay the milestone payment, independent refund, [four-wallet refund](four-wallet-preprod.md) and [both club settlements](club-preprod.md). Verify block inclusion, signatures, amounts and token burns. | Block release on a mismatch. Keep the last verified receipt available. |
+| Before freeze | App | Start from a clean checkout with the [README](../README.md) command. Open the project and club receipts in a fresh browser without a wallet. Verify links, amounts, mobile wrapping and keyboard access. Check that the app distinguishes archived receipts from live data. | Use the last working deployment. Do not present a local simulation as a chain payment. |
 | 13 Dec, 12:00 ART | Release lead | Freeze a candidate. Record the full SHA. Require a green [CI run](https://github.com/NachoEstevo/cardano-dao/actions/workflows/ci.yml) on that SHA including build, frontend startup, validator tests and mandatory Yaci integration. Re-check the public app against that revision. | Revert or fix only blocking issues and repeat on the replacement SHA. |
 | 13 Dec, 14:00 ART | Team lead | Submit the registered repo, tested full SHA and optional public app URL through the [event form](https://alwaystrue.io/hackathon). Save confirmation privately. | Use the remaining hour to resolve delivery problems. Pushing to GitHub does not submit the entry. |
 | 14–15 Dec | Presenters | Check the shortlist on the 14th. Rehearse a recorded interview for the 15th. Keep [pitch.pdf](../pitch.pdf) in the submitted tree. | If no interview is requested, verify the PDF is in the repository by 15 Dec at 18:00 UTC. |
@@ -38,6 +45,13 @@ Use the existing receipt during the pitch. Live transactions depend on block
 production, wallet prompts and indexer latency. Rehearse with the network provider
 unavailable after loading the app. Keep the PDF and transaction links ready.
 The optional short demo is separate from the official submission.
+
+For a governance question, open the club comparison and allow 20 seconds.
+“Both sales brought in 100. Each time the builder got 60. In one club the
+member with 75 percent wanted to spend 10. That took a second key. Here
+are the two settlements.” Keep the commercial question visible. Ask a real
+maintainer whether they would route a follow-on sale through these terms and
+ask the customer what would make them comfortable paying upfront.
 
 ## Product validation
 

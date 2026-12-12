@@ -11,6 +11,7 @@ import {
 import { useChainRead } from "../chain/useChainRead";
 import { useNow } from "../chain/useNow";
 import { campaignLink } from "../chain/campaignLink";
+import { clubCampaign, clubDemoProject, loadClubProtocol } from "../chain/clubs";
 import { fetchReceiptRows, readPreprodClosure, type ReceiptReader } from "../chain/campaignClosure";
 import { computeCampaignOverview, type CampaignStageSummary } from "../components/CampaignCard";
 import { CampaignPicture, type FloorLabel } from "../components/campaign/CampaignPicture";
@@ -18,6 +19,7 @@ import { campaignInvolvement, walletIdentity } from "../components/campaign/camp
 import { CampaignStory } from "../components/campaign/CampaignStory";
 import { ClosureReceipt } from "../components/campaign/ClosureReceipt";
 import { SaveReceipt } from "../components/campaign/SavedReceipts";
+import { OpenClub } from "../components/club/OpenClub";
 import { computeContributionBounds, computeMilestoneSchedule } from "../components/campaign/campaignViewModel";
 import { ContributePanel, parseUnits } from "../components/campaign/ContributePanel";
 import { PayMilestonePanel } from "../components/campaign/PayMilestonePanel";
@@ -152,6 +154,9 @@ export function CampaignDetailView({
     return (
       <ClosedCampaign live={closure.live} action={closure.action}>
         <ClosureReceipt receipt={closure} plan={providerPlan} archived={data.archived} />
+        {campaignId === clubDemoProject && clubCampaign(providerPlan, protocolState) && (
+          <p><a className="link" href="#/clubs">Compare two club votes on this project's follow-on sales</a></p>
+        )}
         <CopyButton value={campaignLink(campaignId, protocolState)} label="Copy receipt link" />
         {protocolState.status === "ready" && (
           <SaveReceipt key={protocolState.protocol.policyId} policy={protocolState.protocol.policyId}
@@ -294,6 +299,10 @@ function OpenCampaign({
   const amount = (lovelace: bigint) => formatAda(lovelace, { unit });
   const overview = computeCampaignOverview(live.campaign, nowMs);
   const { stage } = overview;
+  const clubSource = stage.kind === "active" && overview.milestonesPaid > 0 && !refreshFailed
+    ? clubCampaign(providerPlan, protocolState) : null;
+  const readClub = useMemo(() => clubSource ? () => loadClubProtocol(clubSource) : null, [clubSource]);
+  const { result: club } = useChainRead(readClub);
   const milestones = computeMilestoneSchedule(live.campaign, nowMs);
   const bounds = computeContributionBounds(live.campaign);
 
@@ -475,6 +484,11 @@ function OpenCampaign({
           unit={unit}
           nowMs={nowMs}
         />
+        {club?.status === "ready" && (
+          <OpenClub key={live.id} source={live} protocol={club.data} providerPlan={providerPlan}
+            wallet={wallet} onOpenWalletDialog={onOpenWalletDialog} onRefresh={onRefresh} nowMs={nowMs} />
+        )}
+        {club?.status === "error" && <p role="alert">Unable to check the club deployment.</p>}
       </div>
     </article>
   );
