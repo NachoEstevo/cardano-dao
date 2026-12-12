@@ -33,13 +33,22 @@ function command(...args) {
   return execFileSync(aiken, args, { cwd: root, encoding: "utf8", windowsHide: true });
 }
 
+function campaignValidator(blueprint) {
+  const { validators } = JSON.parse(fs.readFileSync(blueprint));
+  const campaign = validators.filter(v => v.title.startsWith("campaign.campaign."));
+  assert.deepEqual(campaign.map(v => v.title).sort(),
+    ["campaign.campaign.else", "campaign.campaign.mint", "campaign.campaign.spend"]);
+  assert.equal(new Set(campaign.map(v => v.hash)).size, 1);
+  return campaign.find(v => v.title === "campaign.campaign.spend");
+}
+
 function applyScript() {
-  command("blueprint", "apply", "581c" + "bb".repeat(28), "-o", file("one.json"));
-  command("blueprint", "apply", "5820" + "73".repeat(32), "-i", file("one.json"), "-o", file("two.json"));
-  const { validators } = JSON.parse(fs.readFileSync(file("two.json")));
-  assert.equal(new Set(validators.map(v => v.hash)).size, 1);
-  return { hash: bytes(Buffer.from(validators[0].hash, "hex")),
-    script: bytes(Buffer.from(validators[0].compiledCode, "hex")) };
+  const apply = ["blueprint", "apply", "-m", "campaign", "-v", "campaign"];
+  command(...apply, "581c" + "bb".repeat(28), "-o", file("one.json"));
+  command(...apply, "5820" + "73".repeat(32), "-i", file("one.json"), "-o", file("two.json"));
+  const { hash, compiledCode } = campaignValidator(file("two.json"));
+  return { hash: bytes(Buffer.from(hash, "hex")),
+    script: bytes(Buffer.from(compiledCode, "hex")) };
 }
 
 function applied(hash, script) {
@@ -119,6 +128,20 @@ function simulate(wire) {
     file("tx"), file("inputs"), file("outputs")));
 }
 
+function checkBudget(sample, tx, script, count) {
+  assert.equal(fields(tx)[9].map.length, count);
+  const units = simulate(envelope(tx, script, Array(count).fill({ mem: 0, cpu: 0 })));
+  assert.equal(units.length, count);
+  const wire = envelope(tx, script, units);
+  assert.deepEqual(simulate(wire), units);
+  const mem = units.reduce((sum, r) => sum + r.mem, 0);
+  const cpu = units.reduce((sum, r) => sum + r.cpu, 0);
+  console.log(JSON.stringify({ sample, units, mem, cpu, bytes: wire.tx.length }));
+  assert(mem <= 12_250_000, `${sample} exceeds memory budget`);
+  assert(cpu <= 7_000_000_000, `${sample} exceeds CPU budget`);
+  assert(wire.tx.length <= 11_468, `${sample} exceeds transaction size budget`);
+}
+
 function reserveCheck(script) {
   const fixture = JSON.parse(command("export", "-m", "campaign/largest", "-n", "reserve_example", "-t", "silent"));
   fs.writeFileSync(file("reserve.hex"), fixture.compiledCode);
@@ -151,8 +174,7 @@ function reserveCheck(script) {
   assert.equal(payouts[0].coin + payouts[1].coin, input.coin);
   assert(payouts.every(p => p.coin >= p.minimum));
   assert.equal(fields(refund)[8].array.length, 0);
-  const units = simulate(envelope(refund, script, Array(2).fill({ mem: 0, cpu: 0 })));
-  assert.equal(units.length, 2);
+  checkBudget("Due Refund at minimum reserve", refund, script, 2);
   console.log(JSON.stringify({ oneUnitReserve: reserve, created, long, short, sufficient, input, payouts }));
 }
 
@@ -160,25 +182,14 @@ function check() {
   const script = applyScript();
   const exported = JSON.parse(command("export", "-m", "campaign/largest", "-n", "transaction_cbor", "-t", "silent"));
   fs.writeFileSync(file("fixtures.hex"), exported.compiledCode);
-  const blueprint = JSON.parse(fs.readFileSync(path.join(root, "plutus.json")));
-  assert.deepEqual(blueprint.validators.map(v => v.title).sort(),
-    ["campaign.campaign.else", "campaign.campaign.mint", "campaign.campaign.spend"]);
-  console.log(JSON.stringify({ blueprintBytes: blueprint.validators[0].compiledCode.length / 2,
+  const campaign = campaignValidator(path.join(root, "plutus.json"));
+  console.log(JSON.stringify({ blueprintBytes: campaign.compiledCode.length / 2,
     appliedBytes: script.script.bytes.length, flatBytes: Cbor.parse(script.script.bytes).bytes.length }));
   for (const [index, sample] of samples.entries()) {
     const { result } = JSON.parse(command("uplc", "eval", "-c", file("fixtures.hex"),
       "(con data (Constr " + index + " []))"));
     const tx = Cbor.parse(result.match(/#([0-9a-f]+)/)[1]);
-    const count = fields(tx)[9].map.length;
-    assert.equal(count, index < 2 ? 1 : 2);
-    const units = simulate(envelope(tx, script, Array(count).fill({ mem: 0, cpu: 0 })));
-    assert.equal(units.length, count);
-    const wire = envelope(tx, script, units);
-    assert.deepEqual(simulate(wire), units);
-    const mem = units.reduce((sum, r) => sum + r.mem, 0);
-    const cpu = units.reduce((sum, r) => sum + r.cpu, 0);
-    console.log(JSON.stringify({ sample, units, mem, cpu, bytes: wire.tx.length }));
-    assert(mem <= 12_250_000 && cpu <= 7_000_000_000 && wire.tx.length <= 11_468);
+    checkBudget(sample, tx, script, index < 2 ? 1 : 2);
   }
   reserveCheck(script);
 }

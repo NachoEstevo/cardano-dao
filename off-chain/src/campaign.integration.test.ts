@@ -33,6 +33,7 @@ import {
   getCampaign,
   hasCampaignValidator,
   listCampaigns,
+  type LiveCampaign,
   resolveCampaignProtocol,
 } from "./protocol.js";
 import { chainTime, launchSettings, ProtocolSettings } from "./settings.js";
@@ -56,11 +57,11 @@ import {
 //    Create -> Contribute x2 -> Attack 1 (1-of-2 Pay rejected by script) ->
 //    2-of-3 cosigned Pay M1 (294 / 6 ada) -> wait for M2 expiry -> public Refund
 //    (175 / 525 ada + reserve returned, token burned).
-// 3. Full completion path (Create -> Contribute x2 -> Pay M1 -> Pay M2, 980 / 20
-//    ada total split + reserve returned).
+// 3. Full completion path (race contributions, rebuild the loser, then pay both
+//    milestones, 980 / 20 ada total split + reserve returned).
 // 4. Underfunded refund + Attacks 2 & 3 (Ana 25 / Bruno 74 -> Attack 2 early
 //    Refund rejected by script -> wait for funding expiry -> Attack 3 redirected
-//    contributor refund rejected by script -> legitimate public Refund returns
+//    contributor refund rejected by script -> competing public Refunds return
 //    250 / 740 ada + reserve).
 //
 // Gated on INDEXER_URL (devnet) AND presence of the `campaign` validator in the
@@ -125,6 +126,38 @@ async function signAndConfirm(
   return txHash;
 }
 
+async function raceCampaignSpends(
+  provider: YaciProvider,
+  live: LiveCampaign,
+  first: BuiltTx,
+  second: BuiltTx,
+  watchAddress: string,
+): Promise<string> {
+  // A shared fee input would also cause a rejection, masking a broken test.
+  const shared = first.inputs.filter((a) =>
+    second.inputs.some((b) => a.txHash === b.txHash && a.outputIndex === b.outputIndex),
+  );
+  expect(shared).toMatchObject([live.utxo.input]);
+  expect(first.txHash).not.toBe(second.txHash);
+
+  // Finish both signatures before either transaction reaches the node.
+  const contenders = [first, second];
+  for (const tx of contenders) {
+    await tx.sign({ partial: false });
+    expect(tx.signedTx).toBeDefined();
+  }
+  const results = await Promise.allSettled(contenders.map((tx) => provider.submitTx(tx.signedTx!)));
+  const rejected = results.filter((result) => result.status === "rejected");
+  expect(rejected).toHaveLength(1);
+  expect(String(rejected[0].reason)).toMatch(/BadInputsUTxO/i);
+
+  const index = results.findIndex((result) => result.status === "fulfilled");
+  const winner = contenders[index].txHash;
+  expect(results[index]).toEqual({ status: "fulfilled", value: winner });
+  await waitForTx(provider, winner, watchAddress);
+  return winner;
+}
+
 function lovelaceOf(utxo: UTxO): bigint {
   const item = utxo.output.amount.find((a) => a.unit === "lovelace");
   return item ? BigInt(item.quantity) : 0n;
@@ -162,7 +195,7 @@ function expectScriptRejection(error: unknown, label: string): void {
 }
 
 (canRun ? describe : describe.skip)("Campaign protocol on a live Yaci devnet", () => {
-  it("runs worked example, full completion, underfunded refund, and rejects all 3 theft attacks on chain", async () => {
+  it("settles competing contributions and refunds, pays milestones and rejects all 3 theft attacks on chain", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
 
     // Create distinct actors for every protocol role.
@@ -183,7 +216,6 @@ function expectScriptRejection(error: unknown, label: string): void {
         network: "preview",
         networkId: 0,
         provider: { kind: "yaci", url: indexerUrl, adminUrl },
-        mnemonic: [],
       },
       provider,
     );
@@ -427,7 +459,7 @@ function expectScriptRejection(error: unknown, label: string): void {
     expect(await getCampaign(provider, protocol, exId)).toBeNull();
 
     // =========================================================================
-    // 3. FULL COMPLETION PATH: Create -> Ana 25 -> Bruno 75 ->
+    // 3. FULL COMPLETION PATH: Create -> Ana 25 vs Bruno 75 -> rebuild loser ->
     //    Pay M1 (294/6) -> Pay M2 (686/14 + reserve returned, total 980/20)
     // =========================================================================
     const now2 = await chainTime(provider);
@@ -450,42 +482,48 @@ function expectScriptRejection(error: unknown, label: string): void {
     const fullReserve = createFull.summary.nextCampaign!.terms.reserve;
     await signAndConfirm(provider, createFull.built, protocol.address);
 
-    let liveFull = (await getCampaign(provider, protocol, fullId))!;
-    await signAndConfirm(
-      provider,
-      (
-        await buildContributeTx({
-          provider,
-          network,
-          protocol,
-          payer: ana.wallet,
-          referenceScriptUtxo: refScriptUtxo,
-          live: liveFull,
-          units: 25,
-        })
-      ).built,
-      protocol.address,
+    const initial = (await getCampaign(provider, protocol, fullId))!;
+    const balance = async (actor: Actor) =>
+      sumToAddress(await provider.fetchAddressUTxOs(actor.address), actor.address);
+    const contribute = async (live: LiveCampaign, actor: Actor, units: number) =>
+      (await buildContributeTx({
+        provider, network, protocol, referenceScriptUtxo: refScriptUtxo,
+        live, payer: actor.wallet, units,
+      })).built;
+    const prepare = async (actor: Actor, units: number) => ({
+      actor, units, before: await balance(actor), tx: await contribute(initial, actor, units),
+    });
+    const anaOrder = await prepare(ana, 25);
+    const brunoOrder = await prepare(bruno, 75);
+    const accepted = await raceCampaignSpends(
+      provider, initial, anaOrder.tx, brunoOrder.tx, protocol.address,
     );
+    const [winner, loser] = accepted === anaOrder.tx.txHash
+      ? [anaOrder, brunoOrder] : [brunoOrder, anaOrder];
+    const updated = (await getCampaign(provider, protocol, fullId))!;
+    const firstPosition = { refundTo: winner.actor.address, units: winner.units };
+    const deposit = BigInt(winner.units) * 10n * ADA;
+    expect(updated.utxo.input.txHash).toBe(accepted);
+    expect(updated.campaign.terms).toEqual(initial.campaign.terms);
+    expect(updated.campaign.positions).toEqual([firstPosition]);
+    expect(updated.lovelace).toBe(fullReserve + deposit);
+    expect(await balance(winner.actor)).toBe(winner.before - deposit - winner.tx.fee);
+    expect(await balance(loser.actor)).toBe(loser.before);
 
-    liveFull = (await getCampaign(provider, protocol, fullId))!;
-    await signAndConfirm(
-      provider,
-      (
-        await buildContributeTx({
-          provider,
-          network,
-          protocol,
-          payer: bruno.wallet,
-          referenceScriptUtxo: refScriptUtxo,
-          live: liveFull,
-          units: 75,
-        })
-      ).built,
-      protocol.address,
-    );
+    // Only the winner's position exists and the other order still fits.
+    const rebuilt = await contribute(updated, loser.actor, loser.units);
+    expect(rebuilt.txHash).not.toBe(loser.tx.txHash);
+    await signAndConfirm(provider, rebuilt, protocol.address);
+    let liveFull = (await getCampaign(provider, protocol, fullId))!;
+    expect(liveFull.utxo.input.txHash).toBe(rebuilt.txHash);
+    expect(liveFull.campaign.terms).toEqual(initial.campaign.terms);
+    expect(liveFull.campaign.positions).toEqual([
+      firstPosition, { refundTo: loser.actor.address, units: loser.units },
+    ]);
+    expect(liveFull.lovelace).toBe(fullReserve + 1_000n * ADA);
+    expect(await balance(loser.actor)).toBe(loser.before - BigInt(loser.units) * 10n * ADA - rebuilt.fee);
 
     // Pay Milestone 1 with approvers [1, 3].
-    liveFull = (await getCampaign(provider, protocol, fullId))!;
     const fullPay1 = await buildPayTx({
       provider,
       network,
@@ -673,18 +711,18 @@ function expectScriptRejection(error: unknown, label: string): void {
       expectScriptRejection(attack3Err, "Attack 3 (redirected contributor refund)");
     }
 
-    // Prove the campaign is untouched and the legitimate due refund succeeds immediately.
+    // Two independent fee payers can trigger the same due refund, only once.
     liveUf = (await getCampaign(provider, protocol, ufId))!;
     expect(liveUf).not.toBeNull();
-    const refundUf = await buildRefundTx({
-      provider,
-      network,
-      protocol,
-      payer: bystander.wallet,
-      referenceScriptUtxo: refScriptUtxo,
-      live: liveUf,
+    const dueRefund = (payer: MeshWallet) => buildRefundTx({
+      provider, network, protocol, payer, referenceScriptUtxo: refScriptUtxo, live: liveUf,
     });
-    const refundUfHash = await signAndConfirm(provider, refundUf.built, sponsor.address);
+    const refundUfHash = await raceCampaignSpends(
+      provider, liveUf,
+      (await dueRefund(bystander.wallet)).built,
+      (await dueRefund(attacker.wallet)).built,
+      sponsor.address,
+    );
 
     const refundUfOutputs = await provider.fetchUTxOs(refundUfHash);
     expect(lovelaceOf(outputAt(refundUfOutputs, 0))).toBe(ufReserve);

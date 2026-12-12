@@ -131,6 +131,12 @@ jobs:
       - name: Build
         run: just build
 
+      - name: Check campaign execution budgets, transaction sizes and minimum reserve
+        working-directory: on-chain/tests/budget
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm test
+
       - name: Start the documented Preprod app
         run: |
           setsid just -f frontend/Justfile preprod &
