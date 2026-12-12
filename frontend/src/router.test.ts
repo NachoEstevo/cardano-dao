@@ -3,6 +3,13 @@ import { describe, expect, it } from "vitest";
 import { parseRoute, routeToHash } from "./router";
 
 describe("hash router", () => {
+  it("keeps the optional public developer address scoped to history", () => {
+    const address = "addr_test1" + "a".repeat(98);
+    expect(routeToHash(parseRoute("#/history"))).toBe("#/history");
+    expect(routeToHash(parseRoute(`#/history/${address}`))).toBe(`#/history/${address}`);
+    expect(parseRoute("#/history/https://invalid.example").kind).toBe("not-found");
+    expect(parseRoute("#/history/addr1" + "a".repeat(98)).kind).toBe("not-found");
+  });
   it("round-trips club IDs and refuses ambiguous links", () => {
     const id = "AB".repeat(32);
     expect(routeToHash(parseRoute("#/clubs"))).toBe("#/clubs");

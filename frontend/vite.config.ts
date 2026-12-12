@@ -23,6 +23,7 @@ const EVALUATE_MAX_BODY_BYTES = 256 * 1024;
 const KOIOS_GET_PATHS = [
   /^\/tip$/,
   /^\/asset_history\?_asset_policy=[0-9a-f]{56}&_asset_name=[0-9a-f]{64}$/,
+  /^\/policy_asset_mints\?_asset_policy=[0-9a-f]{56}&order=creation_time\.desc,asset_name\.asc&limit=7&offset=\d{1,5}$/,
   /^\/genesis$/,
   /^\/epoch_params(?:\?_epoch_no=\d+)?$/,
   /^\/ogmios$/,

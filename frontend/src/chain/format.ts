@@ -211,7 +211,8 @@ export function formatUtcDateTime(posixMs: number): string {
   const d = new Date(posixMs);
   if (Number.isNaN(d.getTime())) return "Invalid time";
   const iso = d.toISOString();
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+  const precision = d.getUTCMilliseconds() ? 23 : d.getUTCSeconds() ? 19 : 16;
+  return `${iso.slice(0, 10)} ${iso.slice(11, precision)} UTC`;
 }
 
 /** Day of a POSIX millisecond timestamp in UTC, such as "Dec 28" or "Dec 28, 2027". */

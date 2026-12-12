@@ -85,6 +85,8 @@ describe("ADA formatting and worked example math", () => {
 
   it("formats UTC dates, fee percentages, UTF-8 byte lengths, and parses exact ADA amounts", () => {
     expect(formatUtcDateTime(Date.UTC(2026, 11, 20, 14, 30))).toBe("2026-12-20 14:30 UTC");
+    expect(formatUtcDateTime(1797092078000)).toBe("2026-12-12 16:14:38 UTC");
+    expect(formatUtcDateTime(1797092078001)).toBe("2026-12-12 16:14:38.001 UTC");
     expect(toUtcDateTimeLocalValue(Date.UTC(2026, 11, 20, 14, 30))).toBe("2026-12-20T14:30");
     expect(parseUtcDateTimeLocal("2026-12-20T14:30")).toBe(Date.UTC(2026, 11, 20, 14, 30));
     expect(parseUtcDateTimeLocal("not-a-date")).toBeNull();

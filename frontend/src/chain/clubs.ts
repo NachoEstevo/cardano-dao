@@ -2,7 +2,7 @@ import type {
   CampaignProtocol, Club, ClubProtocol, ClubReceipt, LiveClub,
 } from "cardao-build-off-chain";
 import { loadMeshCore, loadOffChainLibrary } from "../lib/offchain";
-import { fetchReceiptRows, type ReceiptReader } from "./campaignClosure";
+import { publicReader, receiptSource } from "./receiptSource";
 import type { ProviderPlan } from "./config";
 import type { ResolvedProtocolState } from "./protocol";
 import { createMeshProvider } from "./provider";
@@ -12,8 +12,6 @@ export const demoClubs = [
   { id: "0e09be5afd76ad54a88395acebac5dd3b0d6d40868b73e9e4f5b749b75ec8908", label: "Both members approve" },
   { id: "52f7cff9626aa7d5c3a550a8f870a1ad68d585be52caf399dd3547528741ebfc", label: "Only the 75% member approves" },
 ] as const;
-
-const archives = import.meta.glob<Record<string, unknown[]>>("./club-receipts/*.json", { import: "default" });
 
 export function clubCampaign(plan: ProviderPlan, state: ResolvedProtocolState) {
   return plan.kind !== "devnet" && plan.network === "preprod" && state.status === "ready" &&
@@ -73,24 +71,17 @@ export async function loadClubDetail(
 ): Promise<ClubDetail> {
   const lib = await loadOffChainLibrary();
   const protocol = await loadClubProtocol(campaign);
-  const archive = archives[`./club-receipts/${protocol.policyId}-${id}.json`];
-  const live = archive ? null : await lib.getClub(await createMeshProvider(plan), protocol, id);
+  const source = receiptSource("club", protocol.policyId);
+  const archived = source.archived(id);
+  const reader = publicReader(plan);
+  const live = archived ? null : await lib.getClub(await createMeshProvider(plan), protocol, id);
   if (live) return {
     protocol, live, receipt: null, archived: false, club: live.club, summary: await clubSummary(live.club),
   };
-  const data = archive ? await archive() : null;
-  const read: ReceiptReader = async <T,>(path: string, body?: Record<string, unknown>) => {
-    if (!data) return fetchReceiptRows<T>(
-      plan.transport === "koios" ? plan.endpoint : "https://rally-cardano-preprod.vercel.app/chain", path, body,
-    );
-    const records = data[path.split("?")[0]!];
-    if (!Array.isArray(records)) throw new Error("Incomplete club receipt.");
-    return records as T[];
-  };
-  const receipt = await lib.readClubReceipt(protocol, id, read);
+  const receipt = await lib.readClubReceipt(protocol, id, await source.reader(id, reader));
   if (!receipt) throw new Error("No live club or confirmed settlement found. Check the ID or retry after indexing.");
   return {
-    protocol, live: null, receipt, archived: Boolean(archive),
+    protocol, live: null, receipt, archived,
     club: receipt.club, summary: await clubSummary(receipt.club),
   };
 }

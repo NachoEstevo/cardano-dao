@@ -23,6 +23,7 @@ import { useWallet } from "./wallet/useWallet";
 // Keep the transaction forms and receipt readers out of the public landing page.
 const CampaignDetailView = lazy(() => import("./views/CampaignDetailView").then(m => ({ default: m.CampaignDetailView })));
 const ClubsView = lazy(() => import("./views/ClubsView").then(m => ({ default: m.ClubsView })));
+const HistoryView = lazy(() => import("./views/HistoryView").then(m => ({ default: m.HistoryView })));
 const CosignView = lazy(() => import("./views/CosignView").then(m => ({ default: m.CosignView })));
 const CreateCampaignView = lazy(() => import("./views/CreateCampaignView").then(m => ({ default: m.CreateCampaignView })));
 
@@ -58,6 +59,8 @@ export function getRouteDocumentTitle(route: AppRoute): string {
       return "Live campaigns | Cardao Build";
     case "campaign":
       return "Campaign detail | Cardao Build";
+    case "history":
+      return "Project history | Cardao Build";
     case "clubs":
     case "club":
       return "Backer clubs | Cardao Build";
@@ -163,6 +166,8 @@ export function App() {
       ? `home:${route.section ?? ""}`
       : route.kind === "campaign" || route.kind === "club"
         ? `${route.kind}:${route.id}`
+        : route.kind === "history"
+          ? `history:${route.developer ?? ""}`
         : route.kind === "cosign"
           ? `cosign:${route.fragment ?? ""}`
           : route.kind === "not-found"
@@ -216,7 +221,7 @@ export function App() {
       ? `Local devnet (${providerPlan.network})`
       : `Cardano ${providerPlan.network.charAt(0).toUpperCase()}${providerPlan.network.slice(1)}`;
 
-  const section = ["campaign", "club", "clubs"].includes(route.kind) ? "campaigns" : route.kind;
+  const section = ["campaign", "club", "clubs", "history"].includes(route.kind) ? "campaigns" : route.kind;
   const wrongNetwork = wallet.session?.isWrongNetwork === true;
   const openWalletDialog = useCallback(() => setWalletDialogOpen(true), []);
   // On a phone, the bottom of a campaign belongs to its own action.
@@ -288,6 +293,8 @@ export function App() {
             runtimeProviderKey={runtimeDemeterKey}
             onApplyProviderKey={setRuntimeDemeterKey}
           />
+        ) : route.kind === "history" ? (
+          <HistoryView key={routeKey} developer={route.developer} plan={providerPlan} protocolState={protocolState} />
         ) : route.kind === "clubs" || route.kind === "club" ? (
           <ClubsView
             key={routeKey}

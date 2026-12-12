@@ -12,7 +12,7 @@ import { useChainRead } from "../chain/useChainRead";
 import { useNow } from "../chain/useNow";
 import { campaignLink } from "../chain/campaignLink";
 import { clubCampaign, clubDemoProject, loadClubProtocol } from "../chain/clubs";
-import { fetchReceiptRows, readPreprodClosure, type ReceiptReader } from "../chain/campaignClosure";
+import { campaignReceipt, publicReader, receiptSource } from "../chain/receiptSource";
 import { computeCampaignOverview, type CampaignStageSummary } from "../components/CampaignCard";
 import { CampaignPicture, type FloorLabel } from "../components/campaign/CampaignPicture";
 import { campaignInvolvement, walletIdentity } from "../components/campaign/campaignRoles";
@@ -31,9 +31,6 @@ import { ProtocolConfigPanel } from "../components/ProtocolConfigPanel";
 import { campaignTower, type TowerSpec } from "../components/tower/towerModel";
 import { CopyButton, Icon, TxStatus } from "../ui";
 import type { UseWalletResult } from "../wallet/useWallet";
-
-// Archived witnesses let a reviewer open a demo receipt during an indexer outage.
-const archives = import.meta.glob<Record<string, unknown[]>>("../chain/receipts/*.json", { import: "default" });
 
 export interface CampaignDetailViewProps {
   readonly campaignId: string;
@@ -105,23 +102,10 @@ export function CampaignDetailView({
     const protocol = protocolState.protocol;
     return async () => {
       const isPreprod = providerPlan.kind !== "devnet" && providerPlan.network === "preprod";
-      const archive = isPreprod && archives[`../chain/receipts/${protocol.policyId}-${campaignId}.json`];
-      if (archive) {
-        const proof = await archive();
-        const readArchive: ReceiptReader = async <T,>(path: string) => {
-          const rows = proof[path.split("?")[0]!];
-          if (!Array.isArray(rows)) throw new Error("Incomplete archived receipt.");
-          return rows as T[];
-        };
-        const closure = await readPreprodClosure(protocol, campaignId, readArchive);
-        if (!closure) throw new Error("The archived campaign has no closing transaction.");
-        return { live: null, closure, archived: true };
-      }
-      const live = await fetchSingleCampaign(providerPlan, protocol, campaignId);
-      const closure = !live && isPreprod
-        ? await readPreprodClosure(protocol, campaignId, (path, body) => fetchReceiptRows(
-          providerPlan.transport === "koios" ? providerPlan.endpoint : "https://rally-cardano-preprod.vercel.app/chain", path, body)) : null;
-      return { live, closure, archived: false };
+      const archive = isPreprod && receiptSource("campaign", protocol.policyId).archived(campaignId);
+      const live = archive ? null : await fetchSingleCampaign(providerPlan, protocol, campaignId);
+      if (live || !isPreprod) return { live, closure: null, archived: false };
+      return { live: null, ...await campaignReceipt(protocol, campaignId, publicReader(providerPlan)) };
     };
   }, [campaignId, initialLive, providerPlan, protocolState]);
   const { result, lastData, loading, refreshing, refresh } = useChainRead(readCampaign);
@@ -154,6 +138,9 @@ export function CampaignDetailView({
     return (
       <ClosedCampaign live={closure.live} action={closure.action}>
         <ClosureReceipt receipt={closure} plan={providerPlan} archived={data.archived} />
+        {clubCampaign(providerPlan, protocolState) && (
+          <a className="link" href={`#/history/${closure.live.campaign.terms.developer}`}>Compare this developer address</a>
+        )}
         {campaignId === clubDemoProject && clubCampaign(providerPlan, protocolState) && (
           <p><a className="link" href="#/clubs">Compare two club votes on this project's follow-on sales</a></p>
         )}
@@ -476,6 +463,9 @@ function OpenCampaign({
           ) : null}
         </div>
 
+        {clubCampaign(providerPlan, protocolState) && (
+          <a className="link" href={`#/history/${terms.developer}`}>Check past projects for this developer address</a>
+        )}
         <CampaignStory
           live={live}
           spec={spec}

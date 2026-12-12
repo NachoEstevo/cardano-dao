@@ -13,6 +13,31 @@ Open the [public Preprod app](https://rally-cardano-preprod.vercel.app/) or star
    **Terms on chain**. While funding is open, pick a number of units to preview
    what you could get back at each deadline.
 
+Open [Project history](https://rally-cardano-preprod.vercel.app/#/history)
+to compare past payments, refunds and club distributions. Select **Compare
+this developer address** to match the exact payout address on that page.
+The address filter runs in the browser. A different address can belong to
+the same person. A history of payments cannot establish quality or identity.
+Select **Older** for earlier pages. The index sorts by creation time and
+can lag behind the chain. New activity can shift records between pages.
+
+Each page checks the signed closing transactions for up to six campaigns
+and six clubs. The aggregate token supply is never used to decide whether
+money is still locked. Pending or unavailable records stay outside the
+totals. If discovery is unavailable, the first page can still replay the
+archived examples. Results are scoped to the records shown. Open the
+individual receipt to compare explorer links. **View CSV** and **Copy CSV**
+also work in browsers that restrict file downloads, subject to clipboard
+permissions.
+
+When you choose units, **Before you back this project** shows the sponsor's
+own recorded contribution at that exact address, separately from the
+reserve. It shows how much of your new contribution the first payment would
+use and what approval power your wallet reports. If the developer key also
+created the campaign, that key signed the brief. A different sponsor may
+publish a project without a developer signature. A payment quorum can
+approve poor work. Ask who holds each approval key before contributing.
+
 The worked example uses fixed numbers. The footer reports the network and
 latest block the provider returned. The release includes the public Preprod
 deployment. Completed Preprod campaigns keep the same share link, which shows

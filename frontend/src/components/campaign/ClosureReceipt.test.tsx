@@ -30,6 +30,8 @@ it("reconciles the worked example with the actual signed Preprod receipt without
   const html = render();
   expect(html).toContain(`download="rally-preprod-${workedReceiptId}.csv"`);
   expect(html).toContain("Download payment ledger (CSV)");
+  expect(html).toContain("Copy CSV");
+  expect(html).toContain("View CSV");
   const csv = (markup: string) => decodeURIComponent(markup.match(/href="data:text\/csv;charset=utf-8,([^"]+)"/)![1]!);
   expect(csv(html)).toContain(`,developer_payment,,1,${receipt.live.campaign.terms.developer},294000000,,${payment.txHash}`);
   for (const value of [

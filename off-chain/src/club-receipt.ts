@@ -5,7 +5,7 @@ import {
 import { assertClubDeployment, type ClubProtocol, parseLiveClub } from "./club-protocol.js";
 import { bool, bytes, fields, hash, nonNegativeInt, parseAddress, parseDatum } from "./datum.js";
 import { getDeployment } from "./deployments.js";
-import { verifyPaymentProof } from "./payment-proof.js";
+import { isAdaPayout, verifyPaymentProof } from "./payment-proof.js";
 import { campaignTokenName, parseLiveCampaign } from "./protocol.js";
 
 const digest = /^[0-9a-f]{64}$/;
@@ -50,7 +50,7 @@ async function inspect(record: ClubRecord) {
   if (body.networkId !== undefined && body.networkId !== 0) throw new Error("Unexpected network in Preprod receipt.");
   const signed = new Set(await signedKeyHashes(raw));
   const required = new Set<string>(body.requiredExtraSignatures ?? []);
-  if (!signed.size || [...required].some(k => !signed.has(k))) {
+  if (!signed.size || signed.size !== tx.witnessSet().vkeys()?.values().length || [...required].some(k => !signed.has(k))) {
     throw new Error("Missing or invalid transaction signature.");
   }
   const { invalidBefore, invalidHereafter } = body.validityInterval ?? {};
@@ -81,8 +81,7 @@ async function inspect(record: ClubRecord) {
   };
   const payout = (index: number, address: string, amount: bigint) => {
     const out = body.outputs[index];
-    if (!out || out.address !== address || out.value.coins !== amount || out.value.assets?.size ||
-        out.datum || out.datumHash || out.scriptReference) {
+    if (!isAdaPayout(out, address) || out.value.coins !== amount) {
       throw new Error("Unexpected club payout.");
     }
   };

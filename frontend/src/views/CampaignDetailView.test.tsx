@@ -220,7 +220,7 @@ describe("CampaignDetailView and action previews", () => {
     expect(html).toContain("250 tADA");
     expect(html).toContain("raised of 1,000 tADA");
     expect(html).toContain("Contribute 100 tADA");
-    expect(html).toContain("Back if nothing is delivered");
+    expect(html).toContain("Back if nothing is paid");
     expect(html).toContain("Back if milestone 2 is missed");
     expect(html).toContain('aria-describedby="contribute-units-hint"');
     // Only the people who run the campaign can refund it early.

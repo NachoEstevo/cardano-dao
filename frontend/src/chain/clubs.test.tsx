@@ -71,6 +71,8 @@ describe("Preprod club receipts", () => {
       expect(html).toContain(`https://preprod.cardanoscan.io/transaction/${receipt!.settled}`);
       expect(html).toContain(grant ? "Grant approved" : "The grant did not pass");
       expect(html).toContain(`rally-club-${id}.csv`);
+      expect(html).toContain("Copy CSV");
+      expect(html).toContain("2026-12-12 16:14:38 UTC");
       expect(html).not.toMatch(/Sign in|Buy now/);
     } finally {
       network.mockRestore();

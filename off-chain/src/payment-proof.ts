@@ -2,11 +2,19 @@ import type { core } from "@meshsdk/core";
 import { type Campaign, MAX_EVIDENCE_BYTES, paymentSplit, unitsLeft } from "./campaign.js";
 import { utf8ToHex } from "./datum.js";
 
+type PaymentBody = ReturnType<core.TransactionBody["toCore"]>;
+
+/** An inline integer zero is still a datum. Check presence, not truthiness. */
+export function isAdaPayout(out: PaymentBody["outputs"][number] | undefined, address: string) {
+  return !!out && out.address === address && !out.value.assets?.size &&
+    out.datum === undefined && out.datumHash === undefined && out.scriptReference === undefined;
+}
+
 /** Check the same signer, evidence and output rules for a closed campaign and a club's source snapshot.
  * The caller verifies the transaction body hash and signatures before passing the verified key set. */
 export function verifyPaymentProof(
   campaign: Campaign, milestone: number, evidenceHex: string,
-  body: ReturnType<core.TransactionBody["toCore"]>, verified: ReadonlySet<string>,
+  body: PaymentBody, verified: ReadonlySet<string>,
 ) {
   const { terms, evidence } = campaign;
   const notes = campaign.evidenceHex ?? evidence.map(utf8ToHex);
@@ -21,8 +29,7 @@ export function verifyPaymentProof(
   const split = paymentSplit({ ...campaign, evidence: evidence.slice(0, milestone - 1) });
   const pays = (i: number, address: string, amount: bigint) => {
     const out = body.outputs[i];
-    return out?.address === address && out.value.coins === amount && !out.value.assets?.size &&
-      !out.datum && !out.datumHash && !out.scriptReference;
+    return isAdaPayout(out, address) && out.value.coins === amount;
   };
   if (!split || unitsLeft(campaign) !== 0 || !pays(1, terms.developer, split.developer) ||
       (split.fee && !pays(2, terms.feeTo, split.fee))) throw new Error("Unexpected milestone payment.");

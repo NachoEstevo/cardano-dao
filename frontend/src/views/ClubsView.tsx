@@ -11,6 +11,7 @@ import type { ResolvedProtocolState } from "../chain/protocol";
 import { useChainRead } from "../chain/useChainRead";
 import { useNow } from "../chain/useNow";
 import { AddressText, Receipt, ReceiptRow } from "../components/campaign/Receipt";
+import { LedgerExport } from "../components/campaign/LedgerExport";
 import { ClubActions } from "../components/club/ClubActions";
 import { Button, CopyButton, Field } from "../ui";
 import type { UseWalletResult } from "../wallet/useWallet";
@@ -136,8 +137,8 @@ export function ClubStatement({ detail, plan, now }: { detail: ClubDetail; plan:
         <section className="stack-sm" aria-label="Club history">
           <h2 className="section-title">{archived ? "Archived Preprod receipt" : "Preprod receipt"}</h2>
           <p>The app replays signed transactions. Check block inclusion in the explorer. Network fees are separate.</p>
-          <p><a className="link" download={`rally-club-${receipt.id}.csv`}
-            href={`data:text/csv;charset=utf-8,${encodeURIComponent(clubLedger(receipt, reserve))}`}>Download club ledger (CSV)</a></p>
+          <LedgerExport label="Download club ledger (CSV)" filename={`rally-club-${receipt.id}.csv`}
+            csv={clubLedger(receipt, reserve)} />
           <p>{link(receipt.projectTx, "Project at opening")}</p>
           {receipt.events.map(e => {
             const label = e.action === "vote" ? `Member ${members.findIndex(m => m.key === e.voter) + 1} voted ${e.approve ? "yes" : "no"}`

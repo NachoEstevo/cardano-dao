@@ -1,7 +1,7 @@
 // Same-origin access to public Preprod only. Forward the payload, never credentials.
-const reads = new Set(["tip", "genesis", "epoch_params", "asset_history"]);
+const reads = new Set(["tip", "genesis", "epoch_params", "asset_history", "policy_asset_mints"]);
 const posts = new Set(["address_utxos", "address_info", "block_info", "utxo_info", "tx_info", "tx_cbor", "tx_status", "ogmios", "submittx"]);
-const history = new Set(["asset_history", "tx_info", "tx_cbor"]);
+const history = new Set(["asset_history", "policy_asset_mints", "tx_info", "tx_cbor"]);
 const MAX_BYTES = 262144;
 
 export default {
@@ -25,6 +25,18 @@ export default {
       if (!/^[0-9a-f]{56}$/.test(policy) || !/^[0-9a-f]{64}$/.test(name)) return empty(400);
       target.searchParams.set("_asset_policy", policy);
       target.searchParams.set("_asset_name", name);
+    }
+    if (resource === "policy_asset_mints") {
+      const policy = route.searchParams.get("_asset_policy");
+      const offset = route.searchParams.get("offset");
+      if (!/^[0-9a-f]{56}$/.test(policy) || !/^\d{1,5}$/.test(offset) ||
+          route.searchParams.get("limit") !== "7" || route.searchParams.get("order") !== "creation_time.desc,asset_name.asc") {
+        return empty(400);
+      }
+      target.searchParams.set("_asset_policy", policy);
+      target.searchParams.set("order", "creation_time.desc,asset_name.asc");
+      target.searchParams.set("limit", "7");
+      target.searchParams.set("offset", offset);
     }
     const epoch = route.searchParams.get("_epoch_no");
     if (resource === "epoch_params" && epoch !== null) {

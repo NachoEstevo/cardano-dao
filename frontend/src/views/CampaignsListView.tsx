@@ -89,7 +89,10 @@ export function CampaignsListView({
           Explore
         </h1>
         {providerPlan.network === "preprod" && providerPlan.kind !== "devnet" ? (
-          <a className="link" href="#/clubs">Explore backer clubs</a>
+          <div className="row-actions">
+            <a className="link" href="#/history">Project history</a>
+            <a className="link" href="#/clubs">Explore backer clubs</a>
+          </div>
         ) : null}
         {error === null && stages.length > 1 ? (
           <div className="filter-bar" role="group" aria-label="Filter campaigns by stage">

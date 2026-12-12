@@ -3,7 +3,9 @@ import type { ProviderPlan } from "../../chain/config";
 import { explorerTxUrl } from "../../chain/explorer";
 import { adaUnitForNetwork, formatAda, sanitizeOnChainText } from "../../chain/format";
 import { receiptLedger } from "../../chain/receiptLedger";
+import { correctedProject } from "../../chain/history";
 import { Evidence } from "./Evidence";
+import { LedgerExport } from "./LedgerExport";
 import { AddressText, Receipt, ReceiptRow } from "./Receipt";
 
 interface Props {
@@ -25,6 +27,11 @@ export function ClosureReceipt({ receipt, plan, archived }: Props) {
   return (
     <section className="stack-md" aria-label="Confirmed closing receipt">
       <p>{receipt.reason} {payments.length} of {terms.milestones.length} milestones paid.</p>
+      {receipt.live.id === correctedProject && (
+        <p>Our team approved the first payment with a broken evidence link. The original link remains on chain.
+          {" "}<a className="link" href="https://github.com/NachoEstevo/cardano-dao/blob/579225ed561d826e6ed55d927d7d19bfc2e4ec91/docs/milestone-preprod.md"
+            target="_blank" rel="noopener noreferrer">Read the later report</a>. We refunded the unpaid milestone.</p>
+      )}
       <Receipt label="Where the contributions went">
         <ReceiptRow label="Contributed">{amount(total)}</ReceiptRow>
         {payments.length > 0 && <ReceiptRow label="To the developer">{amount(developer)}</ReceiptRow>}
@@ -32,8 +39,7 @@ export function ClosureReceipt({ receipt, plan, archived }: Props) {
         {topUp > 0n && <ReceiptRow label="Additional funds at close">{amount(topUp)}</ReceiptRow>}
         {refunded && <ReceiptRow label="Back to contributors">{amount(returned)}</ReceiptRow>}
       </Receipt>
-      <p><a className="link" download={`rally-preprod-${receipt.live.id}.csv`}
-        href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`}>Download payment ledger (CSV)</a></p>
+      <LedgerExport csv={csv} label="Download payment ledger (CSV)" filename={`rally-preprod-${receipt.live.id}.csv`} />
       {refunded && positions.length > 0 && (
         <div className="stack-xs">
           <h2 className="section-title">Contributor refunds</h2>

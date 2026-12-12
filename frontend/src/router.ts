@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 export type AppRoute =
   | { readonly kind: "home"; readonly section: string | null }
   | { readonly kind: "campaigns" }
+  | { readonly kind: "history"; readonly developer: string | null }
   | { readonly kind: "campaign"; readonly id: string }
   | { readonly kind: "clubs" }
   | { readonly kind: "club"; readonly id: string }
@@ -15,7 +16,7 @@ const COSIGN_FRAGMENT_PREFIX = "cosign=";
 
 /**
  * Parse a browser URL hash into a typed application route.
- * Recognizes `#/`, `#/campaigns`, `#/campaign/<id>`, `#/clubs`, `#/club/<id>`, `#/create`, `#/dashboard`,
+ * Recognizes `#/`, `#/campaigns`, `#/campaign/<id>`, `#/history[/<address>]`, `#/clubs`, `#/club/<id>`, `#/create`, `#/dashboard`,
  * `#/cosign`, and `#cosign=<base64url>` deep-links (preserving base64url case).
  */
 export function parseRoute(rawHash: string): AppRoute {
@@ -48,6 +49,8 @@ export function parseRoute(rawHash: string): AppRoute {
     return { kind: "campaigns" };
   }
   if (normalized === "/clubs") return { kind: "clubs" };
+  const history = /^\/history(?:\/(addr_test1[0-9a-z]{40,110}))?$/.exec(normalized);
+  if (history) return { kind: "history", developer: history[1] ?? null };
   const club = /^\/club\/([0-9a-fA-F]{64})$/.exec(normalized);
   if (club) return { kind: "club", id: club[1]!.toLowerCase() };
   if (normalized === "/create") {
@@ -84,6 +87,8 @@ export function routeToHash(route: AppRoute): string {
       return "#/campaigns";
     case "clubs":
       return "#/clubs";
+    case "history":
+      return route.developer ? `#/history/${route.developer}` : "#/history";
     case "club":
       return `#/club/${route.id}`;
     case "campaign":

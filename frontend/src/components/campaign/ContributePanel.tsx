@@ -8,6 +8,8 @@ import { Button, Icon } from "../../ui";
 import { verifyWalletIdentityBeforeSign } from "../../wallet/cip30";
 import { mapChainError } from "../../wallet/errors";
 import type { UseWalletResult } from "../../wallet/useWallet";
+import { BackingTerms } from "./BackingTerms";
+import { walletIdentity } from "./campaignRoles";
 import {
   computeContributionBounds,
   computeContributionPreview,
@@ -210,6 +212,15 @@ export function ContributePanel({
           </p>
         ) : null}
       </div>
+
+      {check.ok && (
+        <BackingTerms
+          campaign={live.campaign}
+          preview={check.preview}
+          identity={walletIdentity(wallet.session)}
+          unit={unit}
+        />
+      )}
 
       {check.ok ? (
         <Receipt label="Before you sign">

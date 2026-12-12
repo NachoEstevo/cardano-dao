@@ -219,7 +219,7 @@ export interface RefundScenario {
 export function refundScenarios(campaign: Campaign, units: number): readonly RefundScenario[] {
   const { milestones } = campaign.terms;
   return milestones.map((_, index) => ({
-    missed: index === 0 ? "nothing is delivered" : `milestone ${index + 1} is missed`,
+    missed: index === 0 ? "nothing is paid" : `milestone ${index + 1} is missed`,
     lovelace:
       BigInt(units) * milestones.slice(index).reduce((sum, m) => sum + m.unitPrice, 0n),
   }));
