@@ -63,7 +63,7 @@ export async function reviewMemberWallet(
   // The script input is verified on chain. All other spending inputs, including
   // the opening seed, must still be available from this account.
   const state = previous?.utxo.input;
-  const refs = tx.built.inputs.filter(u => u.txHash !== state?.txHash || u.outputIndex !== state.outputIndex)
+  const refs = tx.built.inputs.filter(u => !state || u.txHash !== state.txHash || u.outputIndex !== state.outputIndex)
     .map(u => `${u.txHash}#${u.outputIndex}`);
   const paymentKeys = tx.built.signers.keys.filter(k => k.roles.includes("guard")).map(k => k.keyHash);
   return { amounts, spend: { refs, paymentKeys } };

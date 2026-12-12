@@ -9,9 +9,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TreasuryReview } from "../components/treasury/TreasuryTransaction";
 import * as loaders from "../lib/offchain";
+import { formatAda, formatUtcDateTime } from "./format";
 import { address, key, signWitness, wallet } from "./memberWallet.fixture";
 import { treasuryTransactions } from "./pendingTreasury";
-import { formatAda, formatUtcDateTime } from "./format";
 import * as chain from "./protocol";
 import * as providers from "./provider";
 import {

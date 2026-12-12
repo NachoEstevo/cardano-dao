@@ -8,7 +8,9 @@ import type { ConnectedWalletSession } from "../wallet/cip30";
 import { mapChainError, type MappedError } from "../wallet/errors";
 import type { ProviderPlan } from "./config";
 import { formatAda } from "./format";
-import { MemberReviewError, memberWalletProblem, ownsPaymentKey, reviewMemberWallet, signMemberTx } from "./memberWallet";
+import {
+  MemberReviewError as TreasuryReviewError, memberWalletProblem, ownsPaymentKey, reviewMemberWallet, signMemberTx,
+} from "./memberWallet";
 import { loadCampaignChain } from "./protocol";
 import { fetchChainTip } from "./provider";
 
@@ -16,13 +18,10 @@ export type TreasuryRequest =
   | { action: "open"; terms: TreasuryTerms }
   | (TreasuryAction & { live: LiveTreasury });
 
-export { ownsPaymentKey as treasuryOwnsKey };
-
-/** Only local form and protocol validation can supply text to this error. */
-export class TreasuryReviewError extends MemberReviewError {}
+export { ownsPaymentKey as treasuryOwnsKey, TreasuryReviewError };
 
 export function treasuryError(error: unknown): MappedError {
-  if (error instanceof MemberReviewError) return {
+  if (error instanceof TreasuryReviewError) return {
     kind: "unknown", title: "Could not prepare the treasury transaction",
     message: error.message, action: "Review the details before trying again.",
   };
@@ -140,7 +139,10 @@ export async function prepareTreasuryTx(
   const reserve = request.action === "open" ? offchain.TREASURY_RESERVE : 0n;
   const { amounts, spend } = await reviewMemberWallet(session, tx, request.action === "open" ? null : request.live);
   const summary = describe(request, amounts.gross);
-  return { request, tx, chain, protocol, plan, session, settingsUtxo, summary, payment: amounts.gross - reserve, reserve, amounts, spend };
+  return {
+    request, tx, chain, protocol, plan, session, settingsUtxo, summary, amounts, spend,
+    payment: amounts.gross - reserve, reserve,
+  };
 }
 
 export type TreasuryQuote = Awaited<ReturnType<typeof prepareTreasuryTx>>;

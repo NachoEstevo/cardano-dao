@@ -21,7 +21,7 @@ export function signWitness(actor: number, cbor: string, secondary?: number) {
 /** Use the same offline CIP-30 outputs for building and signing. */
 export function wallet(actor: number) {
   const rawChangeAddressHex = "60" + key(actor);
-  const hash = "dd".repeat(32);
+  const hash = actor.toString(16).padStart(64, "d");
   const utxos = [500_000_000n, 10_000_000n].map((coins, index) =>
     core.Serialization.TransactionUnspentOutput.fromCore([
       { txId: core.Cardano.TransactionId(hash), index },

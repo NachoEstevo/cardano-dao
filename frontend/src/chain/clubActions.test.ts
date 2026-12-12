@@ -8,12 +8,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ClubReview } from "../components/club/ClubTransaction";
-import { address, key, signWitness, wallet } from "./memberWallet.fixture";
 import {
   checkClubTx, clubOpeningAccess, clubVotingAccess, clubWalletProblem, prepareClubTx,
   readClubOffer, signClubTx,
 } from "./clubActions";
 import { formatAda } from "./format";
+import { address, key, signWitness, wallet } from "./memberWallet.fixture";
 import * as chain from "./protocol";
 import * as providers from "./provider";
 
@@ -220,8 +220,7 @@ describe.skipIf(!lib.hasBundledBlueprint())("reviewing an executable club transa
     const quote = await prepareClubTx({ action: "vote", live, voter: key(2), approve: true }, protocol, plan,
       { ...session, paymentKeyHashes: [key(2)] });
     const send = vi.spyOn(chain, "submitCampaignTx").mockResolvedValue({ phase: "submitted", txHash: quote.tx.txHash });
-    const fresh = wallet(2).payer.utxos[1];
-    api.getUtxos.mockResolvedValue([(await api.getUtxos())[0], fresh]);
+    api.getUtxos.mockResolvedValue([...(await api.getUtxos()), ...wallet(2).payer.utxos]);
     api.signTx.mockImplementationOnce(async cbor => signWitness(5, cbor, 2));
     await expect(signClubTx(quote, () => true, vi.fn())).resolves.toMatchObject({ txHash: quote.tx.txHash });
     expect(send).toHaveBeenCalledOnce();

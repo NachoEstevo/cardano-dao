@@ -9,7 +9,9 @@ import { mapChainError, type MappedError } from "../wallet/errors";
 import { clubSummary } from "./clubs";
 import type { ProviderPlan } from "./config";
 import { formatAda, parseAdaToLovelace, parseUtcDateTimeLocal, sanitizeOnChainText } from "./format";
-import { MemberReviewError, memberWalletProblem, ownsPaymentKey, reviewMemberWallet, signMemberTx } from "./memberWallet";
+import {
+  MemberReviewError as ClubReviewError, memberWalletProblem, ownsPaymentKey, reviewMemberWallet, signMemberTx,
+} from "./memberWallet";
 import { loadCampaignChain } from "./protocol";
 import { fetchChainTip } from "./provider";
 
@@ -17,11 +19,8 @@ export type ClubRequest =
   | { action: "open"; source: LiveCampaign; terms: ClubOffer }
   | (ClubAction & { live: LiveClub });
 
-/** Only messages from local checks are safe to show verbatim. */
-class ClubReviewError extends MemberReviewError {}
-
 export function clubError(error: unknown): MappedError {
-  if (!(error instanceof MemberReviewError)) return mapChainError(error);
+  if (!(error instanceof ClubReviewError)) return mapChainError(error);
   return {
     kind: "unknown", title: "Could not prepare the club transaction",
     message: error.message, action: "Review the details before trying again.",

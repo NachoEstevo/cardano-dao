@@ -367,16 +367,16 @@ export async function verifyWalletIdentityBeforeSign(
       throw Object.assign(new Error("A wallet input is no longer available."), { code: "UTXO_NOT_FOUND" });
     }
     const primary = extractPaymentKeyHashFromHex(changeHex);
-    const secondary = expected.spend.paymentKeys.filter(key => key !== primary);
-    if (secondary.length) {
-      const [used, unused] = await Promise.all([api.getUsedAddresses?.(), api.getUnusedAddresses?.()]);
-      const keys = new Set([
-        ...inputs.map(u => u.output().address().toBytes()),
-        ...(used ?? []), ...(unused ?? []),
-      ].map(extractPaymentKeyHashFromHex));
-      if (secondary.some(key => !keys.has(key))) {
-        throw new WalletKeyUnavailableError("Your wallet no longer reports a required payment key. Reconnect and review again.");
-      }
+    const missing = new Set(expected.spend.paymentKeys.filter(key => key !== primary));
+    const checkAddress = (hex: string) => {
+      const key = extractPaymentKeyHashFromHex(hex);
+      if (key) missing.delete(key);
+    };
+    if (missing.size) inputs.forEach(u => checkAddress(u.output().address().toBytes()));
+    if (missing.size) (await api.getUsedAddresses?.())?.forEach(checkAddress);
+    if (missing.size) (await api.getUnusedAddresses?.())?.forEach(checkAddress);
+    if (missing.size) {
+      throw new WalletKeyUnavailableError("Your wallet no longer reports a required payment key. Reconnect and review again.");
     }
   }
   const corroboration = plan ? await corroborateWalletUtxosOnProvider(plan, refs) : "verified";
