@@ -23,5 +23,10 @@ test: _install
 dev: _install
     @npm run --silent dev
 
+# Build the current validator and use Preprod for this run, even with a local devnet.
+preprod:
+    @just -f ../Justfile build-on-chain
+    @CARDANO_NETWORK=preprod INDEXER_URL='' just dev
+
 clean:
     @rm -rf node_modules dist

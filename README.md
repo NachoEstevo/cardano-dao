@@ -23,15 +23,32 @@ Use Linux or WSL2 with Git, npm, Node.js 22.12 or later, Aiken v1.1.24 and
 ```sh
 git clone https://github.com/NachoEstevo/cardano-dao.git
 cd cardano-dao
-just build
-just -f frontend/Justfile dev
+just -f frontend/Justfile preprod
 ```
+
+This command builds the validator and starts Vite on Preprod even if a local
+devnet is configured. Public Koios works without a key. To use another provider,
+copy [frontend/.env.example](frontend/.env.example) to `frontend/.env.local`
+and set either `DEMETER_API_KEY` or `BLOCKFROST_API_KEY` before starting Vite.
 
 Open the local URL that Vite prints and select **See worked example**. Under
 **Follow the money**, switch between **Milestone 2 missed** and **All delivered**
-to see how the payments and refunds change. The app uses public Koios by
-default on Preprod. To connect Eternl or Lace, find your campaigns in
+to see how the payments and refunds change. To connect Eternl or Lace, find your campaigns in
 **Dashboard** or follow a practice campaign, see the [wallet guide](docs/using-the-app.md).
+
+## Cardano Preprod deployment
+
+Use test ada only. These contracts are unaudited. Compare the compiled hashes
+with the [deployment registry](off-chain/src/deployments.ts) before signing.
+
+| Contract | Script address | Policy ID |
+| --- | --- | --- |
+| Campaign | `addr_test1wzfjw4lgk4z8yaths02k7yuady6pnvpc5zdkj3n4fnj8n7qss73e0` | `932757e8b54472757783d56f139d693419b038a09b6946754ce479f8` |
+| Settings | `addr_test1wz2gvu0he06xw5xzsnujwu4hhang446es68d5j62yn9qfrsvl4z9l` | `948671f7cbf46750c284f92772b7bf668ad759868eda4b4a24ca048e` |
+
+The [reference script](https://preprod.cardanoscan.io/transaction/78f039529fb5dc4ca56881fea9efc766f0cf45705745af77e2a00452c2f5fbe5)
+and [original Settings output](https://preprod.cardanoscan.io/transaction/13b2e05fc00fc6dec3641f732f4704a1dc692408d3be92846ff682a74b173f02)
+are both at output index 0. The campaign ID is its unique asset name.
 
 ## How a campaign pays out
 

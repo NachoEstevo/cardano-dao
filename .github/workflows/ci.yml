@@ -131,6 +131,21 @@ jobs:
       - name: Build
         run: just build
 
+      - name: Start the documented Preprod app
+        run: |
+          setsid just -f frontend/Justfile preprod &
+          app=$!
+          trap 'kill -- "-$app" 2>/dev/null || true' EXIT
+          for attempt in {1..60}; do
+            kill -0 "$app"
+            if curl -fs http://localhost:5173/ | grep -q 'id="root"'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The Preprod app did not start within 60 seconds." >&2
+          exit 1
+
       - name: Test
         run: just test
         env:
