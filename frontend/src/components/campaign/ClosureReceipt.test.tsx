@@ -28,6 +28,10 @@ it("reconciles the worked example with the actual signed Preprod receipt without
     kind: "koios-proxy", network: "preprod", endpoint: "/chain", transport: "koios", label: "Koios", detail: "",
   }} />);
   const html = render();
+  expect(html).toContain(`download="rally-preprod-${workedReceiptId}.csv"`);
+  expect(html).toContain("Download payment ledger (CSV)");
+  const csv = (markup: string) => decodeURIComponent(markup.match(/href="data:text\/csv;charset=utf-8,([^"]+)"/)![1]!);
+  expect(csv(html)).toContain(`,developer_payment,,1,${receipt.live.campaign.terms.developer},294000000,,${payment.txHash}`);
   for (const value of [
     "Archived Preprod receipt", "1,000 tADA", "294 tADA", "6 tADA", "700 tADA", "2 of 3 approver keys signed",
     "175 tADA back", "525 tADA back", "4.8531 tADA", payment.evidence, payment.txHash, receipt.created, receipt.closed,
@@ -39,4 +43,5 @@ it("reconciles the worked example with the actual signed Preprod receipt without
   expect(toppedUp).toContain("Additional funds at close");
   expect(toppedUp).toContain("701 tADA");
   expect(toppedUp).toContain("176 tADA back");
+  expect(csv(toppedUp)).toContain(`,refund,1,,${receipt.outputs[1]!.address},176000000,1000000,${receipt.closed}`);
 });
