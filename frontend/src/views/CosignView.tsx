@@ -21,11 +21,12 @@ import { Evidence } from "../components/campaign/Evidence";
 import { EvidenceReview, useEvidenceReview } from "../components/campaign/EvidenceReview";
 import { AddressText, Receipt, ReceiptRow } from "../components/campaign/Receipt";
 import { ContractsNotice } from "../components/ChainState";
-import { parseCosignInput, readCosignWallet } from "../components/cosign/cosignHelpers";
+import { parseCosignInput, readCosignWallet, signForExchange } from "../components/cosign/cosignHelpers";
+import { LaunchDetails, launchPicture } from "../components/cosign/LaunchDetails";
 import { ProtocolConfigPanel } from "../components/ProtocolConfigPanel";
 import { campaignTower, type TowerSpec } from "../components/tower/towerModel";
 import { loadMeshCore, loadOffChainLibrary } from "../lib/offchain";
-import { Button, CopyButton, Icon, Notice, txBusyLabel, TxStatus, type TxLifecycleState, type TxSummary } from "../ui";
+import { Button, CopyButton, Icon, isTxUnsettled, Notice, txBusyLabel, TxStatus, type TxLifecycleState, type TxSummary } from "../ui";
 import { signPartialTx, verifyWalletIdentityBeforeSign, type ConnectedWalletSession } from "../wallet/cip30";
 import { mapChainError } from "../wallet/errors";
 import type { UseWalletResult } from "../wallet/useWallet";
@@ -46,7 +47,10 @@ function snapshot(wallet: CosignWallet) {
   return JSON.stringify([[...wallet.paymentKeys].sort(), wallet.inputs.map(i => i.txHash + "#" + i.outputIndex).sort()]);
 }
 
+class ReviewChanged extends Error {}
+
 async function reviewErrorMessage(error: unknown) {
+  if (error instanceof ReviewChanged) return error.message;
   const fallback = mapChainError(error).message;
   try {
     const lib = await loadOffChainLibrary();
@@ -66,11 +70,21 @@ async function reviewTransaction(cbor: string, protocol: CampaignProtocol, plan:
   };
   if (session && identity) await verifyWalletIdentityBeforeSign(session.api, identity);
   const inventory = session ? await readCosignWallet(session) : null;
-  const { review, campaign } = await lib.inspectLiveCosignTx(cbor, { network, provider, protocol, wallet: inventory });
+  const context = { network, provider, protocol, wallet: inventory };
+  const { review, campaign } = lib.isLaunchRequest(cbor)
+    ? { ...await lib.inspectLiveLaunchTx(cbor, context), campaign: null }
+    : await lib.inspectLiveCosignTx(cbor, context);
+  const launch = review.action === "create" ? {
+    review,
+    sponsor: mesh.deserializeAddress(review.terms.sponsor).pubKeyHash,
+    developer: mesh.deserializeAddress(review.terms.developer).pubKeyHash,
+    price: lib.campaignPrice(review.terms),
+    myKeys: inventory?.paymentKeys ?? null,
+  } : null;
   const envelope = lib.encodeCosignEnvelope({ v: 1, network: networkName, cbor: review.cbor });
   let fragment: string | null = null;
   try { fragment = lib.encodeCosignFragment(review.cbor); } catch { /* Large transactions travel as JSON. */ }
-  return { review, campaign, provider, identity, inventory, envelope, fragment };
+  return { review, campaign, launch, provider, identity, inventory, envelope, fragment };
 }
 
 /** What the signers are agreeing to, in the words of the person who gets the money. */
@@ -202,13 +216,16 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<TxLifecycleState>({ phase: "idle" });
   const now = useNow();
-  const [submission, setSubmission] = useState<"unacknowledged" | "submitted" | null>(null);
+  // Once bytes leave the browser, the transaction belongs to the network.
+  // Reconnecting a wallet must never erase its ID or trigger a second send.
+  const broadcast = useRef<string | null>(null);
   const generation = useRef(0);
+  // Recheck the latest signed copy when the wallet changes, including pasted and file requests.
+  const opened = useRef(initialFragment);
   const reset = useCallback(() => {
     generation.current++;
     setReviewed(null);
     setError(null);
-    setSubmission(null);
     setState({ phase: "idle" });
   }, []);
 
@@ -216,11 +233,13 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
     reset();
     const ticket = generation.current;
     if (!protocol) return;
-    setState({ phase: "building", label: "Comparing it with the campaign on chain." });
+    opened.current = text;
+    setState({ phase: "building", label: "Checking the transaction against the chain." });
     try {
       const parsed = await parseCosignInput(text);
       if (!parsed.ok) throw new Error(parsed.error);
-      if (parsed.envelopeNetwork && parsed.envelopeNetwork !== network) throw new Error("The envelope belongs to a different network.");
+      if (parsed.envelopeNetwork && parsed.envelopeNetwork !== network) throw new ReviewChanged("The envelope belongs to a different network.");
+      if (ticket !== generation.current) return;
       const checked = await reviewTransaction(parsed.cbor, protocol, providerPlan, session);
       if (ticket !== generation.current) return;
       setReviewed(checked); setState({ phase: "idle" });
@@ -233,9 +252,15 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
   }, [reset, protocol, network, providerPlan, session]);
 
   useEffect(() => {
-    reset();
-    if (initialFragment) { setInput(initialFragment); void inspect(initialFragment); }
+    broadcast.current = null;
+    opened.current = initialFragment;
+    setInput(initialFragment ?? "");
     return () => { generation.current++; };
+  }, [initialFragment, network, protocol?.policyId]);
+  useEffect(() => {
+    if (broadcast.current) return;
+    if (opened.current) void inspect(opened.current);
+    else reset();
   }, [initialFragment, inspect, reset]);
 
   const busyLabel = txBusyLabel(state);
@@ -247,47 +272,67 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
     `${review?.txHash}:${review?.signer}`,
   );
   const act = async (action: "sign" | "submit") => {
-    if (!protocol || !reviewed || !review || busy) return;
-    if (action === "sign" && !delivery.ready) return;
+    if (!protocol || !reviewed || !review || busy || broadcast.current) return;
+    if (action === "sign" && (!mySignature || (review.action === "pay" && !delivery.ready))) return;
+    if (action === "submit" && review.missing.length) return;
     const ticket = ++generation.current;
     let attempted: string | null = null;
     let submitted: string | null = null;
-    const { summary } = summarize(review, unit);
+    let savedSignature = false;
+    const summary = review.action === "create" ? { what: "Campaign launch", to: "open funding" } : summarize(review, unit).summary;
     const current = () => { if (ticket !== generation.current) throw new Error("The open transaction changed."); };
     try {
       setError(null);
-      setState({ phase: "building", label: "Comparing it with the campaign on chain again.", summary });
+      setState({ phase: "building", label: "Checking the transaction against the chain again.", summary });
       const fresh = await reviewTransaction(review.cbor, protocol, providerPlan, session);
       current();
-      if (fresh.review.cbor !== review.cbor || fresh.review.signer !== review.signer) throw new Error("The transaction or wallet changed. Inspect it again.");
+      if (fresh.review.action !== review.action || fresh.review.cbor !== review.cbor || fresh.review.signer !== review.signer) {
+        throw new ReviewChanged("The transaction or wallet changed. Inspect it again.");
+      }
       if (action === "sign") {
-        if (!session || !fresh.identity || !fresh.inventory) throw new Error("Connect your approver wallet.");
+        if (!session || !fresh.identity || !fresh.inventory || !reviewed.inventory) throw new Error("Connect your signing wallet.");
         await verifyWalletIdentityBeforeSign(session.api, fresh.identity);
-        if (snapshot(await readCosignWallet(session)) !== snapshot(fresh.inventory)) throw new Error("The wallet inventory changed. Inspect it again.");
+        const expected = snapshot(fresh.inventory);
+        if (snapshot(reviewed.inventory) !== expected || snapshot(await readCosignWallet(session)) !== expected) {
+          throw new ReviewChanged("The wallet inventory changed. Inspect it again.");
+        }
         current();
-        setState({ phase: "awaiting-signature", label: "Approve it in your wallet.", summary });
-        const signed = await fresh.review.signWith(bytes => signPartialTx(session.api, bytes));
+        setState({ phase: "awaiting-signature", label: "Sign it in your wallet.", summary });
+        const signed = await signForExchange(fresh.review, network, bytes => {
+          current();
+          return signPartialTx(session.api, bytes);
+        }, json => {
+          current();
+          opened.current = json;
+          setInput(json);
+          savedSignature = true;
+        });
         current();
         const next = await reviewTransaction(signed.cbor, protocol, providerPlan, session);
         current();
         setReviewed(next);
         setState({ phase: "signed", txHash: review.txHash, feeLovelace: review.networkFee, summary,
-          note: signed.missing.length ? "Send this updated transaction to the next approver." : "All required approvals are in. Send the transaction to Cardano." });
+          note: review.action === "create"
+            ? signed.missing.length ? "Share the updated copy with the next launch signer." : "All launch signatures are in. You can now send it to Cardano."
+            : signed.missing.length ? "Send this updated transaction to the next approver." : "All required approvals are in. Send the transaction to Cardano." });
       } else {
         const lib = await loadOffChainLibrary();
         current();
         setState({ phase: "submitting", txHash: review.txHash, summary });
-        const txHash = await lib.submitReviewedCosign(fresh.review, {
-          submitTx: bytes => {
+        const submitter = {
+          submitTx: (bytes: string) => {
             current();
+            if (broadcast.current) throw new ReviewChanged("The original submission is already being tracked.");
             attempted = fresh.review.txHash;
-            setSubmission("unacknowledged");
+            broadcast.current = attempted;
             return fresh.provider.submitTx(bytes);
           },
-        });
+        };
+        const txHash = fresh.review.action === "create"
+          ? await lib.submitReviewedLaunch(fresh.review, submitter)
+          : await lib.submitReviewedCosign(fresh.review, submitter);
         submitted = txHash;
         current();
-        setSubmission("submitted");
         setState({ phase: "confirming", txHash: review.txHash, summary });
         await lib.confirmCampaignTransaction(txHash, fresh.provider);
         current();
@@ -298,15 +343,36 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
       const detail = e instanceof Error && "code" in e && e.code === "SCRIPT_FAILED"
         ? "Script execution failed on chain. The collateral was charged." : await reviewErrorMessage(e);
       if (ticket !== generation.current) return;
-      if (submitted) setError(`Submitted ${submitted}. ${detail}`);
-      else if (attempted) setError(`The provider did not acknowledge the submission. Check transaction ID ${attempted} on chain before trying again.`);
+      if (attempted) {
+        const rejected = e instanceof Error && "code" in e && e.code === "SCRIPT_FAILED";
+        setState({ phase: rejected ? "rejected" : submitted ? "submitted" : "submission-uncertain",
+          txHash: attempted, feeLovelace: review.networkFee, summary });
+        return;
+      }
+      if (savedSignature) setError(`Your signature is in the text box on this page. Reopen that copy to check it again. ${detail}`);
       else setError(detail);
       setReviewed(null); setState({ phase: "idle" });
     }
   };
 
+  const checkSubmission = async () => {
+    if (!isTxUnsettled(state) || state.txHash !== broadcast.current) return;
+    const ticket = ++generation.current;
+    const { txHash, summary } = state;
+    setState({ phase: "confirming", txHash, summary });
+    try {
+      const [lib, provider] = await Promise.all([loadOffChainLibrary(), createMeshProvider(providerPlan)]);
+      await lib.confirmCampaignTransaction(txHash, provider);
+      if (generation.current === ticket) setState({ ...state, phase: "confirmed" });
+    } catch (e) {
+      if (generation.current !== ticket) return;
+      setState(e instanceof Error && "code" in e && e.code === "SCRIPT_FAILED" ? { ...state, phase: "rejected" } : state);
+    }
+  };
+
   const openFile = async (file: File | undefined) => {
     if (!file) return;
+    opened.current = null;
     reset();
     if (file.size > 33500) {
       setError("The transaction file is too large.");
@@ -322,6 +388,8 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
 
   const confirmed = state.phase === "confirmed";
   const live = reviewed?.campaign;
+  const launch = reviewed?.launch;
+  const picture = launch && launchPicture(launch);
   let spec = live ? campaignTower(live.id, live.campaign, { due: confirmed && review?.action === "early-refund" }) : SAMPLE;
   if (confirmed && review?.action === "pay") spec = { ...spec, paid: spec.paid + 1 };
   const link = reviewed?.fragment ? location.origin + location.pathname + reviewed.fragment : null;
@@ -329,21 +397,34 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
   return (
     <section className="container campaign" aria-labelledby="cosign-title">
       <CampaignPicture
-        spec={spec}
+        spec={picture?.spec ?? spec}
+        planFor={confirmed ? undefined : picture?.planFor}
         milestones={live && !confirmed ? computeMilestoneSchedule(live.campaign, now) : []}
         unit={unit}
         nowMs={now}
       />
 
       <div className="campaign__side">
-        {review && reviewed ? (
+        {isTxUnsettled(state) || state.phase === "rejected" ? (
+          <h1 id="cosign-title" className="campaign__title">Your transaction</h1>
+        ) : launch && reviewed ? (
+          <>
+            <LaunchDetails plan={launch} unit={unit} now={now} confirmed={confirmed} busyLabel={busyLabel}
+              onConnect={onOpenWalletDialog} onSign={() => void act("sign")} onSubmit={() => void act("submit")} />
+            {!busy && !confirmed && now < launch.review.validUntil && (
+              <div className="row-actions">
+                <CopyButton value={link ?? reviewed.envelope} icon="link" label={link ? "Copy launch link" : "Copy launch as JSON"} />
+              </div>
+            )}
+          </>
+        ) : review && review.action !== "create" && reviewed && live ? (
           <>
             <header className="stack-xs">
               <p className="campaign__stage">
                 {review.action === "pay" ? `Payment for milestone ${review.milestone}` : "Early refund"}
               </p>
               <h1 id="cosign-title" className="campaign__title">
-                <bdi>{sanitizeOnChainText(reviewed.campaign.campaign.terms.title)}</bdi>
+                <bdi>{sanitizeOnChainText(live.campaign.terms.title)}</bdi>
               </h1>
             </header>
 
@@ -360,7 +441,7 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
               ) : null}
             </dl>
 
-            <CosignDetails review={review} brief={reviewed.campaign.campaign.terms.brief} unit={unit}
+            <CosignDetails review={review} brief={live.campaign.terms.brief} unit={unit}
               myKeys={walletIdentity(session)?.keyHashes} delivery={delivery} busy={busy} />
 
             <div className="stack-sm">
@@ -391,9 +472,9 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
           <>
             <header className="stack-xs">
               <h1 id="cosign-title" className="campaign__title">
-                Sign a payment
+                Review a transaction
               </h1>
-              <p className="lede">Paste the link you were sent.</p>
+              <p className="lede">Paste the link you were sent. You can review a launch, payment or early refund.</p>
             </header>
             <div className="stack-md">
               <label className="sr-only" htmlFor="cosign-input">
@@ -406,6 +487,7 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
                 value={input}
                 spellCheck={false}
                 onChange={(e) => {
+                  opened.current = null;
                   reset();
                   setInput(e.target.value);
                 }}
@@ -433,26 +515,17 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
         )}
 
         {error ? (
-          <Notice
-            tone="danger"
-            title={
-              submission === "unacknowledged"
-                ? "We could not tell whether it was sent"
-                : submission === "submitted"
-                  ? "Sent, but something went wrong"
-                  : "This cannot be signed"
-            }
-          >
+          <Notice tone="danger" title="We could not finish the review">
             {error}
           </Notice>
         ) : null}
 
-        {reviewed ? <TxStatus state={state} plan={providerPlan} /> : null}
+        {reviewed ? <TxStatus state={state} plan={providerPlan} onCheck={() => void checkSubmission()} /> : null}
 
         {!protocol && protocolState.status !== "loading" ? (
           <div className="stack-xs">
             <ContractsNotice protocolState={protocolState}>
-              Payments can be signed once the contracts are deployed.
+              Transactions can be signed once the contracts are deployed.
             </ContractsNotice>
             <ProtocolConfigPanel
               protocolState={protocolState}

@@ -1,8 +1,12 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { UTxO } from "@meshsdk/core";
 import type { Rules, SettingsState } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../chain/config";
+import type { CosignShareBundle } from "../chain/cosignShare";
+import {
+  canShareLaunch, LaunchInputError, launchTeam, signSponsorLaunch, type LaunchMode, type SponsorReview,
+} from "../chain/sponsorLaunch";
 import {
   adaUnitForNetwork,
   formatAda,
@@ -41,6 +45,7 @@ import {
   type CreateFormDraft,
 } from "../components/create/createFormModel";
 import { ProtocolConfigPanel } from "../components/ProtocolConfigPanel";
+import { LaunchReview } from "../components/create/LaunchReview";
 import { floorsForGoal, type TowerSpec } from "../components/tower/towerModel";
 import {
   Button,
@@ -119,6 +124,18 @@ export function CreateCampaignView({
   const [practiceNote, setPracticeNote] = useState<string | null>(null);
   const [txState, setTxState] = useState<TxLifecycleState>({ phase: "idle" });
   const [createdCampaignId, setCreatedCampaignId] = useState<string | null>(null);
+  const [launch, setLaunch] = useState<LaunchMode>("sponsor");
+  const canInvite = canShareLaunch(providerPlan, protocolState);
+  const context = useMemo(() => ({ draft, launch, session: wallet.session, settings, providerPlan, protocolState }),
+    [draft, launch, wallet.session, settings, providerPlan, protocolState]);
+  const active = useRef<typeof context | null>(null);
+  const pending = useRef(false);
+  const [review, setReview] = useState<{ quote: SponsorReview; context: typeof context } | null>(null);
+  const [bundle, setBundle] = useState<CosignShareBundle | null>(null);
+  useLayoutEffect(() => {
+    active.current = context;
+    return () => { active.current = null; };
+  }, [context]);
   const edit = (change: Partial<CreateFormDraft>) => setDraft((prev) => ({ ...prev, ...change }));
 
   // Auto-fill sponsor address once when a wallet connects and sponsor is still empty.
@@ -154,7 +171,7 @@ export function CreateCampaignView({
   }, [draft, activeRules, clockMs]);
 
   const busyLabel = txBusyLabel(txState);
-  const locked = busyLabel !== null || isTxUnsettled(txState);
+  const locked = busyLabel !== null || isTxUnsettled(txState) || review !== null;
   const created = createdCampaignId !== null && txState.phase === "confirmed";
 
   useEffect(() => {
@@ -179,6 +196,7 @@ export function CreateCampaignView({
       distinctWalletAddress: wallet.session?.distinctPaymentAddress,
     });
     setDraft(preset.draft);
+    setLaunch("sponsor");
     setPracticeNote(preset.note);
     setShowErrors(false);
     if (txState.phase === "failed") setTxState({ phase: "idle" });
@@ -237,12 +255,48 @@ export function CreateCampaignView({
     edit({ milestones: draft.milestones.filter((_, i) => i !== index) });
   };
 
+  function fail(err: unknown, summary = RESERVE_SUMMARY) {
+    const error = err instanceof LaunchInputError ? {
+      kind: "unknown" as const, title: "Check the launch", message: err.message,
+      action: "Review the terms and try again.",
+    } : mapChainError(err);
+    setTxState({ phase: "failed", error, summary });
+  }
+
+  const signInvitation = async () => {
+    if (!review || pending.current || bundle) return;
+    pending.current = true;
+    try {
+      setTxState({ phase: "awaiting-signature", label: "Check the reserve and fee in your wallet." });
+      const signed = await signSponsorLaunch(review.quote, () => review.context === active.current);
+      setBundle(signed);
+      const { txHash, summary } = review.quote.tx;
+      setTxState({ phase: "signed", txHash, feeLovelace: summary.fee, note: "Only the exact launch has your signature." });
+    } catch (error) {
+      setReview(null);
+      fail(error);
+    } finally {
+      pending.current = false;
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (locked || pending.current) return;
+    pending.current = true;
     setShowErrors(true);
-    if (locked) return;
+    try {
+      await prepareCampaign();
+    } catch (error) {
+      fail(error);
+    } finally {
+      pending.current = false;
+    }
+  };
 
+  const prepareCampaign = async () => {
     const latestEval = await evaluateCreateDraft(draft, activeRules, Date.now());
+    if (active.current !== context) return;
     setEvaluation(latestEval);
     if (latestEval.errors.length > 0 || latestEval.terms === null) {
       return;
@@ -281,6 +335,10 @@ export function CreateCampaignView({
     });
 
     try {
+      if (launch !== "sponsor" && !canInvite) {
+        throw new LaunchInputError("Joint launches need the registered Preprod deployment or the local test ledger.");
+      }
+      const team = launch === "sponsor" ? null : await launchTeam(launch, latestEval.terms, session);
       const { provider, offchain, network } = await loadCampaignChain(providerPlan, session);
 
       const built = await offchain.buildCreateCampaignTx({
@@ -288,6 +346,7 @@ export function CreateCampaignView({
         network,
         protocol: protocolState.protocol,
         payer: session.api,
+        launchSigners: launch === "sponsor" ? undefined : launch,
         settingsUtxo: settings?.utxo,
         referenceScriptHint: protocolState.referenceScriptHint,
         terms: {
@@ -306,12 +365,23 @@ export function CreateCampaignView({
       const reserve = formatAda(built.summary.recipients[0]?.lovelace ?? latestEval.terms.reserve, { unit });
       summary = { ...RESERVE_SUMMARY, what: `Reserve of ${reserve}` };
 
+      const checkContext = () => {
+        if (active.current !== context) throw new LaunchInputError("Your wallet or the campaign changed. Review the terms again.");
+      };
+      checkContext();
+      if (team) {
+        setReview({ context, quote: { tx: built, ...team, session, plan: providerPlan,
+          magic: typeof network === "object" ? network.magic : undefined } });
+        setTxState({ phase: "idle" });
+        return;
+      }
       await verifyWalletIdentityBeforeSign(session.api, {
         expectedNetwork: providerPlan.network,
         expectedNetworkMagic: typeof network === "object" ? network.magic : undefined,
         expectedChangeAddressHex: session.rawChangeAddressHex,
         providerPlan,
       });
+      checkContext();
 
       setTxState({
         phase: "awaiting-signature",
@@ -319,13 +389,14 @@ export function CreateCampaignView({
         summary,
       });
       await built.built.sign({ signers: [session.api], partial: false });
+      checkContext();
 
       const receipt = await submitCampaignTx({ tx: built, provider, wallet: session, summary, onProgress: setTxState });
       if (receipt.phase !== "rejected") setCreatedCampaignId(built.summary.campaignId ?? null);
       setTxState(receipt);
       if (receipt.phase === "confirmed" && receipt.walletSynced) void wallet.refreshSession();
     } catch (err) {
-      setTxState({ phase: "failed", error: mapChainError(err), summary });
+      fail(err, summary);
     }
   };
 
@@ -683,6 +754,21 @@ export function CreateCampaignView({
               hint={wallet.session?.address === draft.sponsor.trim() ? "Your wallet" : undefined}
               spellCheck={false}
             />
+            {(canInvite || launch !== "sponsor") && <div className="field">
+              <label className="field__label" htmlFor="launch-signers">Who signs the launch?</label>
+              <select id="launch-signers" className="field__input" aria-describedby="launch-hint" value={launch}
+                onChange={e => setLaunch(e.target.value as LaunchMode)}>
+                <option value="sponsor">Sponsor only</option>
+                <option disabled={!canInvite} value="developer">Sponsor and developer</option>
+                <option disabled={!canInvite} value="team">Sponsor, developer and all approvers</option>
+              </select>
+              <p className="field__hint" id="launch-hint">
+                {launch === "sponsor"
+                  ? "This opens funding without asking the other participants to sign the terms."
+                  : "The sponsor provides the reserve, fee and collateral. Share one copy in turn. Everyone must sign before funding closes or the transaction expires, whichever comes first."}
+                {" "}A launch signature accepts these terms. Each milestone still needs its own approval.
+              </p>
+            </div>}
           </section>
         </fieldset>
 
@@ -719,7 +805,11 @@ export function CreateCampaignView({
             </Notice>
           ) : null}
 
-          {wallet.session ? (
+          {review ? (
+            <LaunchReview review={review.quote} bundle={bundle} busy={busyLabel !== null}
+              onSign={() => void signInvitation()}
+              onDismiss={() => { setReview(null); setBundle(null); setTxState({ phase: "idle" }); }} />
+          ) : wallet.session ? (
             <Button
               type="submit"
               variant="primary"
@@ -728,7 +818,8 @@ export function CreateCampaignView({
               loading={busyLabel !== null}
               disabled={locked || !rulesReady || wallet.session.isWrongNetwork}
             >
-              {busyLabel ?? (protocolClosed ? "New campaigns are closed" : "Sign and create campaign")}
+              {busyLabel ?? (protocolClosed ? "New campaigns are closed" :
+                launch === "sponsor" ? "Sign and create campaign" : "Review joint launch")}
             </Button>
           ) : (
             <Button variant="primary" size="lg" className="btn--block" onClick={onOpenWalletDialog}>

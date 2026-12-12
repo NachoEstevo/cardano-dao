@@ -15,6 +15,11 @@ check the payment, evidence, signatures and refund.
 
 [Replay the five transactions](docs/milestone-preprod.md) · [Full refund example](docs/four-wallet-preprod.md) · [Deployment registry](off-chain/src/deployments.ts)
 
+**[Did the developer agree to the job?](https://rally-cardano-preprod.vercel.app/#/campaign/e714c41bd7c33788d66633c3ba082d0c3f929aafee0cb85728f19dbdede1981d)**
+Four keys signed the launch before anyone contributed. Both buyers had to
+approve the delivery again for the developer to collect 98 tADA. A fifth
+wallet paid the network fee. [Check all five roles](docs/joint-launch-preprod.md).
+
 [Explore past projects and refunds](https://rally-cardano-preprod.vercel.app/#/history) to compare what each developer address received.
 The history includes an earlier test in which the team approved a broken
 evidence link and then returned the unpaid balance.

@@ -47,7 +47,7 @@ export function txBusyLabel(state: TxLifecycleState): string | null {
 }
 
 /** Sent, but nobody knows yet whether it counted. Signing again could pay twice. */
-export function isTxUnsettled(state: TxLifecycleState): state is TxReceipt {
+export function isTxUnsettled(state: TxLifecycleState): state is TxReceipt & { phase: "submitted" | "submission-uncertain" } {
   return state.phase === "submitted" || state.phase === "submission-uncertain";
 }
 

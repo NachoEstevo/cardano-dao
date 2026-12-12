@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import type { CampaignProtocol, LiveCampaign, ReferenceScriptLocation } from "cardao-build-off-chain";
 
 import type { ProviderPlan } from "../../chain/config";
+import { campaignShare } from "../../chain/cosignShare";
 import { adaUnitForNetwork, formatAda, formatFeePercent, shortenAddress } from "../../chain/format";
 import { loadCampaignChain, submitCampaignTx } from "../../chain/protocol";
 import { Button } from "../../ui";
@@ -12,7 +13,6 @@ import { ApproverPicker, initialApprovers } from "./ApproverPicker";
 import {
   computeMilestoneSchedule,
   MAX_EVIDENCE_BYTES,
-  resolveCosignNetwork,
   validateEvidenceInput,
 } from "./campaignViewModel";
 import { CosignShareCard, type CosignShareBundle } from "./CosignShareCard";
@@ -152,50 +152,17 @@ export function PayMilestonePanel({
         summary,
       });
       const witnessHex = await signPartialTx(session.api, built.cbor);
-      const mergedCbor = await offchain.acceptFeePayerWitness(built.built, witnessHex);
-      const status = await offchain.missingApprovers({
-        tx: mergedCbor,
-        approvers: terms.approvers,
-      });
-
-      const cosignNet = resolveCosignNetwork(
-        providerPlan.network,
-        providerPlan.kind === "devnet",
-      );
-      const envelopeJson = offchain.encodeCosignEnvelope({
-        v: 1,
-        network: cosignNet,
-        cbor: mergedCbor,
-      });
-
-      let fragment: string | null = null;
-      let fragmentError: string | null = null;
-      try {
-        fragment = offchain.encodeCosignFragment(mergedCbor);
-      } catch (fragErr) {
-        fragmentError =
-          fragErr instanceof Error ? fragErr.message : "Transaction is too large for a URL link.";
-      }
-
+      const bundle = await campaignShare(built, witnessHex, terms.approvers, providerPlan);
       tx.report({
         phase: "signed",
         txHash: built.txHash,
         feeLovelace: built.summary.fee,
-        note: status.missing.length === 0
-          ? "All required approvals are in. Open this transaction in Sign a payment to send it."
-          : `${status.signed.length} of ${status.required.length} required approvals. Send this to the next approver. Each signer passes on the updated copy.`,
+        note: bundle.missingApprovers.length === 0
+          ? "All required approvals are in. Review the signed transaction before sending it."
+          : `${bundle.signedApprovers.length} of ${bundle.requiredApprovers.length} approvals. Pass the updated copy to the next approver.`,
         summary,
       });
-      setShareBundle({
-        txHash: built.txHash,
-        validUntilMs: built.summary.validUntil,
-        envelopeJson,
-        fragment,
-        fragmentError,
-        requiredApprovers: status.required,
-        signedApprovers: status.signed,
-        missingApprovers: status.missing,
-      });
+      setShareBundle(bundle);
     } catch (err) {
       tx.report({ phase: "failed", error: mapChainError(err), summary });
     }

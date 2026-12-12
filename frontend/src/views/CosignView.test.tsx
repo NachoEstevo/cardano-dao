@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { parseCosignInput, readCosignWallet } from "../components/cosign/cosignHelpers";
+import { parseCosignInput, readCosignWallet, signForExchange } from "../components/cosign/cosignHelpers";
 import { loadMeshCore, loadOffChainLibrary } from "../lib/offchain";
 import type { ConnectedWalletSession } from "../wallet/cip30";
 import { CosignDetails, CosignView } from "./CosignView";
@@ -211,11 +211,22 @@ describe("Approver wallet review", () => {
       review.missing.length = 0;
       await expect(f.offchain.submitReviewedCosign(review, submitter)).rejects.toThrow(/fully signed/);
       review.missing.push(...publicMissing);
-      const signed = await review.signWith(async bytes => {
+      const sign = vi.fn(async (bytes: string) => {
         expect(bytes).toBe(f.partialCbor);
         return f.approver2.signWitness(bytes);
       });
-      const after = await inspect(signed.cbor);
+      let saved = "";
+      const signed = await signForExchange(review, "preprod", sign, json => { saved = json; });
+      const unavailable = { ...f.provider, fetchCostModels: async () => { throw new Error("No connection"); } };
+      await expect(f.offchain.inspectLiveCosignTx(signed.cbor, {
+        protocol: f.protocol, network: "preprod", provider: unavailable as never, wallet: keys,
+      })).rejects.toThrow("No connection");
+      expect(submitter.submitTx).not.toHaveBeenCalled();
+      const recovered = await parseCosignInput(saved);
+      if (!recovered.ok) throw new Error(recovered.error);
+      expect(recovered.cbor).toBe(signed.cbor);
+      const after = await inspect(recovered.cbor);
+      expect(sign).toHaveBeenCalledTimes(1);
       expect(after.review.missing).toEqual([]);
       const complete = renderToStaticMarkup(<CosignDetails review={after.review} brief={brief} unit="tADA" />);
       expect(complete).toContain("2 of 2 required approvals");

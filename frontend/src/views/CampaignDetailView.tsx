@@ -12,12 +12,13 @@ import { useChainRead } from "../chain/useChainRead";
 import { useNow } from "../chain/useNow";
 import { campaignLink } from "../chain/campaignLink";
 import { clubCampaign, clubDemoProject, loadClubProtocol } from "../chain/clubs";
-import { campaignReceipt, publicReader, receiptSource } from "../chain/receiptSource";
+import { campaignLaunchReceipt, campaignReceipt, publicReader, receiptSource } from "../chain/receiptSource";
 import { computeCampaignOverview, type CampaignStageSummary } from "../components/CampaignCard";
 import { CampaignPicture, type FloorLabel } from "../components/campaign/CampaignPicture";
 import { campaignInvolvement, walletIdentity } from "../components/campaign/campaignRoles";
 import { CampaignStory } from "../components/campaign/CampaignStory";
 import { ClosureReceipt } from "../components/campaign/ClosureReceipt";
+import { LaunchProof, type LaunchProofState } from "../components/campaign/LaunchProof";
 import { SaveReceipt } from "../components/campaign/SavedReceipts";
 import { OpenClub } from "../components/club/OpenClub";
 import { ProjectClubs } from "../components/club/ProjectClubs";
@@ -105,7 +106,7 @@ export function CampaignDetailView({
       const isPreprod = providerPlan.kind !== "devnet" && providerPlan.network === "preprod";
       const archive = isPreprod && receiptSource("campaign", protocol.policyId).archived(campaignId);
       const live = archive ? null : await fetchSingleCampaign(providerPlan, protocol, campaignId);
-      if (live || !isPreprod) return { live, closure: null, archived: false };
+      if (live || !isPreprod) return { live, closure: null, archived: false, readLaunch: null };
       return { live: null, ...await campaignReceipt(protocol, campaignId, publicReader(providerPlan)) };
     };
   }, [campaignId, initialLive, providerPlan, protocolState]);
@@ -114,12 +115,25 @@ export function CampaignDetailView({
   const live = initialLive ?? data?.live ?? null;
   const error = result?.status === "error" ? result.error : null;
 
+  const publicProtocol = clubCampaign(providerPlan, protocolState);
+  const readLaunch = useMemo(() => {
+    if (!publicProtocol) return null;
+    if (data?.readLaunch) return data.readLaunch;
+    return live ? () => campaignLaunchReceipt(publicProtocol, live, publicReader(providerPlan)) : null;
+  }, [publicProtocol, data, live, providerPlan]);
+  const launch = useChainRead(readLaunch);
+  const proof: LaunchProofState = !readLaunch ? "unsupported" : launch.loading || launch.refreshing
+    ? "checking" : launch.result?.status === "ready" ? launch.result.data : "unverified";
+
   const tx = useCampaignTx(live, (receipt) => {
     if (receipt.walletSynced) void wallet.refreshSession();
     void refresh();
   });
 
   const terms = (live ?? data?.closure?.live)?.campaign.terms;
+  const launchProof = terms && (
+    <LaunchProof proof={proof} plan={providerPlan} approvers={terms.approvers} onRetry={() => void launch.refresh()} />
+  );
   const title = terms ? sanitizeOnChainText(terms.title) : null;
   useEffect(() => {
     if (title) document.title = `${title} | Cardao Build`;
@@ -138,6 +152,7 @@ export function CampaignDetailView({
     const closure = data.closure;
     return (
       <ClosedCampaign live={closure.live} action={closure.action}>
+        {launchProof}
         <ClosureReceipt receipt={closure} plan={providerPlan} archived={data.archived} />
         <ProjectLinks live={closure.live} plan={providerPlan} state={protocolState} />
         <CopyButton value={campaignLink(campaignId, protocolState)} label="Copy receipt link" />
@@ -192,6 +207,7 @@ export function CampaignDetailView({
     return (
       <ClosedCampaign live={live} action={closingAction}>
         <TxStatus state={tx.state} plan={providerPlan} />
+        {launchProof}
         <ProjectLinks live={live} plan={providerPlan} state={protocolState} />
         <CopyButton value={campaignLink(campaignId, protocolState)} label="Copy receipt link" />
       </ClosedCampaign>
@@ -202,6 +218,8 @@ export function CampaignDetailView({
     <OpenCampaign
       live={live}
       tx={tx}
+      launchProof={launchProof}
+      checkingLaunch={proof === "checking"}
       protocolState={protocolState}
       providerPlan={providerPlan}
       wallet={wallet}
@@ -272,6 +290,8 @@ function ClosedCampaign({ live, action, children }: {
 interface OpenCampaignProps {
   readonly live: LiveCampaign;
   readonly tx: CampaignTx;
+  readonly launchProof: ReactNode;
+  readonly checkingLaunch: boolean;
   readonly protocolState: Extract<ResolvedProtocolState, { status: "ready" }>;
   readonly providerPlan: ProviderPlan;
   readonly wallet: UseWalletResult;
@@ -287,6 +307,8 @@ type FormKind = "contribute" | "share" | "pay" | "refund";
 function OpenCampaign({
   live,
   tx,
+  launchProof,
+  checkingLaunch,
   protocolState,
   providerPlan,
   wallet,
@@ -424,12 +446,14 @@ function OpenCampaign({
           </p>
         ) : null}
 
+        {launchProof}
         <div className="campaign__act">
           {form === "pay" || (form === "refund" && stage.kind !== "refund-due") ? (
             <h2 className="section-title">{formLabels[form]}</h2>
           ) : null}
           {form === "contribute" ? (
-            <ContributePanel {...panel} unitsText={unitsText} onUnitsTextChange={setUnitsText} />
+            <ContributePanel {...panel} tx={checkingLaunch ? { ...tx, locked: true } : tx}
+              unitsText={unitsText} onUnitsTextChange={setUnitsText} />
           ) : form === "pay" ? (
             <PayMilestonePanel {...panel} nowMs={nowMs} />
           ) : form === "refund" ? (

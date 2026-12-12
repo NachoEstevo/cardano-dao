@@ -115,6 +115,34 @@ this browser. Anyone using the same browser profile can see these shortcuts,
 even without a wallet. Choose **Remove** to forget a link on this device.
 It stays public on chain. If storage is disabled, use **Copy receipt link**.
 
+## Invite the developer and reviewers to sign the launch
+
+1. On the registered Preprod deployment, open **Create**. Ask the developer for
+   a testnet payment address and each reviewer for the public key hash shown
+   on their dashboard. The sponsor uses their own wallet's change address.
+2. Choose **Who signs the launch?** Sponsor only remains available. With the
+   developer option, the developer also accepts the terms. With the full team
+   option, every reviewer must sign the launch, even if a later payment needs
+   fewer keys. Roles can overlap. Check the list of distinct keys.
+3. Choose **Review joint launch**. Check the reserve, network fee and amount
+   of collateral at risk. Only the sponsor supplies those funds. Choose
+   **Sign and prepare invitation**. Keep the inputs unspent until confirmation.
+4. Pass the current link or file privately from one signer to the next. Each
+   signer checks the exact same transaction, signs and passes on the updated
+   copy. Starting again from the original copy loses subsequent signatures.
+   The Preprod invitation lasts at most six hours and always expires before
+   the funding deadline. Closing the page does not revoke a shared signature.
+5. Anyone holding the completed transaction can review it again and choose
+   **Send launch to Cardano**. Wait for confirmation before inviting backers.
+   If a check fails just after signing, keep the tab open and reopen the signed
+   copy in its text box. If submission was uncertain, check the transaction
+   ID instead of sending another one.
+
+[Compare the opening and payment signatures](joint-launch-preprod.md).
+The app checks signed transaction bodies against the campaign terms. Chain
+inclusion depends on the provider. The opening check remains separate from
+the proof of delivery, payment or refund.
+
 ## Review a payment before signing
 
 Once all units are sold, check the next deadline under **Milestones**. In

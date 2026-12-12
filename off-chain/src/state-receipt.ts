@@ -24,7 +24,7 @@ export type StateHistory = {
 
 async function inspect(record: StateRecord) {
   const { tx_hash: id, block_hash: block, cbor } = record;
-  if (!digest.test(id) || !digest.test(block) || typeof cbor !== "string" ||
+  if (typeof id !== "string" || !digest.test(id) || typeof block !== "string" || !digest.test(block) || typeof cbor !== "string" ||
       cbor.length > 65_536 || !/^(?:[0-9a-f]{2})+$/i.test(cbor)) {
     throw new Error("Expected a confirmed Preprod transaction.");
   }
@@ -100,12 +100,11 @@ export function verifyBurn(tx: RecordTx, unit: string, settleAction: bigint) {
  * needs its own verified replay before callers can report a payout. */
 export class StateAlreadySettled extends Error {}
 
-/** Only spend redeemers pointing to output zero link the history. Never infer
- * an ordering from the indexer's response, transaction timestamps or fees. */
-export async function stateHistory(
-  read: Read, kind: "club" | "treasury", policy: string, id: string, activeTx?: string,
-): Promise<StateHistory | null> {
-  if (!digest.test(id)) throw new Error(`Invalid ${kind} ID.`);
+/** Locate a unique mint even when a burn has already been indexed. */
+export async function mintHistory(
+  read: Read, kind: "campaign" | "club" | "treasury", policy: string, id: string,
+) {
+  if (typeof id !== "string" || !digest.test(id)) throw new Error(`Invalid ${kind} ID.`);
   const history = await read<{
     policy_id: string; asset_name: string; minting_txs: { tx_hash: string; quantity: string }[];
   }>(`/asset_history?_asset_policy=${policy}&_asset_name=${id}`);
@@ -114,11 +113,9 @@ export async function stateHistory(
   const events = matches[0].minting_txs;
   const opened = events.find(e => e.quantity === "1")?.tx_hash;
   const settled = events.find(e => e.quantity === "-1")?.tx_hash;
-  if (matches.length !== 1 || !opened || !digest.test(opened) || opened === settled ||
+  if (matches.length !== 1 || typeof opened !== "string" || !digest.test(opened) || opened === settled ||
+      (settled !== undefined && (typeof settled !== "string" || !digest.test(settled))) ||
       events.length !== (settled ? 2 : 1)) throw new Error(`Inconsistent ${kind} mint history.`);
-  const head = activeTx ?? settled;
-  if (!head) return null;
-  if (settled && activeTx) throw new StateAlreadySettled(`This ${kind} has already settled.`);
   async function lookup(key: string) {
     if (!digest.test(key)) throw new Error("Invalid transaction ID.");
     const rows = await read<StateRecord>("/tx_cbor", { _tx_hashes: [key] });
@@ -126,9 +123,39 @@ export async function stateHistory(
     if (found.length !== 1) throw new Error(`Missing or ambiguous ${kind} transaction.`);
     return inspect(found[0]);
   }
+  return { opened, settled, lookup };
+}
+
+export function verifyStateTransaction(tx: RecordTx, unit: string, closing = false, spent = new Set<string>()) {
+  if (!tx.body.scriptIntegrityHash) throw new Error("Missing script data commitment.");
+  const { inputs, referenceInputs, outputs } = tx.body;
+  for (const input of inputs) {
+    const ref = input.txId + "#" + input.index;
+    if (spent.has(ref) || referenceInputs?.some(r => r.txId === input.txId && r.index === input.index)) {
+      throw new Error("Repeated or conflicting spend reference.");
+    }
+    spent.add(ref);
+  }
+  const asset = core.AssetId(unit);
+  if (outputs.some((out, i) => (i > 0 || closing) && out.value.assets?.has(asset))) {
+    throw new Error("Unexpected state token in transaction outputs.");
+  }
+}
+
+/** Only spend redeemers pointing to output zero link the history. Never infer
+ * an ordering from the indexer's response, transaction timestamps or fees. */
+export async function stateHistory(
+  read: Read, kind: "club" | "treasury", policy: string, id: string, activeTx?: string,
+): Promise<StateHistory | null> {
+  const history = await mintHistory(read, kind, policy, id);
+  if (!history) return null;
+  const { opened, settled, lookup } = history;
+  const head = activeTx ?? settled;
+  if (!head) return null;
+  if (settled && activeTx) throw new StateAlreadySettled(`This ${kind} has already settled.`);
   let cursor = await lookup(head);
   const close = settled ? cursor : null;
-  const unit = core.AssetId(policy + id);
+  const unit = policy + id;
   const states: RecordTx[] = [];
   const spent = new Set<string>();
   let latestEnd = Infinity;
@@ -138,18 +165,7 @@ export async function stateHistory(
     if (cursor.start !== undefined && cursor.start >= latestEnd) {
       throw new Error("Transaction validity intervals contradict the spend order.");
     }
-    if (!cursor.body.scriptIntegrityHash) throw new Error("Missing script data commitment.");
-    const { inputs, referenceInputs, outputs } = cursor.body;
-    for (const input of inputs) {
-      const ref = input.txId + "#" + input.index;
-      if (spent.has(ref) || referenceInputs?.some(r => r.txId === input.txId && r.index === input.index)) {
-        throw new Error("Repeated or conflicting spend reference.");
-      }
-      spent.add(ref);
-    }
-    if (outputs.some((out, i) => (i > 0 || cursor === close) && out.value.assets?.has(unit))) {
-      throw new Error("Unexpected state token in transaction outputs.");
-    }
+    verifyStateTransaction(cursor, unit, cursor === close, spent);
     if (cursor !== close) states.unshift(cursor);
     if (cursor.id === opened) break;
     if (n === MAX_SPENDS) throw new Error(`This ${kind} exceeds the replay limit of ${MAX_SPENDS} spends.`);

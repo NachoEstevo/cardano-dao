@@ -236,7 +236,7 @@ export function DashboardView({
             <CopyButton value={session.paymentKeyHash} label="Copy public key hash" />
           ) : null}
           <a className="link" href="#/cosign">
-            Sign a payment
+            Review a launch, payment or refund
           </a>
         </div>
       </section>

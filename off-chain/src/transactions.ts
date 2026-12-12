@@ -52,7 +52,8 @@ import {
   validateTerms,
 } from "./campaign.js";
 import { encodeAddressData, isHash28, parseAddress, utf8ToHex } from "./datum.js";
-import type { ReferenceScriptLocation } from "./deployments.js";
+import { getDeployment, type ReferenceScriptLocation } from "./deployments.js";
+import { assertLaunchDeployment, launchKeys, type LaunchSigners } from "./launch.js";
 import {
   type CampaignProtocol,
   type CampaignSeed,
@@ -184,11 +185,13 @@ export type CreateCampaignTermsInput = Omit<Terms, "reserve" | "fee" | "feeTo"> 
 
 export type CreateCampaignInput = CampaignTxContext & {
   terms: CreateCampaignTermsInput;
+  /** Also require the developer, or the developer and all approvers, on the mint only. */
+  launchSigners?: LaunchSigners;
   /** Optional pre-fetched Settings UTxO (fetched from `protocol.settings` when omitted). */
   settingsUtxo?: UTxO;
   /** Optional explicit key-locked seed UTxO from payer. */
   seedUtxo?: UTxO;
-  /** Validity window in ms (defaults to 2 h on public networks, 3 m on devnet). */
+  /** The default is 2 h on Preprod, 6 h for joint launches. Funding always cuts it short. */
   txTtlMs?: number;
 };
 
@@ -576,7 +579,7 @@ function resolveBuilder(ctx: StateTxContext): TxBuilder {
   });
 }
 
-export async function resolveScriptInput(ctx: StateTxContext): Promise<PlutusScriptInput> {
+export async function resolveScriptInput(ctx: StateTxContext): Promise<PlutusScriptInput & { reference?: UTxO }> {
   if (ctx.referenceScriptUtxo === null) {
     return { code: ctx.protocol.scriptCbor, version: LANGUAGE_VERSION };
   }
@@ -761,6 +764,8 @@ export async function buildPublishScriptTx(
 export async function buildCreateCampaignTx(
   input: CreateCampaignInput,
 ): Promise<BuiltCampaignTx> {
+  const joint = input.launchSigners !== undefined;
+  if (joint) assertLaunchDeployment(input.protocol, input.network, input.builder);
   if (input.settingsUtxo && !holdsSettingsNft(input.settingsUtxo, input.protocol.settings)) {
     throw new Error("The supplied Settings UTxO does not match this protocol's address and NFT.");
   }
@@ -817,10 +822,12 @@ export async function buildCreateCampaignTx(
   };
 
   const nowMs = input.now ?? (await chainTime(input.provider));
+  const maxJointTtl = defaultCosignTtlMs(input.network);
   const ttlMs = requireValidTtl(
-    input.txTtlMs ?? defaultTxTtlMs(input.network),
+    input.txTtlMs ?? (joint ? maxJointTtl : defaultTxTtlMs(input.network)),
     "txTtlMs",
   );
+  if (joint && ttlMs > maxJointTtl) throw new Error("The joint launch signing window is too long.");
   const cfg = networkConfig(input.network);
   // Start at the current/latest slot (never ahead of tip) and round upper bound
   // strictly below fundingDeadline (Rule 5 requires `end < funding_deadline`).
@@ -852,6 +859,14 @@ export async function buildCreateCampaignTx(
 
   const sponsorParsed = parseAddress(fullTerms.sponsor)!;
   const sponsorKeyHash = sponsorParsed.payment.hash;
+  const signers = input.launchSigners === undefined ? [sponsorKeyHash] : launchKeys(fullTerms, input.launchSigners);
+  if (joint && signers.length < 2) {
+    throw new Error("The developer already signs as sponsor. Choose a team launch or use sponsor only.");
+  }
+  const fromSponsor = ({ address }: { address: string }) => {
+    const addr = parseAddress(address);
+    return addr?.networkId === 0 && addr.payment.kind === "key" && addr.payment.hash === sponsorKeyHash;
+  };
 
   // Pick a key-locked seed UTxO from payer (preferring an ADA-only UTxO).
   let seedRef: CampaignSeed;
@@ -861,16 +876,21 @@ export async function buildCreateCampaignTx(
     if (seedAddr === null || seedAddr.payment.kind !== "key") {
       throw new Error("Seed UTxO must belong to a key address.");
     }
+    if (joint && !fromSponsor(seedInput.output)) {
+      throw new Error("The joint launch seed must belong to the sponsor key.");
+    }
     seedRef = seedInput.input;
   } else {
     const payerRead = await builder.readPayer(input.payer);
     const keyUtxos = payerRead.utxos.filter((u) => {
+      if (joint) return fromSponsor(u);
       const parsed = parseAddress(u.address);
       return parsed !== null && parsed.payment.kind === "key";
     });
     const adaOnly = keyUtxos.find((u) => Object.keys(u.value).length === 1);
     const chosen = adaOnly ?? keyUtxos[0];
     if (chosen === undefined) {
+      if (joint) throw new Error("A joint launch needs funding and collateral from the sponsor key.");
       throw new Error("No key-locked UTxOs found in payer wallet to seed the campaign.");
     }
     seedRef = { txHash: chosen.txHash, outputIndex: chosen.outputIndex };
@@ -884,7 +904,15 @@ export async function buildCreateCampaignTx(
     evidence: [],
   };
 
-  const scriptInput = await resolveScriptInput(input);
+  // Co-signers only trust the registered Preprod outpoint or the attached validator.
+  const published = joint && cfg.name === "preprod" ? getDeployment("preprod")?.referenceScript : undefined;
+  const scriptInput = await resolveScriptInput(published ? { ...input, referenceScriptHint: published } : input);
+  if (published && scriptInput.reference) {
+    const ref = scriptInput.reference.input;
+    if (ref.txHash.toLowerCase() !== published.txHash || ref.outputIndex !== published.outputIndex) {
+      throw new Error("Use the registered campaign reference or attach the script for a joint launch.");
+    }
+  }
   const parts: TxPart[] = [
     spend.pubKey({ utxo: seedInput ?? seedRef }),
     referenceInput({ utxo: settingsUtxo }),
@@ -900,12 +928,19 @@ export async function buildCreateCampaignTx(
       value: { lovelace: fullTerms.reserve, [unit]: 1n },
       datum: { type: "inline", data: campaignDatum(initialCampaign) },
     }),
-    // Rule 3: Sponsor payment key must sign.
-    guard.pubKey({ keyHash: sponsorKeyHash }),
+    // Rule 3 requires the sponsor. Optional extra keys commit to this exact mint.
+    ...signers.map(keyHash => guard.pubKey({ keyHash })),
     validity({ invalidBefore: startSlot, invalidHereafter: endSlot }),
   ];
 
-  const built = await builder.build(parts, { payer: input.payer });
+  const built = await builder.build(parts, { payer: input.payer, canSelect: joint ? fromSponsor : undefined });
+  if (joint) {
+    const funding = [...built.inputs, ...(built.collateral?.inputs ?? [])];
+    if (!funding.every(fromSponsor) || built.outputs.slice(1).some(out => out.address !== fullTerms.sponsor) ||
+        (built.collateral?.return && built.collateral.return.address !== fullTerms.sponsor)) {
+      throw new Error("A joint launch needs funding and collateral from the sponsor key and change to the sponsor address.");
+    }
+  }
   return {
     built,
     cbor: built.tx,

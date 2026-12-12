@@ -47,10 +47,8 @@ export function BackingTerms({ campaign, preview, identity, unit }: {
       </p>
       <p>
         The sponsor address has contributed <strong>{amount(contributed)}</strong>.
-        {" "}Its {amount(terms.reserve)} reserve returns separately at closing.{" "}
-        {sharedKey
-          ? "The developer’s payment key signed this offer as sponsor."
-          : "The sponsor signed. Developer acceptance is unverified."}
+        {" "}Its {amount(terms.reserve)} reserve returns separately at closing.
+        {sharedKey && " The sponsor and developer share a payment key."}
         {roles?.sponsorApproves && " The sponsor key is also an approval key."}
         {result?.status === "error" && " Could not compare the payment keys."}
       </p>

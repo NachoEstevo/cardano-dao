@@ -23,6 +23,8 @@ export type CosignContext = {
   evaluateTx: IEvaluator["evaluateTx"];
 };
 
+type FundedContext = Omit<CosignContext, "campaign">;
+export type ReviewContext = Omit<FundedContext, "payer" | "unit">;
 type Result<T> = { ok: true } & T | { ok: false; reason: string };
 type Payout = { role: "developer" | "protocol" | "sponsor" | "refund"; address: string; lovelace: bigint };
 type Signatures = { cbor: string; signed: string[]; missing: string[] };
@@ -32,11 +34,11 @@ const hash = (body: core.HexBlob) => core.blake2b.hash(body, 32).toString();
 const refId = (ref: Ref) => ref.txHash.toLowerCase() + "#" + ref.outputIndex;
 const state = core.Serialization.CborReaderState;
 
-function check(condition: unknown, reason: string): asserts condition {
+export function check(condition: unknown, reason: string): asserts condition {
   if (!condition) throw new Error(reason, { cause: refusal });
 }
 
-async function result<T>(work: () => Promise<T>): Promise<Result<T>> {
+export async function result<T>(work: () => Promise<T>): Promise<Result<T>> {
   try { return { ok: true, ...await work() }; }
   catch (error) {
     return { ok: false, reason: error instanceof Error && error.cause === refusal
@@ -114,7 +116,7 @@ function output(raw: core.HexBlob, params: Protocol) {
   return { address, assets, datum: parts.get(2) };
 }
 
-function matchesValue(assets: Asset[], coin: bigint, unit?: string) {
+export function matchesValue(assets: Asset[], coin: bigint, unit?: string) {
   return assets.length === (unit ? 2 : 1) &&
     assets.some(a => a.unit === "lovelace" && BigInt(a.quantity) === coin) &&
     (!unit || assets.some(a => a.unit === unit && a.quantity === "1"));
@@ -138,7 +140,7 @@ function refs(raw?: core.HexBlob) {
   return refs.sort((a, b) => a.txHash.localeCompare(b.txHash) || a.outputIndex - b.outputIndex);
 }
 
-async function previous(ref: Ref, ctx: CosignContext) {
+async function previous(ref: Ref, ctx: ReviewContext) {
   const raw = await ctx.readUnspent(ref);
   check(raw && hash(core.HexBlob(raw)) === ref.txHash, "The app could not confirm an unspent input against its original transaction.");
   const body = core.TransactionBody.fromCbor(core.HexBlob(raw));
@@ -165,7 +167,7 @@ function campaignState(ctx: CosignContext, networkId: 0 | 1) {
   const modelData = record([modelTerms, positions, { list: list(history).map(readable) }]);
   const model = decodeCampaignDatum(core.fromJsonToPlutusData(modelData).toCbor(), networkId);
   check(matchesValue(live.amount, campaignBalance(model), ctx.unit), "The campaign does not hold exactly the money and token recorded for it.");
-  return { model, past, address, continued: (evidence: string) =>
+  return { model, past, continued: (evidence: string) =>
     core.fromJsonToPlutusData(record([terms, positions, { list: [...list(history), { bytes: evidence }] }])).toCbor() };
 }
 
@@ -199,25 +201,42 @@ function transition(live: ReturnType<typeof campaignState>, spend: core.Redeemer
   return { action: pay ? "pay" as const : "early-refund" as const, milestone: pay ? past.length + 1 : null, evidence, payouts, locked, datum };
 }
 
-async function fundingSources(ctx: CosignContext, networkId: 0 | 1, liveAddress: string, body: Map<number, core.HexBlob>,
-  witness: Map<number, core.HexBlob>, inputs: Ref[], index: number) {
+type Anchor = { campaign: UTxO; index: number } | { settings: UTxO; published?: Ref; reserve: bigint };
+
+export async function fundingSources(ctx: FundedContext, tx: StrictRequest, anchor: Anchor) {
+  const { body, witness, inputs, signer, network: { networkId } } = tx;
+  check(signer === null || (tx.requiredSigners.includes(signer) && ctx.wallet.paymentKeys.some(k => k.toLowerCase() === signer)),
+    "Your wallet is not one of the requested approvers.");
   const collateral = refs(body.get(13));
-  const reference = refs(body.get(18));
+  let reference = refs(body.get(18));
   check(collateral.length > 0 && collateral.length <= ctx.params.maxCollateralInputs, "The transaction must provide an allowed number of collateral inputs.");
-  const funding = inputs.filter((_, i) => i !== index);
+  const funding = "campaign" in anchor ? inputs.filter((_, i) => i !== anchor.index) : inputs;
   const spent = [...inputs, ...collateral].map(refId);
   check(!reference.some(r => spent.includes(refId(r))), "A reference input is also being spent or pledged as collateral.");
   const attached = witness.has(7);
-  check(attached ? !body.has(18) : reference.length === 1, "The transaction must use exactly one copy of the campaign contract.");
+  if ("settings" in anchor) {
+    const settings = refId(anchor.settings.input);
+    check(reference.some(r => refId(r) === settings), "The transaction must reference the current Settings.");
+    reference = reference.filter(r => refId(r) !== settings);
+    if (!attached && tx.network.name === "preprod") {
+      check(anchor.published && reference.length === 1 && refId(reference[0]) === refId(anchor.published),
+        "The campaign reference is not the registered deployment.");
+    }
+  }
+  check(attached ? !reference.length && ("settings" in anchor || !body.has(18)) : reference.length === 1,
+    "The transaction must use exactly one copy of the campaign contract.");
   const script = attached ? [...core.CborSet.fromCbor(witness.get(7)!, core.PlutusV3Script.fromCbor).values()] : [];
-  const confirmed = await previous(ctx.campaign.input, ctx);
-  const live = ctx.campaign.output;
-  check(confirmed.output.address === liveAddress && !confirmed.output.scriptRef &&
+  const state = "campaign" in anchor ? anchor.campaign : anchor.settings;
+  const confirmed = await previous(state.input, ctx);
+  const live = state.output;
+  check(confirmed.output.address === live.address && !confirmed.output.scriptRef &&
     confirmed.output.plutusData === live.plutusData?.toLowerCase() &&
     core.toValue(confirmed.output.amount).toCbor() === core.toValue(live.amount).toCbor(),
-    "The selected campaign does not match its original payment on this chain.");
+    "campaign" in anchor ? "The selected campaign does not match its original payment on this chain."
+      : "The current Settings do not match their original payment on this chain.");
   const known = [confirmed];
   if (!attached) {
+    const liveAddress = core.scriptHashToBech32(ctx.unit.slice(0, 56), undefined, networkId);
     const utxo = await previous(reference[0], ctx);
     check(utxo.output.address === liveAddress && utxo.output.amount.every(a => a.unit === "lovelace"),
       "The reference input is not the published campaign contract.");
@@ -247,36 +266,42 @@ async function fundingSources(ctx: CosignContext, networkId: 0 | 1, liveAddress:
     known.push(utxo);
   }
   const amounts = (rs: Ref[]) => rs.map(r => resolved.get(refId(r))!);
-  return { funding: amounts(funding), collateral: amounts(collateral), usedKeys, known };
+  const reserve = "settings" in anchor ? anchor.reserve : 0n;
+  return { funding: amounts(funding), collateral: amounts(collateral), usedKeys, known, reserve };
 }
 
-function sameDatum(option: core.HexBlob | undefined, expected: core.HexBlob) {
-  if (!option) return false;
+export function inlineDatum(option?: core.HexBlob) {
+  if (!option) return;
   const parts = array(option);
-  if (parts.length !== 2 || unsigned(parts[0]) !== 1n) return false;
+  if (parts.length !== 2 || unsigned(parts[0]) !== 1n) return;
   const wrapper = new core.CborReader(parts[1]);
-  if (wrapper.readTag() !== 24) return false;
+  if (wrapper.readTag() !== 24) return;
   const raw = hex(wrapper.readByteString());
   const contents = new core.CborReader(raw);
   contents.skipValue();
-  return !contents.getBytesRemaining() && core.PlutusData.fromCbor(raw).equals(core.PlutusData.fromCbor(expected));
+  return contents.getBytesRemaining() ? undefined : raw;
 }
 
-function checkOutputs(ctx: CosignContext, body: Map<number, core.HexBlob>, action: ReturnType<typeof transition>,
-  sources: Awaited<ReturnType<typeof fundingSources>>) {
-  const { datum, ...summary } = action;
-  const outputs = array(body.get(1)!).map(raw => output(raw, ctx.params));
+function checkPayouts(ctx: CosignContext, outputs: StrictRequest["outputs"], action: ReturnType<typeof transition>) {
+  const { datum, locked, payouts } = action;
+  let index = 0;
   if (datum) {
-    const first = outputs.shift();
+    const first = outputs[index++];
+    const raw = inlineDatum(first?.datum);
     check(first && first.address === core.toAddress(ctx.campaign.output.address).toBytes() &&
-      matchesValue(first.assets, summary.locked, ctx.unit) && sameDatum(first.datum, datum),
+      matchesValue(first.assets, locked, ctx.unit) && raw && core.PlutusData.fromCbor(raw).equals(core.PlutusData.fromCbor(datum)),
       "The continuing campaign has the wrong address, balance, token or record of delivery.");
   }
-  for (const p of summary.payouts) {
-    const out = outputs.shift();
+  for (const p of payouts) {
+    const out = outputs[index++];
     check(out && out.address === core.toAddress(p.address).toBytes() && matchesValue(out.assets, p.lovelace) && !out.datum,
       "A campaign payout has the wrong recipient, amount or contents.");
   }
+  return outputs.slice(index);
+}
+
+type Sources = Awaited<ReturnType<typeof fundingSources>>;
+function checkChange(ctx: FundedContext, body: StrictRequest["body"], outputs: StrictRequest["outputs"], sources: Sources) {
   const returned = body.has(16) ? [output(body.get(16)!, ctx.params)] : [];
   check([...outputs, ...returned].every(o => o.address === core.toAddress(ctx.payer.changeAddress).toBytes() && !o.datum),
     "All change and returned collateral must go directly to the fee payer.");
@@ -284,7 +309,7 @@ function checkOutputs(ctx: CosignContext, body: Map<number, core.HexBlob>, actio
   const loss = new core.CborReader(body.get(17)!).readUInt();
   check(fee <= ctx.maxFee, "The network fee exceeds the agreed limit.");
   check(loss <= ctx.maxCollateral && loss * 100n >= fee * BigInt(ctx.params.collateralPercent), "The collateral charge is outside the agreed or network limits.");
-  check(balanced(sources.funding, outputs.map(o => o.assets), fee), "The fee payer’s change does not account for all their money and tokens.");
+  check(balanced(sources.funding, outputs.map(o => o.assets), fee + sources.reserve), "The fee payer’s change does not account for all their money and tokens.");
   check(balanced(sources.collateral, returned.map(o => o.assets), loss), "The collateral return does not account for all the fee payer’s money and tokens.");
   return { networkFee: fee, collateralAtRisk: loss, change: outputs.map(o => o.assets), collateralReturn: returned.map(o => o.assets) };
 }
@@ -302,116 +327,133 @@ function signatures(raw: core.HexBlob | undefined, txHash: string) {
   return signed;
 }
 
+/** Parse the original bytes before any decoder can discard duplicate fields or alter their order. */
+export function strictRequest(text: unknown, ctx: ReviewContext) {
+  const cbor = pasted(text, ctx.params.maxTxSize);
+  const items = core.readTransactionItems(cbor);
+  const [bodyRaw, witnesses, flag, aux] = items.top.items.map(hex);
+  check(items.top.items.length === 4 && aux === "f6", "The transaction must have four parts and carry no extra message.");
+  check(flag === "f5", "The transaction is marked as failing its contract.");
+  // Required: inputs, outputs, fee, expiry, script-data hash, collateral, required signers, total collateral.
+  // Optional: start, mint, network, collateral return, reference inputs.
+  const body = fieldMap(bodyRaw, [0, 1, 2, 3, 11, 13, 14, 17], [8, 9, 15, 16, 18]);
+  const witness = fieldMap(witnesses, [5], [0, 7]);
+  const network = networkConfig(ctx.network);
+  const uint = (key: number) => unsigned(body.get(key)!);
+  check(Number.isSafeInteger(network.slotConfig.slotLength) && network.slotConfig.slotLength > 0, "The app cannot confirm the clock for this network.");
+  check(!body.has(15) || uint(15) === BigInt(network.networkId), "This transaction names a different network.");
+  const inputs = refs(body.get(0));
+  const requiredSigners = core.CborSet.fromCbor(body.get(14)!, core.Hash.fromCbor).values().map(k => k.value());
+  const signer = ctx.wallet.signer?.toLowerCase() ?? null;
+  const redeemers = core.Redeemers.fromCbor(witness.get(5)!);
+  const models = new core.Costmdls();
+  models.insert(core.CostModel.newPlutusV3([...ctx.v3CostModel]));
+  const commitment = hex(new core.CborReader(body.get(11)!).readByteString());
+  check(core.hashScriptData(models, redeemers) === commitment, "The signed transaction does not commit to these instructions and delivery evidence.");
+  const mint = body.has(9) ? tokens(body.get(9)!) : undefined;
+  const validFrom = body.has(8) ? timeAt(network, Number(uint(8))) : null;
+  const validUntil = timeAt(network, Number(uint(3)));
+  check(Number.isSafeInteger(ctx.now) && Number.isSafeInteger(validUntil) && (validFrom === null || Number.isSafeInteger(validFrom) && validFrom <= ctx.now) && ctx.now < validUntil,
+    "This transaction is outside its signing window.");
+  check(validUntil <= ctx.expiresBy, "This approval would last beyond the campaign deadline or your chosen expiry.");
+  const outputs = array(body.get(1)!).map(raw => output(raw, ctx.params));
+  return { cbor, items, bodyRaw, body, witness, inputs, outputs, mint, network, requiredSigners, signer, redeemers, validFrom, validUntil };
+}
+
+type StrictRequest = ReturnType<typeof strictRequest>;
+
+/** Account for the payer's funds on both outcomes before offering to sign the original bytes. */
+export async function finishReview(ctx: FundedContext, tx: StrictRequest, sources: Sources, change: StrictRequest["outputs"]) {
+  const { cbor, items, bodyRaw, witness, network, signer, redeemers, validFrom, validUntil } = tx;
+  const money = checkChange(ctx, tx.body, change, sources);
+  await core.Crypto.ready();
+  const txHash = hash(bodyRaw);
+  const required = [...new Set([...tx.requiredSigners, ...sources.usedKeys])];
+  function verified(entry?: core.HexBlob) {
+    const keys = signatures(entry, txHash);
+    check([...keys.keys()].every(k => required.includes(k)), "The transaction contains a signature from an unrelated key.");
+    return keys;
+  }
+  const signed = verified(witness.get(0));
+  check([...sources.usedKeys].every(k => signed.has(k)), "The fee payer must sign for every funding and collateral input first.");
+  const status = (tx: string, keys: Set<string>): Signatures => ({
+    cbor: tx, signed: required.filter(k => keys.has(k)), missing: required.filter(k => !keys.has(k)),
+  });
+  const initial = status(cbor, new Set(signed.keys()));
+  // Size the original envelope with one 101-byte [public key, signature] for each missing key.
+  const finalSize = core.withKeyWitnesses(items, { vkeys: initial.missing.map(() => new Uint8Array(101)) }).length / 2;
+  check(finalSize <= ctx.params.maxTxSize, "The completed transaction would be too large for the network.");
+  const fixedFee = minFee(core.transactionPrototypeFromHex(cbor), { params: { ...ctx.params, minFeeA: 0 }, vkeyWitnesses: required.length, inputs: sources.known });
+  check(money.networkFee >= fixedFee + BigInt(finalSize) * BigInt(ctx.params.minFeeA), "The network fee will not cover the completed transaction.");
+  const budgets = redeemers.values().map(r => r.exUnits());
+  check(budgets.reduce((sum, b) => sum + b.mem(), 0n) <= BigInt(ctx.params.maxTxExMem) &&
+    budgets.reduce((sum, b) => sum + b.steps(), 0n) <= BigInt(ctx.params.maxTxExSteps), "The contract instructions exceed the network’s execution limits.");
+  const actual = await ctx.evaluateTx(cbor, sources.known);
+  check(actual.length === redeemers.size() && redeemers.values().every(r => actual.some(a =>
+    a.tag === (r.tag() === core.RedeemerTag.Spend ? "SPEND" : "MINT") && BigInt(a.index) === r.index() &&
+    a.budget.mem >= 0 && a.budget.steps >= 0 && BigInt(a.budget.mem) <= r.exUnits().mem() && BigInt(a.budget.steps) <= r.exUnits().steps())),
+    "The network could not confirm that all campaign instructions will succeed within their budgets.");
+
+  function join(additions: Map<string, core.VkeyWitness>) {
+    const fresh = [...additions.values()].map(w => core.VkeyWitness.fromCore(w.toCore()));
+    const merged = core.addVKeyWitnessesToTransaction(cbor, fresh);
+    return status(merged, new Set([...signed.keys(), ...additions.keys()]));
+  }
+  const mergeWitness = (reply: unknown) => result(async () => {
+    check(signer !== null, "Connect a requested approver wallet before signing.");
+    const incoming = fieldMap(pasted(reply, ctx.params.maxTxSize), [0], []);
+    const w = signatures(incoming.get(0), txHash).get(signer);
+    check(w, "The wallet did not return the requested approver’s signature.");
+    return join(new Map([[signer, w]]));
+  });
+  const maySign = signer !== null && initial.missing.includes(signer);
+  const signWith = async (sign: (reviewedCbor: string, key: string) => Promise<string>) => {
+    if (signer === null || !maySign) {
+      throw new Error("This wallet has no missing approver signature to add.");
+    }
+    const merged = await mergeWitness(await sign(cbor, signer));
+    if (!merged.ok) throw new Error(merged.reason);
+    return merged;
+  };
+  const combine = (copy: unknown) => result(async () => {
+    const other = core.readTransactionItems(pasted(copy, ctx.params.maxTxSize));
+    const ws = fieldMap(hex(other.top.items[1]), [5], [0, 7]);
+    check(core.withoutKeyWitnesses(other) === core.withoutKeyWitnesses(items), "The other approver signed a different transaction.");
+    return join(verified(ws.get(0)));
+  });
+  return { ...money, ...initial, txHash, unit: ctx.unit, network: network.name,
+    signer, payer: ctx.payer.changeAddress, validFrom, validUntil, mergeWitness, signWith, combine };
+}
+
 /** Inspect the exact transaction from chat before showing its effects and requesting a partial signature. */
 export function inspectCosignTxStrict(text: unknown, context: CosignContext) {
   return result(async () => {
     const { readUnspent, evaluateTx, ...settings } = context;
     const ctx = { ...structuredClone(settings), readUnspent, evaluateTx };
-    const cbor = pasted(text, ctx.params.maxTxSize);
-    const items = core.readTransactionItems(cbor);
-    const [bodyRaw, witnesses, flag, aux] = items.top.items.map(hex);
-    check(items.top.items.length === 4 && aux === "f6", "The transaction must have four parts and carry no extra message.");
-    check(flag === "f5", "The transaction is marked as failing its contract.");
-    // Required: inputs, outputs, fee, expiry, script-data hash, collateral, approvers, total collateral.
-    // Optional: start, burn, network, collateral return, reference inputs.
-    const body = fieldMap(bodyRaw, [0, 1, 2, 3, 11, 13, 14, 17], [8, 9, 15, 16, 18]);
-    const witness = fieldMap(witnesses, [5], [0, 7]);
-    const network = networkConfig(ctx.network);
-    const uint = (key: number) => unsigned(body.get(key)!);
-    check(Number.isSafeInteger(network.slotConfig.slotLength) && network.slotConfig.slotLength > 0, "The app cannot confirm the clock for this network.");
-    check(!body.has(15) || uint(15) === BigInt(network.networkId), "This transaction names a different network.");
+    const tx = strictRequest(text, ctx);
+    const { network, inputs, requiredSigners: approvers, redeemers, mint, validUntil } = tx;
     const live = campaignState(ctx, network.networkId);
-    const inputs = refs(body.get(0));
     const index = inputs.findIndex(r => refId(r) === refId(ctx.campaign.input));
     check(index >= 0, "This transaction does not spend the selected campaign.");
-    const signer = ctx.wallet.signer?.toLowerCase() ?? null;
-    const approvers = core.CborSet.fromCbor(body.get(14)!, core.Hash.fromCbor).values().map(k => k.value());
     const { terms } = live.model;
     check(approvers.length === terms.quorum && new Set(approvers).size === approvers.length && approvers.every(k => terms.approvers.includes(k)),
       "The requested signatures do not form an exact quorum of this campaign’s approvers.");
-    check(signer === null || (approvers.includes(signer) && ctx.wallet.paymentKeys.some(k => k.toLowerCase() === signer)), "Your wallet is not one of the requested approvers.");
-
-    const redeemers = core.Redeemers.fromCbor(witness.get(5)!);
-    const models = new core.Costmdls();
-    models.insert(core.CostModel.newPlutusV3([...ctx.v3CostModel]));
-    const commitment = hex(new core.CborReader(body.get(11)!).readByteString());
-    check(core.hashScriptData(models, redeemers) === commitment, "The signed transaction does not commit to these instructions and delivery evidence.");
     const spend = redeemers.values().find(r => r.tag() === core.RedeemerTag.Spend && r.index() === BigInt(index));
     check(spend, "The campaign instructions refer to a different input.");
     const action = transition(live, spend);
     const { datum, ...summary } = action;
     const close = redeemers.values().find(r => r.tag() === core.RedeemerTag.Mint && r.index() === 0n);
-    const mint = body.has(9) ? tokens(body.get(9)!) : undefined;
     check(datum ? !mint : mint?.length === 1 && mint[0].unit === ctx.unit && mint[0].quantity === "-1",
       "The campaign token is not kept or burned exactly as this action requires.");
     check(redeemers.size() === (datum ? 1 : 2) && (datum || close?.data().equals(core.toPlutusData({ alternative: 1, fields: [] }))),
       "The transaction contains missing or additional contract instructions.");
-    const validFrom = body.has(8) ? timeAt(network, Number(uint(8))) : null;
-    const validUntil = timeAt(network, Number(uint(3)));
     const due = refundDueAt(live.model);
-    check(Number.isSafeInteger(ctx.now) && Number.isSafeInteger(validUntil) && (validFrom === null || Number.isSafeInteger(validFrom) && validFrom <= ctx.now) && ctx.now < validUntil,
-      "This transaction is outside its signing window.");
-    check(due !== null && validUntil <= due && validUntil <= ctx.expiresBy, "This approval would last beyond the campaign deadline or your chosen expiry.");
+    check(due !== null && validUntil <= due, "This approval would last beyond the campaign deadline or your chosen expiry.");
 
-    const sources = await fundingSources(ctx, network.networkId, live.address, body, witness, inputs, index);
-    const money = checkOutputs(ctx, body, action, sources);
-    await core.Crypto.ready();
-    const txHash = hash(bodyRaw);
-    const required = [...new Set([...approvers, ...sources.usedKeys])];
-    function verified(entry?: core.HexBlob) {
-      const keys = signatures(entry, txHash);
-      check([...keys.keys()].every(k => required.includes(k)), "The transaction contains a signature from an unrelated key.");
-      return keys;
-    }
-    const signed = verified(witness.get(0));
-    check([...sources.usedKeys].every(k => signed.has(k)), "The fee payer must sign for every funding and collateral input first.");
-    const status = (tx: string, keys: Set<string>): Signatures => ({
-      cbor: tx, signed: required.filter(k => keys.has(k)), missing: required.filter(k => !keys.has(k)),
-    });
-    const initial = status(cbor, new Set(signed.keys()));
-    // Size the original envelope with one 101-byte [public key, signature] for each missing key.
-    const finalSize = core.withKeyWitnesses(items, { vkeys: initial.missing.map(() => new Uint8Array(101)) }).length / 2;
-    check(finalSize <= ctx.params.maxTxSize, "The completed transaction would be too large for the network.");
-    const fixedFee = minFee(core.transactionPrototypeFromHex(cbor), { params: { ...ctx.params, minFeeA: 0 }, vkeyWitnesses: required.length, inputs: sources.known });
-    check(money.networkFee >= fixedFee + BigInt(finalSize) * BigInt(ctx.params.minFeeA), "The network fee will not cover the completed transaction.");
-    const budgets = redeemers.values().map(r => r.exUnits());
-    check(budgets.reduce((sum, b) => sum + b.mem(), 0n) <= BigInt(ctx.params.maxTxExMem) &&
-      budgets.reduce((sum, b) => sum + b.steps(), 0n) <= BigInt(ctx.params.maxTxExSteps), "The contract instructions exceed the network’s execution limits.");
-    const actual = await ctx.evaluateTx(cbor, sources.known);
-    check(actual.length === redeemers.size() && redeemers.values().every(r => actual.some(a =>
-      a.tag === (r.tag() === core.RedeemerTag.Spend ? "SPEND" : "MINT") && BigInt(a.index) === r.index() &&
-      a.budget.mem >= 0 && a.budget.steps >= 0 && BigInt(a.budget.mem) <= r.exUnits().mem() && BigInt(a.budget.steps) <= r.exUnits().steps())),
-      "The network could not confirm that all campaign instructions will succeed within their budgets.");
-
-    function join(additions: Map<string, core.VkeyWitness>) {
-      const fresh = [...additions.values()].map(w => core.VkeyWitness.fromCore(w.toCore()));
-      const merged = core.addVKeyWitnessesToTransaction(cbor, fresh);
-      return status(merged, new Set([...signed.keys(), ...additions.keys()]));
-    }
-    const mergeWitness = (reply: unknown) => result(async () => {
-      check(signer !== null, "Connect a requested approver wallet before signing.");
-      const incoming = fieldMap(pasted(reply, ctx.params.maxTxSize), [0], []);
-      const w = signatures(incoming.get(0), txHash).get(signer);
-      check(w, "The wallet did not return the requested approver’s signature.");
-      return join(new Map([[signer, w]]));
-    });
-    const maySign = signer !== null && initial.missing.includes(signer);
-    const signWith = async (sign: (reviewedCbor: string, key: string) => Promise<string>) => {
-      if (signer === null || !maySign) {
-        throw new Error("This wallet has no missing approver signature to add.");
-      }
-      const merged = await mergeWitness(await sign(cbor, signer));
-      if (!merged.ok) throw new Error(merged.reason);
-      return merged;
-    };
-    const combine = (copy: unknown) => result(async () => {
-      const other = core.readTransactionItems(pasted(copy, ctx.params.maxTxSize));
-      const ws = fieldMap(hex(other.top.items[1]), [5], [0, 7]);
-      check(core.withoutKeyWitnesses(other) === core.withoutKeyWitnesses(items), "The other approver signed a different transaction.");
-      return join(verified(ws.get(0)));
-    });
-    return { ...summary, ...money, ...initial, txHash, unit: ctx.unit, campaignInput: { ...ctx.campaign.input }, network: network.name,
-      approvers, signer, payer: ctx.payer.changeAddress, validFrom, validUntil, mergeWitness, signWith, combine };
+    const sources = await fundingSources(ctx, tx, { campaign: ctx.campaign, index });
+    const change = checkPayouts(ctx, tx.outputs, action);
+    const review = await finishReview(ctx, tx, sources, change);
+    return { ...summary, ...review, campaignInput: { ...ctx.campaign.input }, approvers };
   });
 }
 

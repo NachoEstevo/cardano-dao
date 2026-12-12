@@ -273,7 +273,7 @@ export function validateRules(rules: Rules): string[] {
  * from it never start ahead of the slot the node checks them against, as the
  * local clock can while the next block is pending.
  */
-function parseBlockTimeMs(raw: unknown): number {
+export function parseBlockTimeMs(raw: unknown): number {
   const entry = Array.isArray(raw) ? raw[0] : raw;
   const candidate =
     entry !== null && typeof entry === "object"

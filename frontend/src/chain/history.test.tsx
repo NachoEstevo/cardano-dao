@@ -28,14 +28,15 @@ it("uses asset IDs as hints even when the supply cache still reports one token",
     clubDemoProject, correctedProject, "27e0ee0b3a624aaf5e6fdda354f032205b0788a7f66220b127c8061fdc6cb258",
     "0a96a37aa87959c16281025ab3b15645f52f8a14036c3d384d903f9348346067",
     "36bfedc5a28b2f0a511427f7dffc1382b259f5e630124607535ffd81239bd70a",
+    "e714c41bd7c33788d66633c3ba082d0c3f929aafee0cb85728f19dbdede1981d",
   ]);
   const sample = report.entries.filter(e => e.kind === "campaign" ? exampleIds.has(e.receipt.live.id)
     : e.kind === "club" && e.receipt.club.terms.campaignId === clubDemoProject);
   const summary = summarizeHistory(sample, null);
-  expect(summary.campaigns).toHaveLength(5);
+  expect(summary.campaigns).toHaveLength(6);
   expect(summary.clubs).toHaveLength(2);
   expect(summary).toMatchObject({
-    total: 1_420_000_000n, paid: 588_000_000n, fees: 12_000_000n, refunded: 820_000_000n, completed: 1,
+    total: 1_520_000_000n, paid: 686_000_000n, fees: 14_000_000n, refunded: 820_000_000n, completed: 2,
     sales: 200_000_000n, grants: 10_000_000n, members: 70_000_000n, unknown: [],
   });
   const address = summary.clubs[0]!.receipt.club.terms.developer;

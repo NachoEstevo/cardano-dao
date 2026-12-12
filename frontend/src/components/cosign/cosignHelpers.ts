@@ -1,8 +1,20 @@
-import type { CosignNetwork, CosignWallet } from "cardao-build-off-chain";
+import type { CosignNetwork, CosignWallet, StrictCosignReview } from "cardao-build-off-chain";
 import { loadMeshCore, loadOffChainLibrary } from "../../lib/offchain";
 import type { ConnectedWalletSession } from "../../wallet/cip30";
 
 const EVEN_HEX_RE = /^[0-9a-f]+$/i;
+
+/** Keep verified witnesses in the current tab before another provider call can fail.
+ * A saved copy must still be reviewed on the live chain before it can be sent. */
+export async function signForExchange(
+  review: Pick<StrictCosignReview, "signWith">, network: CosignNetwork,
+  sign: Parameters<StrictCosignReview["signWith"]>[0], remember: (json: string) => void,
+) {
+  const lib = await loadOffChainLibrary();
+  const signed = await review.signWith(sign);
+  remember(lib.encodeCosignEnvelope({ v: 1, network, cbor: signed.cbor }));
+  return signed;
+}
 
 export type ParsedCosignInput =
   | {

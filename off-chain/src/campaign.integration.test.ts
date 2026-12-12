@@ -17,7 +17,7 @@ import {
   validity,
   YaciProvider,
 } from "@meshsdk/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { bundledBlueprint, LANGUAGE_VERSION } from "./blueprint.js";
 import {
@@ -28,7 +28,9 @@ import {
 } from "./campaign.js";
 import { getClub, resolveClubProtocol } from "./club-protocol.js";
 import { buildClubTx, buildOpenClubTx } from "./club-transactions.js";
-import { inspectLiveCosignTx, submitReviewedCosign } from "./cosign-chain.js";
+import {
+  CosignReviewError, inspectLiveCosignTx, inspectLiveLaunchTx, submitReviewedCosign, submitReviewedLaunch,
+} from "./cosign-chain.js";
 import { sameAddress } from "./datum.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import {
@@ -62,7 +64,7 @@ import { buildOpenTreasuryTx, buildTreasuryTx, type TreasuryAction } from "./tre
 //    Create -> Contribute x2 -> Attack 1 (1-of-2 Pay rejected by script) ->
 //    2-of-3 cosigned Pay M1 (294 / 6 ada) -> wait for M2 expiry -> public Refund
 //    (175 / 525 ada + reserve returned, token burned).
-// 3. Full completion path (race contributions, rebuild the loser, open a club
+// 3. Full completion path (team launch, race contributions, rebuild the loser, open a club
 //    between milestones, 980 / 20 ada total split + reserve returned).
 // 4. Underfunded refund + Attacks 2 & 3 (Ana 25 / Bruno 74 -> Attack 2 early
 //    Refund rejected by script -> wait for funding expiry -> Attack 3 redirected
@@ -530,9 +532,11 @@ function expectScriptRejection(error: unknown, label: string): void {
       (await missingApprovers({ tx: payEx1.built.partialTx, approvers: exTerms.approvers })).missing,
     ).toEqual([approver2.keyHash]);
 
-    const inspect = async (cbor: string, approver: typeof approver2) => inspectLiveCosignTx(cbor, {
-      network, provider, protocol,
-      wallet: { paymentKeys: [approver.keyHash], inputs: (await provider.fetchAddressUTxOs(approver.address)).map(u => u.input) },
+    const walletFacts = async (actor: Actor) => ({
+      paymentKeys: [actor.keyHash], inputs: (await provider.fetchAddressUTxOs(actor.address)).map(u => u.input),
+    });
+    const inspect = async (cbor: string, approver: Actor) => inspectLiveCosignTx(cbor, {
+      network, provider, protocol, wallet: await walletFacts(approver),
     });
     const review = (await inspect(payEx1.built.partialTx, approver2)).review;
     const signed = await review.signWith((cbor, key) => approver2.wallet.signTxWitnesses(cbor, [key]));
@@ -574,7 +578,7 @@ function expectScriptRejection(error: unknown, label: string): void {
     expect(await getCampaign(provider, protocol, exId)).toBeNull();
 
     // =========================================================================
-    // 3. FULL COMPLETION PATH: Create -> Ana 25 vs Bruno 75 -> rebuild loser ->
+    // 3. FULL COMPLETION PATH: Team launch -> Ana 25 vs Bruno 75 -> rebuild loser ->
     //    Pay M1 (294/6) -> Pay M2 (686/14 + reserve returned, total 980/20)
     // =========================================================================
     const now2 = await chainTime(provider);
@@ -591,15 +595,52 @@ function expectScriptRejection(error: unknown, label: string): void {
       payer: sponsor.wallet,
       referenceScriptUtxo: refScriptUtxo,
       terms: fullTerms,
+      launchSigners: "team",
       txTtlMs: 45_000,
     });
     const fullId = createFull.summary.campaignId!;
     const fullReserve = createFull.summary.nextCampaign!.terms.reserve;
-    await signAndConfirm(provider, createFull.built, protocol.address);
-
-    const initial = (await getCampaign(provider, protocol, fullId))!;
     const balance = async (actor: Actor) =>
       sumToAddress(await provider.fetchAddressUTxOs(actor.address), actor.address);
+    const sponsorBefore = await balance(sponsor);
+    const { inputs, collateral } = createFull.built;
+    if (!collateral?.inputs.length) throw new Error("Expected collateral for the campaign mint.");
+    for (const input of [...inputs, ...collateral.inputs]) {
+      expect(deserializeAddress(input.address).pubKeyHash).toBe(sponsor.keyHash);
+    }
+    if (collateral.return) expect(collateral.return.address).toBe(sponsor.address);
+    const pledged = collateral.inputs.reduce((sum, input) => sum + input.value.lovelace, 0n);
+    expect(collateral.return?.value.lovelace ?? 0n).toBe(pledged - collateral.total);
+
+    // All three reviewers must sign the mint even though two can approve a payment.
+    await createFull.built.sign({ signers: [sponsor.wallet], partial: true });
+    let mintCbor = createFull.built.partialTx;
+    const team = [developer, approver1, approver2, approver3];
+    for (const actor of team) {
+      const { review } = await inspectLiveLaunchTx(mintCbor, {
+        network, provider, protocol, wallet: await walletFacts(actor),
+      });
+      expect(review.txHash).toBe(createFull.txHash);
+      expect(review.signer).toBe(actor.keyHash);
+      if (actor === approver3) {
+        expect(review.missing).toEqual([approver3.keyHash]);
+        const submitTx = vi.fn(async () => createFull.txHash);
+        await expect(submitReviewedLaunch(review, { submitTx })).rejects.toBeInstanceOf(CosignReviewError);
+        expect(submitTx).not.toHaveBeenCalled();
+      }
+      mintCbor = (await review.signWith((cbor, key) => actor.wallet.signTxWitnesses(cbor, [key]))).cbor;
+    }
+    const { review: ready } = await inspectLiveLaunchTx(mintCbor, { network, provider, protocol, wallet: null });
+    expect(ready.missing).toEqual([]);
+    expect(new Set(ready.signed)).toEqual(new Set([sponsor, ...team].map(actor => actor.keyHash)));
+    const mintHash = await submitReviewedLaunch(ready, provider);
+    expect(mintHash).toBe(createFull.txHash);
+    await waitForTx(provider, mintHash, protocol.address);
+    expect(await balance(sponsor)).toBe(sponsorBefore - fullReserve - createFull.built.fee);
+    const initial = (await getCampaign(provider, protocol, fullId))!;
+    expect(initial.utxo.input).toEqual({ txHash: mintHash, outputIndex: 0 });
+    expect(initial.campaign).toEqual(createFull.summary.nextCampaign);
+
     const contribute = async (live: LiveCampaign, actor: Actor, units: number) =>
       (await buildContributeTx({
         provider, network, protocol, referenceScriptUtxo: refScriptUtxo,
@@ -651,6 +692,7 @@ function expectScriptRejection(error: unknown, label: string): void {
     });
     await fullPay1.built.sign({ signers: [approver1.wallet], partial: true });
     const milestone1 = (await inspect(fullPay1.built.partialTx, approver3)).review;
+    expect(milestone1.missing).toEqual([approver3.keyHash]);
     const signedM1 = await milestone1.signWith((cbor, key) => approver3.wallet.signTxWitnesses(cbor, [key]));
     const fullPay1Hash = await submitReviewedCosign((await inspect(signedM1.cbor, approver3)).review, provider);
     await waitForTx(provider, fullPay1Hash, protocol.address);

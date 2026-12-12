@@ -1,4 +1,5 @@
-import type { CampaignProtocol } from "cardao-build-off-chain";
+import type { CampaignProtocol, LaunchRecord, LiveCampaign } from "cardao-build-off-chain";
+import { loadOffChainLibrary } from "../lib/offchain";
 import { fetchReceiptRows, readPreprodClosure, type ReceiptReader } from "./campaignClosure";
 import type { ProviderPlan } from "./config";
 
@@ -33,12 +34,40 @@ export function receiptSource(kind: "campaign" | "club" | "treasury", policy: st
   return { ids, archived, reader };
 }
 
+export async function campaignLaunchReceipt(
+  protocol: CampaignProtocol, live: LiveCampaign, read: ReceiptReader,
+) {
+  const { readLaunchReceipt } = await loadOffChainLibrary();
+  return readLaunchReceipt(protocol, live, read);
+}
+
 export async function campaignReceipt(
   protocol: CampaignProtocol, id: string, fallback: ReceiptReader,
 ) {
   const source = receiptSource("campaign", protocol.policyId);
   const archived = source.archived(id);
-  const closure = await readPreprodClosure(protocol, id, await source.reader(id, fallback));
+  const read = await source.reader(id, fallback);
+  // Reuse the exact mint history and any opening bytes already read for the
+  // close. A history listing never needs to fetch additional launch data.
+  const history = new Map<string, unknown[]>();
+  let records: LaunchRecord[] = [];
+  const closure = await readPreprodClosure(protocol, id, async <T,>(path: string, body?: Record<string, unknown>) => {
+    const rows = await read<T>(path, body);
+    if (path.startsWith("/asset_history?")) history.set(path, rows);
+    if (path === "/tx_cbor") records = records.concat(rows as LaunchRecord[]);
+    return rows;
+  });
   if (archived && !closure) throw new Error("The archived campaign has no closing transaction.");
-  return { closure, archived };
+  const opening: ReceiptReader = async <T,>(path: string, body?: Record<string, unknown>) => {
+    const events = history.get(path);
+    if (events) return events as T[];
+    const hashes = body?._tx_hashes;
+    if (path === "/tx_cbor" && Array.isArray(hashes) && hashes.length === 1) {
+      const matches = records.filter(row => row.tx_hash === hashes[0]);
+      if (matches.length) return matches as T[];
+    }
+    return read<T>(path, body);
+  };
+  const readLaunch = closure ? () => campaignLaunchReceipt(protocol, closure.live, opening) : null;
+  return { closure, archived, readLaunch };
 }

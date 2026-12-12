@@ -1,23 +1,16 @@
+import type { CosignShareBundle } from "../../chain/cosignShare";
 import { formatUtcDateTime, shortenHash } from "../../chain/format";
 import { Button, CopyButton, Icon, Notice } from "../../ui";
 import { Avatar } from "../Avatar";
 
-export interface CosignShareBundle {
-  readonly txHash: string;
-  readonly validUntilMs?: number;
-  readonly envelopeJson: string;
-  readonly fragment: string | null;
-  readonly fragmentError: string | null;
-  readonly requiredApprovers: readonly string[];
-  readonly signedApprovers: readonly string[];
-  readonly missingApprovers: readonly string[];
-}
+export type { CosignShareBundle } from "../../chain/cosignShare";
 
 export interface CosignShareCardProps {
   readonly bundle: CosignShareBundle;
+  readonly launchRoles?: ReadonlyMap<string, string>;
 }
 
-export function CosignShareCard({ bundle }: CosignShareCardProps) {
+export function CosignShareCard({ bundle, launchRoles }: CosignShareCardProps) {
   const fullCosignLink =
     bundle.fragment && typeof window !== "undefined"
       ? `${window.location.origin}${window.location.pathname}${bundle.fragment}`
@@ -36,9 +29,9 @@ export function CosignShareCard({ bundle }: CosignShareCardProps) {
   const missing = bundle.missingApprovers.length;
 
   return (
-    <section className="share" aria-label="Share with approvers">
+    <section className="share" aria-label={launchRoles ? "Share with the launch team" : "Share with approvers"}>
       <h3 className="section-title">
-        {missing === 1 ? "One signature to go" : `${missing} signatures to go`}
+        {!missing ? "Ready to review and send" : missing === 1 ? "One signature to go" : `${missing} signatures to go`}
       </h3>
       <ul className="people">
         {bundle.requiredApprovers.map((hash) => {
@@ -47,6 +40,7 @@ export function CosignShareCard({ bundle }: CosignShareCardProps) {
             <li key={hash} className="people__row">
               <Avatar seed={hash} size={32} />
               <span className="mono" title={hash}>
+                {launchRoles && <>{launchRoles.get(hash)} · </>}
                 {shortenHash(hash, 6, 6)}
               </span>
               <span className={isSigned ? "people__value badge badge--success" : "people__value badge"}>
@@ -67,7 +61,7 @@ export function CosignShareCard({ bundle }: CosignShareCardProps) {
       <div className="row-actions">
         {fullCosignLink ? (
           <>
-            <CopyButton value={fullCosignLink} label="Copy link for approvers" variant="primary" size="md" />
+            <CopyButton value={fullCosignLink} label={launchRoles ? "Copy launch link" : "Copy link for approvers"} variant="primary" size="md" />
             <button type="button" className="link" onClick={handleDownloadJson}>
               Download file
             </button>
@@ -83,11 +77,15 @@ export function CosignShareCard({ bundle }: CosignShareCardProps) {
       </div>
 
       <p className="field__hint">
-        The last approver to sign sends it.
+        {missing > 0 && "Pass the latest copy from one signer to the next. "}
+        Anyone with the fully signed copy can send it.
         {bundle.validUntilMs !== undefined
           ? ` Valid until ${formatUtcDateTime(bundle.validUntilMs)}.`
           : ""}
       </p>
+      <a className="link" href={bundle.fragment || "#/cosign"}>
+        {bundle.fragment ? "Inspect this signed copy" : "Open a signed file"}
+      </a>
     </section>
   );
 }

@@ -52,7 +52,8 @@ it("distinguishes a wallet with both roles from a single key approving its own w
   };
   const html = render({ ...campaign, terms, positions: campaign.positions.slice(0, 1) }, ["aa", "dd"]);
   expect(html).toContain(">0 tADA<");
-  expect(html).toContain("signed this offer as sponsor");
+  expect(html).toContain("sponsor and developer share a payment key");
+  expect(html).not.toContain("signed");
   expect(html).toContain("also lists the developer address");
   expect(html).toContain("One approval key");
   expect(html).not.toContain("club");

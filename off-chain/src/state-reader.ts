@@ -2,12 +2,12 @@ import { type IFetcher, type NetworkInput, networkConfig, type TxBuilder, type U
 import type { StateScript } from "./protocol.js";
 import { fetchAddressUtxosChecked } from "./settings.js";
 
-/** Both member contracts have a registered Preprod instance and a devnet instance for tests. */
+/** Shared by joint launches and member contracts on Preprod and the local test ledger. */
 export function ensureTestDeployment(protocol: StateScript, network: NetworkInput, builder?: TxBuilder) {
   const config = networkConfig(network);
   if (config.networkId !== 0 || protocol.networkId !== 0 ||
       !(config.name === "devnet" || (config.name === "preprod" && config.magic === 1))) {
-    throw new Error("Member contracts are available on Cardano Preprod and local devnet only.");
+    throw new Error("This action is available on Cardano Preprod and local devnet only.");
   }
   if (builder && (builder.network.name !== config.name || builder.network.magic !== config.magic ||
       builder.network.networkId !== config.networkId)) {

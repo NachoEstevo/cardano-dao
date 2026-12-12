@@ -233,11 +233,22 @@ describe("CampaignDetailView and action previews", () => {
     expect(html).toContain("250 tADA");
     expect(html).toContain("raised of 1,000 tADA");
     expect(html).toContain("Contribute 100 tADA");
+    expect(html).toContain("Opening signatures are unverified");
+    expect(html).not.toContain("The sponsor signed.");
     expect(html).toContain("Back if nothing is paid");
     expect(html).toContain("Back if milestone 2 is missed");
     expect(html).toContain('aria-describedby="contribute-units-hint"');
     // Only the people who run the campaign can refund it early.
     expect(html).not.toContain("Refund everyone early");
+  });
+
+  it("checks opening signatures before a visitor can contribute on public Preprod", () => {
+    const project = buildFixture({ anaUnits: 25, brunoUnits: 0, fundingDeadline: NOW_MS + 60_000,
+      m1Deadline: NOW_MS + 120_000, m2Deadline: NOW_MS + 180_000 });
+    const html = render(project, EMPTY_WALLET, { ...READY_PROTOCOL, source: "registry" });
+    expect(html).toContain("Checking opening signatures");
+    expect(html.indexOf("Checking opening signatures")).toBeLessThan(html.indexOf("Units to buy"));
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled[^>]*>Contribute 100 tADA/);
   });
 
   it("offers the next payment only to the people who run the campaign", () => {
@@ -253,7 +264,9 @@ describe("CampaignDetailView and action previews", () => {
     expect(visitor).toContain("2 of 3 approvers pay for it once it is delivered.");
     expect(visitor).not.toContain("<form");
 
-    const approver = render(active, APPROVER_WALLET);
+    const approver = render(active, APPROVER_WALLET, { ...READY_PROTOCOL, source: "registry" });
+    expect(approver).toContain("Checking opening signatures");
+    expect(approver).not.toMatch(/<input id="pay-evidence-input"[^>]*disabled/);
     expect(approver).toContain("Pay milestone 1");
     expect(approver).toContain("Refund everyone early");
     expect(approver).toContain("Which 2 approvers sign?");
@@ -272,7 +285,11 @@ describe("CampaignDetailView and action previews", () => {
         m1Deadline: NOW_MS - 1_000,
         m2Deadline: NOW_MS + 10 * 86_400_000,
       }),
+      EMPTY_WALLET,
+      { ...READY_PROTOCOL, source: "registry" },
     );
+    expect(html).toContain("Checking opening signatures");
+    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Review refund and fee/);
     expect(html).toContain("Refund due");
     expect(html).toContain("Review refund and fee");
     expect(html).toContain("Network fee you pay");

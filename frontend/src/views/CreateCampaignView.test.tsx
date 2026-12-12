@@ -66,6 +66,22 @@ const RULES: Rules = {
 };
 
 describe("CreateCampaignView and validateTerms + reserve sizing", () => {
+  it("offers joint signatures only on a recognized deployment and keeps sponsor-only available", () => {
+    const render = (state: ResolvedProtocolState) => renderToStaticMarkup(
+      <CreateCampaignView providerPlan={PLAN} protocolState={state} protocolOverride={null}
+        onApplyProtocolOverride={() => {}} wallet={EMPTY_WALLET} onOpenWalletDialog={() => {}}
+        initialSettings={{ state: { rules: RULES, pending: null } }} nowMs={NOW_MS} />,
+    );
+    expect(render(READY_PROTOCOL)).not.toContain("Who signs the launch?");
+    if (READY_PROTOCOL.status !== "ready") throw new Error("Expected a ready test protocol.");
+    const options = render({ ...READY_PROTOCOL, source: "registry" });
+    expect(options).toContain("Sponsor only");
+    expect(options).toContain("Sponsor and developer");
+    expect(options).toContain("Sponsor, developer and all approvers");
+    expect(options).toContain("Each milestone still needs its own approval");
+    expect(render({ ...READY_PROTOCOL, matchesPublicDeployment: true })).toContain("Who signs the launch?");
+  });
+
   it("validates a complete campaign draft and computes worst-case reserve with safety headroom", async () => {
     const draft = {
       ...createDefaultDraft(NOW_MS, VALID_ADDR),
