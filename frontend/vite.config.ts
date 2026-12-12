@@ -117,6 +117,7 @@ function blockfrostEndpoint(network: CardanoNetwork, projectId: string): string 
 }
 
 const PROVIDER_CONNECT_HOSTS = [
+  "https://api.github.com/repos/",
   "https://rally-cardano-preprod.vercel.app",
   "https://*.cardano-preprod.blockfrost-m1.demeter.run",
   "https://*.cardano-preview.blockfrost-m1.demeter.run",

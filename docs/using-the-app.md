@@ -97,6 +97,25 @@ Once all units are sold, check the next deadline under **Milestones**. In
 **Link to the delivery**. Check the developer address and payout, any protocol
 fee, and where the remaining campaign funds or reserve go.
 
+For a public GitHub file, copy a permalink to a specific commit. Select
+**Check file on GitHub**. Your browser sends only the repository, path and
+version to GitHub's public API for this check. Read the file and test the
+promised result. The check can confirm that a file exists at that version.
+It cannot establish that the work is complete. Each person signing repeats
+this review. If the API is unavailable, open the link independently before
+choosing manual confirmation. A missing or mismatched file blocks signing
+through this form. Correct the reference and collect fresh signatures.
+
+**Correction from a Preprod rehearsal.** The team signed a
+[payment](https://preprod.cardanoscan.io/transaction/8769e5f65fbddcfeb30854e78bbfff4745ff2db3cfa838c525ae8e3cbaae380c)
+before checking whether the report existed in commit `f80c5a2`. It first
+appeared in [the later commit](https://github.com/NachoEstevo/cardano-dao/blob/579225ed561d826e6ed55d927d7d19bfc2e4ec91/docs/milestone-preprod.md).
+The signed reference and the 100 tADA payment remain on chain. Two approvers
+[returned the unpaid balance](https://preprod.cardanoscan.io/transaction/fbf07fff0e939214291af13e4b449bfacc67b0da3302a5f3d6e5442651e8a156)
+of 25 and 75 tADA and the sponsor's separate 4.49537 tADA reserve. The
+browser guard protects future reviews. A different client can still sign
+arbitrary text.
+
 Select exactly the number of approvers shown in the form. If the form requires
 one approval and your connected wallet is the selected approver, select the
 **Pay** button with the displayed amount. Otherwise, select **Sign and get a

@@ -18,6 +18,7 @@ import { CampaignPicture } from "../components/campaign/CampaignPicture";
 import { walletIdentity } from "../components/campaign/campaignRoles";
 import { computeMilestoneSchedule, resolveCosignNetwork } from "../components/campaign/campaignViewModel";
 import { Evidence } from "../components/campaign/Evidence";
+import { EvidenceReview, useEvidenceReview } from "../components/campaign/EvidenceReview";
 import { AddressText, Receipt, ReceiptRow } from "../components/campaign/Receipt";
 import { ContractsNotice } from "../components/ChainState";
 import { parseCosignInput, readCosignWallet } from "../components/cosign/cosignHelpers";
@@ -81,11 +82,13 @@ function summarize(review: StrictCosignReview, unit: "ADA" | "tADA") {
   return { amount, whom, summary };
 }
 
-export function CosignDetails({ review, brief, unit, myKeys = [] }: {
+export function CosignDetails({ review, brief, unit, myKeys = [], delivery, busy = false }: {
   readonly review: StrictCosignReview;
   readonly brief: string;
   readonly unit: "ADA" | "tADA";
   readonly myKeys?: readonly string[];
+  readonly delivery?: ReturnType<typeof useEvidenceReview>;
+  readonly busy?: boolean;
 }) {
   const amount = (lovelace: bigint) => formatAda(lovelace, { unit });
   const labels = { developer: "Developer", protocol: "Protocol fee", sponsor: "Sponsor reserve", refund: "Contributor refund" };
@@ -107,6 +110,7 @@ export function CosignDetails({ review, brief, unit, myKeys = [] }: {
           ) : (
             <p>The evidence has no readable text. Check the exact bytes below before signing.</p>
           )}
+          {delivery ? <EvidenceReview review={delivery} disabled={busy} cosigner /> : null}
         </div>
       ) : null}
 
@@ -237,8 +241,14 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
   const busyLabel = txBusyLabel(state);
   const busy = busyLabel !== null;
   const review = reviewed?.review;
+  const mySignature = session && review?.signer && review.missing.includes(review.signer);
+  const delivery = useEvidenceReview(
+    mySignature && review?.action === "pay" ? review.evidence?.text ?? "" : "",
+    `${review?.txHash}:${review?.signer}`,
+  );
   const act = async (action: "sign" | "submit") => {
     if (!protocol || !reviewed || !review || busy) return;
+    if (action === "sign" && !delivery.ready) return;
     const ticket = ++generation.current;
     let attempted: string | null = null;
     let submitted: string | null = null;
@@ -315,7 +325,6 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
   let spec = live ? campaignTower(live.id, live.campaign, { due: confirmed && review?.action === "early-refund" }) : SAMPLE;
   if (confirmed && review?.action === "pay") spec = { ...spec, paid: spec.paid + 1 };
   const link = reviewed?.fragment ? location.origin + location.pathname + reviewed.fragment : null;
-  const mySignature = session && review?.signer && review.missing.includes(review.signer);
 
   return (
     <section className="container campaign" aria-labelledby="cosign-title">
@@ -351,7 +360,8 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
               ) : null}
             </dl>
 
-            <CosignDetails review={review} brief={reviewed.campaign.campaign.terms.brief} unit={unit} myKeys={walletIdentity(session)?.keyHashes} />
+            <CosignDetails review={review} brief={reviewed.campaign.campaign.terms.brief} unit={unit}
+              myKeys={walletIdentity(session)?.keyHashes} delivery={delivery} busy={busy} />
 
             <div className="stack-sm">
               {confirmed ? null : review.missing.length === 0 ? (
@@ -363,7 +373,7 @@ export function CosignView({ initialFragment, providerPlan, protocolState, proto
                   Connect wallet
                 </Button>
               ) : mySignature ? (
-                <Button variant="primary" size="lg" loading={busy} onClick={() => void act("sign")}>
+                <Button variant="primary" size="lg" loading={busy} disabled={!delivery.ready} onClick={() => void act("sign")}>
                   {busyLabel ?? "Sign as approver"}
                 </Button>
               ) : (

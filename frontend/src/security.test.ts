@@ -254,6 +254,7 @@ describe("Vite security headers, Demeter SSRF prevention, and config hygiene", (
     for (const headers of [serverHeaders, previewHeaders]) {
       expect(headers["Content-Security-Policy"]).toBeTruthy();
       expect(headers["Content-Security-Policy"]).toContain("frame-ancestors 'none'");
+      expect(headers["Content-Security-Policy"]).toMatch(/connect-src[^;]*https:\/\/api\.github\.com\/repos\//);
       expect(headers["X-Frame-Options"]).toBe("DENY");
       expect(headers["X-Content-Type-Options"]).toBe("nosniff");
       expect(headers["Referrer-Policy"]).toBe("no-referrer");
@@ -718,6 +719,7 @@ describe("/chain proxy guard, UTxO HTTP errors, and production dist CSP", () => 
     const html = readFileSync(distHtml, "utf8");
     expect(html).toContain('http-equiv="Content-Security-Policy"');
     expect(html).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(html).toContain("https://api.github.com/repos/");
     expect(html).not.toMatch(/script-src[^;"]*unsafe-inline/);
   });
 });

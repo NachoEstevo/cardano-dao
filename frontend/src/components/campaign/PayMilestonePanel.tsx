@@ -16,6 +16,7 @@ import {
   validateEvidenceInput,
 } from "./campaignViewModel";
 import { CosignShareCard, type CosignShareBundle } from "./CosignShareCard";
+import { EvidenceReview, useEvidenceReview } from "./EvidenceReview";
 import { AddressText, Receipt, ReceiptRow } from "./Receipt";
 import type { CampaignTx } from "./useCampaignTx";
 
@@ -54,12 +55,16 @@ export function PayMilestonePanel({
     initialApprovers(terms.approvers, terms.quorum, wallet.session?.paymentKeyHash ?? null),
   );
   const [shareBundle, setShareBundle] = useState<CosignShareBundle | null>(null);
+  const evidenceCheck = validateEvidenceInput(evidence, live.campaign.evidence);
+  const delivery = useEvidenceReview(
+    evidenceCheck.error ? "" : evidence,
+    `${live.id}:${next?.index}:${wallet.session?.paymentKeyHash}`,
+  );
 
   if (!next) return null;
 
   const isLastMilestone = next.index === terms.milestones.length - 1;
   const remainingCampaignLovelace = live.lovelace - next.grossLovelace;
-  const evidenceCheck = validateEvidenceInput(evidence, live.campaign.evidence);
   const approverCountValid = selectedApprovers.length === terms.quorum;
   const myKeyHashes = new Set<string>([
     ...(wallet.session?.paymentKeyHash ? [wallet.session.paymentKeyHash.toLowerCase()] : []),
@@ -78,7 +83,7 @@ export function PayMilestonePanel({
       return;
     }
     setEvidenceTouched(true);
-    if (evidenceCheck.error || !approverCountValid) return;
+    if (evidenceCheck.error || !delivery.ready || !approverCountValid) return;
     const summary = {
       what: `Milestone ${next.number} payment of ${formatAda(next.developerLovelace, { unit })}`,
       to: `the developer, ${shortenAddress(terms.developer, 12, 8)}`,
@@ -239,6 +244,7 @@ export function PayMilestonePanel({
             Recorded on chain for everyone to check.
           </p>
         )}
+        <EvidenceReview review={delivery} disabled={tx.locked} />
       </div>
 
       <ApproverPicker
@@ -280,6 +286,7 @@ export function PayMilestonePanel({
           loading={tx.busyLabel !== null}
           disabled={
             !approverCountValid ||
+            !delivery.ready ||
             tx.locked ||
             wallet.session?.isWrongNetwork === true
           }
