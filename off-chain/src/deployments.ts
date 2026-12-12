@@ -8,7 +8,7 @@ import type { SettingsDeployment } from "./settings.js";
 /** Public Cardano networks tracked in the deployment registry. */
 export type PublicNetwork = "preview" | "preprod" | "mainnet";
 
-/** On-chain location of a published campaign reference script UTxO. */
+/** On-chain location of a published reference script UTxO. */
 export type ReferenceScriptLocation = {
   txHash: string;
   outputIndex: number;
@@ -22,6 +22,8 @@ export type NetworkDeployment = {
   scriptHash: string;
   /** Optional published reference script UTxO at the campaign address. */
   referenceScript?: ReferenceScriptLocation;
+  /** Backer clubs deployed against this exact campaign policy. */
+  club?: { scriptHash: string; referenceScript: ReferenceScriptLocation };
 };
 
 /** Result of comparing a locally compiled script hash against a deployment. */
@@ -51,6 +53,10 @@ export const DEPLOYMENTS: Readonly<Record<PublicNetwork, NetworkDeployment | nul
     },
     scriptHash: "932757e8b54472757783d56f139d693419b038a09b6946754ce479f8",
     referenceScript: { txHash: "78f039529fb5dc4ca56881fea9efc766f0cf45705745af77e2a00452c2f5fbe5", outputIndex: 0 },
+    club: {
+      scriptHash: "18cff79b4358dbc418af62e973e2966a781ba9eecadea7c4dcfb4805",
+      referenceScript: { txHash: "88dba3f95da61f735111d57075de71b6435b88d89a8be7375fcb0ba169f43553", outputIndex: 0 },
+    },
   },
   mainnet: null,
 };

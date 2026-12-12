@@ -33,6 +33,7 @@ import {
 } from "@meshsdk/core";
 
 import { LANGUAGE_VERSION } from "./blueprint.js";
+import { assertClubDeployment, type ClubProtocol } from "./club-protocol.js";
 import {
   applyContribution,
   applyPayment,
@@ -58,6 +59,7 @@ import {
   findReferenceScript,
   isMatchingReferenceScriptUtxo,
   type LiveCampaign,
+  type StateScript,
 } from "./protocol.js";
 import { chainTime, decodeSettings, findSettingsUtxo, holdsSettingsNft } from "./settings.js";
 
@@ -143,14 +145,13 @@ export type BuiltCampaignTx = {
   summary: CampaignTxSummary;
 };
 
-/** Shared chain and payer context for building campaign transactions. */
-export type CampaignTxContext = {
+/** Shared dependencies for a transaction using a token-bearing state script. */
+export type StateTxContext = {
   /** Provider used for chain queries, UTxO lookups, and protocol parameters. */
   provider: IFetcher & Partial<ISubmitter>;
   /** Public network name (`"preprod"`, `"preview"`, `"mainnet"`) or devnet `customNetwork(...)`. */
   network: NetworkInput;
-  /** Parameterized campaign protocol derived from blueprint + Settings. */
-  protocol: CampaignProtocol;
+  protocol: StateScript;
   /** Payer of fees and collateral (MeshWallet, CIP-30 API, address, or snapshot). */
   payer: Payer;
   /** Optional pre-created `TxBuilder` (reuses cache, custom params, or offline evaluator). */
@@ -167,6 +168,8 @@ export type CampaignTxContext = {
   /** Optional chain timestamp override in POSIX ms; defaults to `chainTime(provider)`. */
   now?: number;
 };
+
+export type CampaignTxContext = StateTxContext & { protocol: CampaignProtocol };
 
 /** Terms input for `buildCreateCampaignTx` (`reserve`, `fee`, `feeTo` default automatically). */
 export type CreateCampaignTermsInput = Omit<Terms, "reserve" | "fee" | "feeTo"> & {
@@ -564,7 +567,7 @@ export function minimumCampaignReserve(
 
 // ------------------------- Internal helpers ----------------------------------
 
-function resolveBuilder(ctx: CampaignTxContext): TxBuilder {
+function resolveBuilder(ctx: StateTxContext): TxBuilder {
   if (ctx.builder !== undefined) return ctx.builder;
   return new TxBuilder({
     network: ctx.network,
@@ -572,14 +575,14 @@ function resolveBuilder(ctx: CampaignTxContext): TxBuilder {
   });
 }
 
-async function resolveScriptInput(ctx: CampaignTxContext): Promise<PlutusScriptInput> {
+export async function resolveScriptInput(ctx: StateTxContext): Promise<PlutusScriptInput> {
   if (ctx.referenceScriptUtxo === null) {
     return { code: ctx.protocol.scriptCbor, version: LANGUAGE_VERSION };
   }
   if (ctx.referenceScriptUtxo !== undefined) {
     if (!isMatchingReferenceScriptUtxo(ctx.referenceScriptUtxo, ctx.protocol)) {
       throw new Error(
-        `Provided reference script UTxO does not match campaign script hash ${ctx.protocol.scriptHash}.`,
+        `Provided reference script UTxO does not match ${"settings" in ctx.protocol ? "campaign" : "club"} script hash ${ctx.protocol.scriptHash}.`,
       );
     }
     return { reference: ctx.referenceScriptUtxo, version: LANGUAGE_VERSION };
@@ -706,13 +709,14 @@ function assertTxIsValidFlag(txCbor: string): void {
 // ------------------------ Transaction builders -------------------------------
 
 /**
- * Build an unsigned transaction that publishes the parameterized `campaign`
+ * Build an unsigned transaction that publishes a parameterized
  * script as a reference script inside a tokenless output at `protocol.address`.
- * Because the output holds no campaign token, it can never be spent.
+ * Because the output holds no state token, it can never be spent.
  */
 export async function buildPublishScriptTx(
-  ctx: CampaignTxContext,
+  ctx: StateTxContext & { protocol: CampaignProtocol | ClubProtocol },
 ): Promise<BuiltCampaignTx> {
+  if ("campaign" in ctx.protocol) assertClubDeployment(ctx.protocol, ctx.network, ctx.builder);
   const builder = resolveBuilder(ctx);
   const built = await builder.build(
     [

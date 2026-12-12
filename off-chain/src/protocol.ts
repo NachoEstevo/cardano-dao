@@ -32,19 +32,21 @@ export const CAMPAIGN_VALIDATOR_SUFFIX = "campaign.spend";
 const HEX_RE = /^[0-9a-f]*$/i;
 const HASH32_RE = /^[0-9a-f]{64}$/i;
 
-/** Parameterized `campaign` validator bound to one Settings instance. */
-export type CampaignProtocol = {
-  settings: SettingsRef;
+/** A Plutus V3 script that mints and guards its own state tokens. */
+export type StateScript = {
   networkId: 0 | 1;
   /** Double-CBOR-encoded parameterized Plutus V3 script bytes (hex). */
   scriptCbor: string;
   /** 28-byte hex hash of the parameterized script (equals `policyId`). */
   scriptHash: string;
-  /** Campaign token minting policy id (equals `scriptHash`). */
+  /** State token minting policy id (equals `scriptHash`). */
   policyId: string;
-  /** Stake-less enterprise bech32 address of the campaign validator. */
+  /** Stake-less enterprise bech32 address of the validator. */
   address: string;
 };
+
+/** Parameterized `campaign` validator bound to one Settings instance. */
+export type CampaignProtocol = StateScript & { settings: SettingsRef };
 
 /** A live campaign read from an unspent output at the campaign address. */
 export type LiveCampaign = {
@@ -151,14 +153,13 @@ export function resolveCampaignProtocol(options: {
 }
 
 /**
- * Parse a single UTxO as a live campaign under `protocol`, or return `null` if
- * it is not a valid campaign output (e.g., reference script, junk ADA, foreign
- * tokens, missing/malformed datum).
+ * Campaigns and clubs each have one state token with a 32-byte name, ADA and
+ * an inline datum. The caller validates its own datum and required balance.
  */
-export function parseLiveCampaign(
+export function readStateOutput(
   utxo: UTxO,
-  protocol: CampaignProtocol,
-): LiveCampaign | null {
+  protocol: StateScript,
+) {
   if (!sameAddress(utxo.output.address, protocol.address)) return null;
   // BlockfrostProvider and YaciProvider pass JSON null through into scriptHash
   // when an output carries no reference script, so check truthiness rather than
@@ -170,7 +171,7 @@ export function parseLiveCampaign(
 
   let lovelace = 0n;
   let seenLovelace = false;
-  let campaignAsset: { id: string; unit: string } | null = null;
+  let token: { id: string; unit: string } | null = null;
 
   for (const item of utxo.output.amount) {
     if (typeof item.quantity !== "string" || !/^\d+$/.test(item.quantity)) {
@@ -183,29 +184,30 @@ export function parseLiveCampaign(
       lovelace = qty;
       continue;
     }
-    // Spec Rules 2 & 7: a campaign output holds only lovelace and exact qty 1
-    // of a single token under the campaign policy.
-    if (campaignAsset !== null) return null;
+    if (token !== null) return null;
     if (qty !== 1n) return null;
     const unitLower = item.unit.toLowerCase();
     if (!unitLower.startsWith(protocol.policyId)) return null;
     const id = unitLower.slice(protocol.policyId.length);
     if (!HASH32_RE.test(id)) return null;
-    campaignAsset = { id, unit: unitLower };
+    token = { id, unit: unitLower };
   }
 
-  if (campaignAsset === null || !seenLovelace) return null;
+  if (token === null || !seenLovelace) return null;
+  return { ...token, lovelace, datum: utxo.output.plutusData };
+}
 
+export function parseLiveCampaign(
+  utxo: UTxO,
+  protocol: CampaignProtocol,
+): LiveCampaign | null {
+  const state = readStateOutput(utxo, protocol);
+  if (!state) return null;
   try {
-    const campaign = decodeCampaignDatum(utxo.output.plutusData, protocol.networkId);
+    const campaign = decodeCampaignDatum(state.datum, protocol.networkId);
+    const { id, unit, lovelace } = state;
     if (lovelace !== campaignBalance(campaign)) return null;
-    return {
-      id: campaignAsset.id,
-      unit: campaignAsset.unit,
-      utxo,
-      lovelace,
-      campaign,
-    };
+    return { id, unit, utxo, lovelace, campaign };
   } catch {
     return null;
   }
@@ -310,10 +312,10 @@ function scriptRefHash(scriptRefCbor: string): string | null {
 
 function referenceScriptStatus(
   utxo: UTxO,
-  protocol: CampaignProtocol,
+  protocol: StateScript,
 ): "verified" | "unverified" | "unrelated" {
   if (!sameAddress(utxo.output.address, protocol.address)) return "unrelated";
-  // Must be tokenless so the campaign spending validator can never spend it.
+  // Must be tokenless so the spending validator can never spend it.
   if (utxo.output.amount.some((a) => a.unit !== "lovelace")) return "unrelated";
   const declaredHash = utxo.output.scriptHash?.toLowerCase();
   if (utxo.output.scriptRef && scriptRefHash(utxo.output.scriptRef) === protocol.scriptHash) {
@@ -323,7 +325,7 @@ function referenceScriptStatus(
 }
 
 /** Verify the address, assets and actual Plutus V3 bytes before using a reference. */
-export function isMatchingReferenceScriptUtxo(utxo: UTxO, protocol: CampaignProtocol): boolean {
+export function isMatchingReferenceScriptUtxo(utxo: UTxO, protocol: StateScript): boolean {
   return referenceScriptStatus(utxo, protocol) === "verified";
 }
 
@@ -334,7 +336,7 @@ export function isMatchingReferenceScriptUtxo(utxo: UTxO, protocol: CampaignProt
  */
 export async function findReferenceScript(
   fetcher: IFetcher,
-  protocol: CampaignProtocol,
+  protocol: StateScript,
   hint?: ReferenceScriptLocation,
 ): Promise<UTxO | null> {
   const utxos = await fetchAddressUtxosChecked(fetcher, protocol.address);
@@ -351,7 +353,7 @@ export async function findReferenceScript(
     first ??= utxo;
   }
   if (first === null && unverified) {
-    throw new Error("Cannot verify the campaign reference script bytes reported by the provider.");
+    throw new Error("Cannot verify the reference script bytes reported by the provider.");
   }
   return first;
 }

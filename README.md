@@ -31,7 +31,7 @@ cd cardano-dao
 just -f frontend/Justfile preprod
 ```
 
-This command builds the validator and starts Vite on Preprod even if a local
+This command builds the validators and starts Vite on Preprod even if a local
 devnet is configured. Public Koios works without a key. To use another provider,
 copy [frontend/.env.example](frontend/.env.example) to `frontend/.env.local`
 and set either `DEMETER_API_KEY` or `BLOCKFROST_API_KEY` before starting Vite.
@@ -49,11 +49,32 @@ with the [deployment registry](off-chain/src/deployments.ts) before signing.
 | Contract | Script address | Policy ID |
 | --- | --- | --- |
 | Campaign | `addr_test1wzfjw4lgk4z8yaths02k7yuady6pnvpc5zdkj3n4fnj8n7qss73e0` | `932757e8b54472757783d56f139d693419b038a09b6946754ce479f8` |
+| Backer club | `addr_test1wqvvlaumgdvdh3qc4a3wjulzje48sxafam9daf7ymna5spge8qkjx` | `18cff79b4358dbc418af62e973e2966a781ba9eecadea7c4dcfb4805` |
 | Settings | `addr_test1wz2gvu0he06xw5xzsnujwu4hhang446es68d5j62yn9qfrsvl4z9l` | `948671f7cbf46750c284f92772b7bf668ad759868eda4b4a24ca048e` |
 
-The [reference script](https://preprod.cardanoscan.io/transaction/78f039529fb5dc4ca56881fea9efc766f0cf45705745af77e2a00452c2f5fbe5)
+The [campaign script](https://preprod.cardanoscan.io/transaction/78f039529fb5dc4ca56881fea9efc766f0cf45705745af77e2a00452c2f5fbe5),
+[club script](https://preprod.cardanoscan.io/transaction/88dba3f95da61f735111d57075de71b6435b88d89a8be7375fcb0ba169f43553)
 and [original Settings output](https://preprod.cardanoscan.io/transaction/13b2e05fc00fc6dec3641f732f4704a1dc692408d3be92846ff682a74b173f02)
-are both at output index 0. The campaign ID is its unique asset name.
+are at output index 0. Each campaign or club has its own asset name. Never
+send funds directly to these addresses.
+
+## What happens after a team delivers
+
+The developer can open a [backer club](spec/club.md) between two milestone
+payments. The club reads the live campaign once. It copies the original funders
+and their weights without spending any project funds.
+
+Suppose a customer pays 100 tADA for a hosted installation. The developer
+receives 60 immediately. The club gets 40. Members can approve a single
+10 tADA expense. At least two keys representing more than half of all units
+must agree. After voting closes, anyone can distribute the balance to the
+original funders. No vote leaves all 40 for them. The expense is capped at
+25% of the treasury.
+
+Only purchases through the club count. A customer pays upfront and relies on
+the seller for delivery. The club grants no ownership or guaranteed income.
+The [transaction builders](off-chain/src/club-transactions.ts) are for Preprod
+and the local devnet. See the [limits and payout rules](spec/club.md).
 
 ## How a campaign pays out
 
@@ -102,6 +123,7 @@ visible. A cold run may download node and indexer binaries.
 | Component | Responsibility |
 | --- | --- |
 | [Aiken validator](on-chain/validators/campaign.ak) | Mints one token per campaign. That token identifies the output holding the reserve and contributions. The same validator enforces payments and refunds. |
+| [Club validator](on-chain/validators/club.ak) | Verifies the original campaign, splits each purchase, records votes and enforces the final distribution. |
 | [MeshJS library and CLI](off-chain/src/) | Read live campaign state, build transactions and verify the transaction body before co-signing. |
 | [React app](frontend/src/) | Connects to browser wallets, shows the proposed transfers and tracks a submitted transaction through confirmation. |
 | [Campaign specification](spec/campaign.md) | Defines the roles, fixed terms, transaction outputs and invariants shared by these components. |

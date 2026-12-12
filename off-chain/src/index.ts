@@ -10,6 +10,9 @@
 // "cardao-build-off-chain/node" subpath so they never reach a browser bundle.
 export * from "./blueprint.js";
 export * from "./campaign.js";
+export * from "./club.js";
+export * from "./club-protocol.js";
+export * from "./club-transactions.js";
 export * from "./cosign.js";
 export { inspectCosignTxStrict, type StrictCosignContext } from "./cosign-strict.js";
 export * from "./deployments.js";

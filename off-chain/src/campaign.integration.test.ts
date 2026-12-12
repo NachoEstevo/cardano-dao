@@ -25,6 +25,8 @@ import {
   type Rules,
   type Terms,
 } from "./campaign.js";
+import { getClub, resolveClubProtocol } from "./club-protocol.js";
+import { buildClubTx, buildOpenClubTx } from "./club-transactions.js";
 import { inspectLiveCosignTx, submitReviewedCosign } from "./cosign-chain.js";
 import { sameAddress } from "./datum.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
@@ -57,12 +59,14 @@ import {
 //    Create -> Contribute x2 -> Attack 1 (1-of-2 Pay rejected by script) ->
 //    2-of-3 cosigned Pay M1 (294 / 6 ada) -> wait for M2 expiry -> public Refund
 //    (175 / 525 ada + reserve returned, token burned).
-// 3. Full completion path (race contributions, rebuild the loser, then pay both
-//    milestones, 980 / 20 ada total split + reserve returned).
+// 3. Full completion path (race contributions, rebuild the loser, open a club
+//    between milestones, 980 / 20 ada total split + reserve returned).
 // 4. Underfunded refund + Attacks 2 & 3 (Ana 25 / Bruno 74 -> Attack 2 early
 //    Refund rejected by script -> wait for funding expiry -> Attack 3 redirected
 //    contributor refund rejected by script -> competing public Refunds return
 //    250 / 740 ada + reserve).
+// 5. The club survives campaign closure. Both members approve a grant, then
+//    a bystander settles the round and burns its token.
 //
 // Gated on INDEXER_URL (devnet) AND presence of the `campaign` validator in the
 // bundled blueprint so unit runs and starter-blueprint builds skip cleanly.
@@ -177,6 +181,12 @@ function sumToAddress(utxos: UTxO[], address: string): bigint {
     .reduce((sum, u) => sum + lovelaceOf(u), 0n);
 }
 
+function expectPayout(utxos: UTxO[], index: number, address: string, amount: bigint) {
+  const { output } = outputAt(utxos, index);
+  expect(sameAddress(output.address, address)).toBe(true);
+  expect(output.amount).toMatchObject([{ unit: "lovelace", quantity: amount.toString() }]);
+}
+
 /**
  * Assert that a transaction error came from Plutus script execution failure
  * (not a Phase-1 fee, input, validity interval, or missing witness error).
@@ -195,13 +205,15 @@ function expectScriptRejection(error: unknown, label: string): void {
 }
 
 (canRun ? describe : describe.skip)("Campaign protocol on a live Yaci devnet", () => {
-  it("settles competing contributions and refunds, pays milestones and rejects all 3 theft attacks on chain", async () => {
+  it("settles competing contributions and refunds, pays milestones, settles a club and rejects all 3 theft attacks on chain", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
 
     // Create distinct actors for every protocol role.
     const owner = await createFundedActor(provider, ["10", "5000", "5000"]);
     const sponsor = await createFundedActor(provider, ["10", "5000", "5000"]);
-    const developer = await createFundedActor(provider, []);
+    const developer = await createFundedActor(provider, ["10"]); // Collateral for club opening.
+    const customer = await createFundedActor(provider, ["10", "500"]);
+    const reviewer = await createFundedActor(provider, []);
     const feeRecipient = await createFundedActor(provider, []);
     const ana = await createFundedActor(provider, ["10", "2000", "2000"]);
     const bruno = await createFundedActor(provider, ["10", "3000", "3000"]);
@@ -540,8 +552,46 @@ function expectScriptRejection(error: unknown, label: string): void {
     const fullPay1Hash = await submitReviewedCosign((await inspect(signedM1.cbor, approver3)).review, provider);
     await waitForTx(provider, fullPay1Hash, protocol.address);
 
-    // Pay Milestone 2 (closes campaign) with approvers [2, 3].
+    // The developer snapshots the paid campaign without spending its output.
     liveFull = (await getCampaign(provider, protocol, fullId))!;
+    const clubProtocol = resolveClubProtocol(protocol);
+    const clubContext = { provider, network, protocol: clubProtocol, referenceScriptUtxo: null };
+    const salesClose = (await chainTime(provider)) + 45_000;
+    const voteClose = salesClose + 120_000;
+    const open = await buildOpenClubTx({
+      ...clubContext, payer: developer.wallet, source: liveFull,
+      terms: {
+        offer: "Hosted installation", price: 100n * ADA, perSale: 40n * ADA,
+        proposal: "Publish a compatibility report", beneficiary: reviewer.address,
+        grant: 10n * ADA, salesClose, voteClose,
+      },
+    });
+    const { clubId } = open.summary;
+    const readClub = async () => {
+      const live = await getClub(provider, clubProtocol, clubId);
+      if (!live) throw new Error(`Expected live club ${clubId}`);
+      return live;
+    };
+    await signAndConfirm(provider, open.built, clubProtocol.address);
+    const opened = await readClub();
+    expect(opened.lovelace).toBe(10n * ADA);
+    expect(opened.club).toMatchObject({
+      terms: { campaignId: fullId, developer: developer.address, members: liveFull.campaign.positions },
+      sales: 0, ballots: [],
+    });
+
+    const beforeSale = await balance(customer);
+    const purchase = await buildClubTx({
+      ...clubContext, payer: customer.wallet, live: opened, action: "buy",
+    });
+    const purchaseHash = await signAndConfirm(provider, purchase.built, clubProtocol.address);
+    expectPayout(await provider.fetchUTxOs(purchaseHash), 1, developer.address, 60n * ADA);
+    expect(await balance(customer)).toBe(beforeSale - 100n * ADA - purchase.built.fee);
+    const sold = await readClub();
+    expect(sold.lovelace).toBe(50n * ADA);
+    expect(sold.club.sales).toBe(1);
+
+    // Pay Milestone 2 (closes campaign) with approvers [2, 3].
     const fullPay2 = await buildPayTx({
       provider,
       network,
@@ -570,6 +620,7 @@ function expectScriptRejection(error: unknown, label: string): void {
     expect(totalFee).toBe(20n * ADA);
     expect(lovelaceOf(outputAt(fp2Outs, 0))).toBe(fullReserve);
     expect(sameAddress(outputAt(fp2Outs, 0).output.address, sponsor.address)).toBe(true);
+    expect(fullPay2.built.prototype.body.mint).toEqual({ [protocol.policyId]: { [fullId]: "-1" } });
     expect(await getCampaign(provider, protocol, fullId)).toBeNull();
 
     // =========================================================================
@@ -732,5 +783,41 @@ function expectScriptRejection(error: unknown, label: string): void {
     expect(lovelaceOf(outputAt(refundUfOutputs, 2))).toBe(740n * ADA);
     expect(sameAddress(outputAt(refundUfOutputs, 2).output.address, bruno.address)).toBe(true);
     expect(await getCampaign(provider, protocol, ufId)).toBeNull();
-  }, 600_000);
+
+    // 5. Voting overlaps the underfunded campaign's deadline. The original
+    // campaign token is already burned and neither vote needs that output.
+    await waitUntil(provider, salesClose + 1_000);
+    let round = await readClub();
+    expect(round.utxo.input).toEqual(sold.utxo.input);
+    for (const member of [ana, bruno]) {
+      const vote = await buildClubTx({
+        ...clubContext, payer: member.wallet, live: round,
+        action: "vote", voter: member.keyHash, approve: true,
+      });
+      await signAndConfirm(provider, vote.built, clubProtocol.address);
+      round = await readClub();
+    }
+    expect(round.club.ballots).toEqual([
+      { voter: bruno.keyHash, approve: true },
+      { voter: ana.keyHash, approve: true },
+    ]);
+    expect(round.lovelace).toBe(50n * ADA);
+
+    await waitUntil(provider, voteClose + 1_000);
+    const settlement = await buildClubTx({
+      ...clubContext, payer: bystander.wallet, live: round, action: "settle",
+    });
+    const settledHash = await signAndConfirm(provider, settlement.built, reviewer.address);
+    const payouts = await provider.fetchUTxOs(settledHash);
+    expectPayout(payouts, 0, developer.address, 10n * ADA);
+    expectPayout(payouts, 1, reviewer.address, 10n * ADA);
+    // Arrival order varies with the race. Ana owns 25 units and Bruno owns 75.
+    for (const [index, position] of liveFull.campaign.positions.entries()) {
+      const share = position.refundTo === ana.address ? 7_500_000n : 22_500_000n;
+      expectPayout(payouts, index + 2, position.refundTo, share);
+    }
+    expect(settlement.built.prototype.body.mint).toEqual({ [clubProtocol.policyId]: { [clubId]: "-1" } });
+    expect(payouts.some(u => u.output.amount.some(a => a.unit === round.unit))).toBe(false);
+    expect(await getClub(provider, clubProtocol, clubId)).toBeNull();
+  }, 720_000);
 });
