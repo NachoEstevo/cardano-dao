@@ -1,11 +1,12 @@
-import type { InvoiceRequest, Treasury, TreasuryTerms } from "cardao-build-off-chain";
+import type { InvoiceRequest, Treasury, treasuryScenario, TreasuryTerms } from "cardao-build-off-chain";
 
 import { loadMeshCore, loadOffChainLibrary } from "../lib/offchain";
 import type { ConnectedWalletSession } from "../wallet/cip30";
-import { formatAdaNumber, parseAdaToLovelace, parseUtcDateTimeLocal, sanitizeOnChainText, utf8ByteLength } from "./format";
+import { formatAda, formatAdaNumber, parseAdaToLovelace, parseUtcDateTimeLocal, sanitizeOnChainText, utf8ByteLength } from "./format";
 import { treasuryOwnsKey, TreasuryReviewError } from "./treasuryActions";
 
 export type MemberInput = { refundTo: string; units: string };
+const MAX_AMOUNT = 100_000_000_000_000n;
 
 function field(data: FormData, name: string) {
   return String(data.get(name) ?? "").trim();
@@ -19,9 +20,13 @@ function publicText(data: FormData, name: string, maxBytes: number) {
   return text;
 }
 
-function positiveAmount(raw: string) {
+function exactAmount(raw: string) {
   // The shared parser accepts thousands separators. A comma can also mean a decimal point.
-  const amount = raw.includes(",") || raw.length > 24 ? null : parseAdaToLovelace(raw);
+  return raw.includes(",") || raw.length > 24 ? null : parseAdaToLovelace(raw);
+}
+
+function positiveAmount(raw: string) {
+  const amount = exactAmount(raw);
   return amount !== null && amount > 0n ? amount : null;
 }
 
@@ -98,22 +103,50 @@ export function suggestedUnitPrice(rows: MemberInput[]) {
   return formatAdaNumber(price);
 }
 
-export function openingBudget(rows: MemberInput[], unitPrice: string, limit: string) {
+export function openingBudget(rows: MemberInput[], unitPrice: string, limit: string, invoice: string, sale: string) {
   const price = positiveAmount(unitPrice);
   const spend = positiveAmount(limit);
-  if (price === null) return null;
+  const cap = positiveAmount(invoice);
+  const salePrice = positiveAmount(sale);
+  const incomplete = (problem: string, field = "members") => ({
+    problem, field, remaining: null, deposits: null, maxInvoice: null, maxLimit: null,
+  });
+  if (price === null) return incomplete("Enter a positive deposit per unit with up to six decimal places.", "unitPrice");
   const deposits: bigint[] = [];
   let target = 0n;
-  for (const { units } of rows) {
+  let totalUnits = 0;
+  let memberProblem: string | null = null;
+  for (const [i, { units }] of rows.entries()) {
+    const member = i === 0 ? "Founder" : `Member ${i + 1}`;
     const count = whole(units.trim());
-    if (!count) return null;
+    if (!count) return incomplete(`${member} needs positive whole units.`);
+    totalUnits += count;
     const deposit = BigInt(count) * price;
+    if (deposit < 4_000_000n) {
+      memberProblem ??= `${member} would deposit ${formatAda(deposit)}. Increase the units or deposit per unit to reach 4 tADA.`;
+    }
     deposits.push(deposit);
     target += deposit;
   }
+  const maxInvoice = target / 4n;
+  const maxLimit = target / 2n;
+  const totals = { deposits, target, maxInvoice, maxLimit };
+  const invalid = (problem: string, field = "members") => ({ ...totals, problem, field, remaining: null });
+  if (rows.length < 2 || rows.length > 8) return invalid("Choose 2 to 8 members.");
+  if (totalUnits > 1_000_000_000) return invalid("Reduce total units to one billion or fewer.");
+  if (memberProblem) return invalid(memberProblem);
+  if (target > MAX_AMOUNT) return invalid("Reduce total deposits to 100 million tADA or less.");
+  if (!salePrice || salePrice < 2_000_000n || salePrice > MAX_AMOUNT) {
+    return invalid("Set the price per sale between 2 and 100 million tADA.", "price");
+  }
+  if (!cap || cap < 2_000_000n || cap > maxInvoice) {
+    return invalid(`Set the per-invoice limit between 2 tADA and ${formatAda(maxInvoice)}.`, "maxInvoice");
+  }
+  if (!spend || spend < cap || spend > maxLimit) {
+    return invalid(`Set the total spending limit between ${formatAda(cap)} and ${formatAda(maxLimit)}.`, "spendLimit");
+  }
   return {
-    deposits, target, maxInvoice: target / 4n, maxLimit: target / 2n,
-    remaining: spend !== null && spend <= target / 2n ? target - spend : null,
+    ...totals, field: null, problem: null, remaining: target - spend,
   };
 }
 
@@ -122,6 +155,23 @@ export function invoiceCeiling(t: Treasury) {
   return remaining < t.terms.maxInvoice ? remaining : t.terms.maxInvoice;
 }
 
+export function previewScenario(terms: TreasuryTerms, sales: string, expense: string, calculate: typeof treasuryScenario) {
+  const count = Number(sales);
+  const maxSales = MAX_AMOUNT / terms.price;
+  if (!/^\d+$/.test(sales.trim()) || !Number.isSafeInteger(count) || count > maxSales) {
+    return { salesError: `Enter a whole number of sales from 0 to ${maxSales}.` };
+  }
+  const spent = exactAmount(expense);
+  if (spent === null || spent > terms.spendLimit) {
+    return { expenseError: `Enter 0 to ${formatAda(terms.spendLimit)} with up to six decimal places.` };
+  }
+  try {
+    return { result: calculate(terms, count, spent) };
+  } catch {
+    return { expenseError: `Use zero or a total that fits up to ${terms.members.length} invoices of 2 to ${formatAda(terms.maxInvoice)} each.` };
+  }
+}
+
 export function saleAllowed(t: Treasury) {
-  return BigInt(t.sales + 1) * t.terms.price <= 100_000_000_000_000n;
+  return BigInt(t.sales + 1) * t.terms.price <= MAX_AMOUNT;
 }

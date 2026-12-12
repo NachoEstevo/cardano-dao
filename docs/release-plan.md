@@ -20,6 +20,19 @@ approve more than one invoice. A club can supply a suggested member list.
 Each member must opt in again. [Open the signed record](https://rally-cardano-preprod.vercel.app/#/treasury/d210499ab8f33bd766fb4c9d5509ba5f12aa99629add933b84ed415ec6ed73b6)
 to see a payment, a rejection and a distribution in one group.
 
+Use **Compare member payouts** on that record. Keeping the same 10 tADA invoice
+but setting sales to zero leaves 90 for members, split 22.5 and 67.5. One sale at
+20 leaves 110, split 27.5 and 82.5. These figures exclude the founder’s 15 tADA
+reserve and each sender’s network fees. Only the second case actually happened.
+Both buyers and members used team-controlled test wallets. Demand is unproven.
+
+**Can the group back another project?** Today its invoices pay external key
+addresses. The campaign requires a signing payment key for the refund address
+and both contracts exclude a second script spend. Paying a custodian would give
+that person control of the refund. Before enabling a DAO contribution, demonstrate
+a budget and destination bound to the vote, then a refund to the original treasury
+even when its own term ends first. See the [treasury rules](../spec/treasury.md).
+
 ## Decisions before submission
 
 The [official rules](https://alwaystrue.io/terms-hackathon) set the deadline at

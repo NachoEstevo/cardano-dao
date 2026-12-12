@@ -117,9 +117,7 @@ function validateTerms(terms: TreasuryTerms) {
   return { name, purpose, offer, memberUnits, totalUnits };
 }
 
-function validateInvoice(t: Treasury, memberUnits: Map<string, number>, proposers: string[]) {
-  const { pending, spent, terms } = t;
-  const resolved = proposers.length - (pending === null ? 0 : 1);
+function validateSpending(terms: TreasuryTerms, spent: bigint, resolved: number) {
   if (typeof spent !== "bigint" || spent < 0n || spent > terms.spendLimit) {
     throw new Error("Treasury spending must stay within the lifetime limit.");
   }
@@ -128,6 +126,11 @@ function validateInvoice(t: Treasury, memberUnits: Map<string, number>, proposer
   if (minPaid > BigInt(resolved) || minPaid * MIN_AMOUNT > spent) {
     throw new Error("Spending does not match the number of resolved invoices.");
   }
+}
+
+function validateInvoice(t: Treasury, memberUnits: Map<string, number>, proposers: string[]) {
+  const { pending, spent, terms } = t;
+  validateSpending(terms, spent, proposers.length - (pending === null ? 0 : 1));
   if (pending === null) return null;
   if (requireHash28(pending.proposer, "proposer") !== proposers[0]) {
     throw new Error("The pending invoice must come from the latest proposer.");
@@ -165,6 +168,13 @@ function validateInvoice(t: Treasury, memberUnits: Map<string, number>, proposer
   return { title, evidence, yesKeys, yesUnits };
 }
 
+function salesReceipts(terms: TreasuryTerms, sales: number) {
+  if (!Number.isSafeInteger(sales) || sales < 0 || BigInt(sales) * terms.price > MAX_AMOUNT) {
+    throw new Error("Sales must be whole and receipts cannot exceed 100 million ada.");
+  }
+  return BigInt(sales) * terms.price;
+}
+
 function validateTreasury(t: Treasury) {
   const terms = validateTerms(t.terms);
   if (!Array.isArray(t.joined) || !Array.isArray(t.proposers)) {
@@ -183,9 +193,7 @@ function validateTreasury(t: Treasury) {
     throw new Error("The founder must join first.");
   }
   const funded = joined.size === terms.memberUnits.size;
-  if (!Number.isSafeInteger(t.sales) || t.sales < 0 || BigInt(t.sales) * t.terms.price > MAX_AMOUNT) {
-    throw new Error("Sales must be whole and receipts cannot exceed 100 million ada.");
-  }
+  const gross = salesReceipts(t.terms, t.sales);
   if (!funded && (t.sales || t.spent || t.proposers.length || t.pending)) {
     throw new Error("The treasury must be fully funded before sales or invoices.");
   }
@@ -194,7 +202,7 @@ function validateTreasury(t: Treasury) {
     throw new Error("Each member may propose once per term.");
   }
   const invoice = validateInvoice(t, terms.memberUnits, proposers);
-  const pool = deposits + BigInt(t.sales) * t.terms.price - t.spent;
+  const pool = deposits + gross - t.spent;
   return { ...terms, joined, funded, pool, proposers, invoice };
 }
 
@@ -369,6 +377,26 @@ export function resolveInvoice(t: Treasury, from: number): Treasury {
   return { ...t, spent, pending: null };
 }
 
+function memberShares(members: Position[], totalUnits: number, pool: bigint) {
+  let remaining = pool;
+  return members.map(({ units }, index) => {
+    if (index === members.length - 1) return remaining;
+    const share = pool * BigInt(units) / BigInt(totalUnits);
+    remaining -= share;
+    return share;
+  });
+}
+
+/** Full-term alternative assuming all members join. Ignores vote timing and prior activity. */
+export function treasuryScenario(terms: TreasuryTerms, sales: number, spent: bigint) {
+  const { totalUnits } = validateTerms(terms);
+  const gross = salesReceipts(terms, sales);
+  validateSpending(terms, spent, terms.members.length);
+  const pool = BigInt(totalUnits) * terms.unitPrice + gross - spent;
+  const salesToCover = Number((spent + terms.price - 1n) / terms.price);
+  return { gross, pool, salesToCover, shares: memberShares(terms.members, totalUnits, pool) };
+}
+
 /** Settlement outputs in ledger order. The founder gets a separate reserve output. */
 export function treasuryPayouts(t: Treasury, from: number) {
   const { funded, joined, totalUnits, pool } = validateTreasury(t);
@@ -379,14 +407,10 @@ export function treasuryPayouts(t: Treasury, from: number) {
   const payouts: { address: string; lovelace: bigint; role: "member" | "reserve" }[] = [
     { address: members[0].refundTo, lovelace: TREASURY_RESERVE, role: "reserve" },
   ];
-  let remaining = pool;
+  const shares = funded ? memberShares(members, totalUnits, pool) : null;
   for (const [index, { refundTo, units }] of members.entries()) {
     if (!joined.has(paymentKey(refundTo))) continue;
-    let lovelace = BigInt(units) * unitPrice;
-    if (funded) {
-      lovelace = index === members.length - 1 ? remaining : pool * BigInt(units) / BigInt(totalUnits);
-      remaining -= lovelace;
-    }
+    const lovelace = shares ? shares[index] : BigInt(units) * unitPrice;
     payouts.push({ address: refundTo, lovelace, role: "member" });
   }
   return payouts;

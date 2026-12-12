@@ -9,7 +9,7 @@ it("keeps a 100 tADA draft across club unit scales and never silently suggests h
   for (const [a, b, expected] of [[1, 3, "25"], [25, 75, "1"], [25_000, 75_000, "0.001"]] as const) {
     const price = suggestedUnitPrice(rows(a, b));
     expect(price).toBe(expected);
-    expect(openingBudget(rows(a, b), price, "25")?.deposits).toEqual([25_000_000n, 75_000_000n]);
+    expect(openingBudget(rows(a, b), price, "25", "15", "20").deposits).toEqual([25_000_000n, 75_000_000n]);
   }
   expect(suggestedUnitPrice(rows(1, 2))).toBe("33.333334");
   expect(suggestedUnitPrice(rows(1, 99))).toBe("");
@@ -28,6 +28,13 @@ function opening() {
 
 const members = [{ refundTo: "first", units: "25" }, { refundTo: "second", units: "75" }];
 
+it("withholds the projection and identifies the underfunded member before connecting", () => {
+  const rows = [{ refundTo: "", units: "3" }, { refundTo: "", units: "1" }];
+  const budget = openingBudget(rows, "3.999999", "6", "3", "20");
+  expect(budget.remaining).toBeNull();
+  expect(budget.problem).toMatch(/Member 2.*4 tADA/);
+});
+
 it("keeps member order, UTC deadlines and exact lovelace when creating a treasury", () => {
   expect(readTreasuryTerms(opening(), members)).toEqual({
     name: "Team", purpose: "Integration maintenance", offer: "Installation",
@@ -40,12 +47,25 @@ it("keeps member order, UTC deadlines and exact lovelace when creating a treasur
 
 it("previews each deposit, floored ceilings and a no-sales balance in whole lovelace", () => {
   const rows = [{ ...members[0]!, units: "1" }, { ...members[1]!, units: "2" }];
-  expect(openingBudget(rows, "4.000001", "6")).toEqual({
+  expect(openingBudget(rows, "4.000001", "6", "3", "2")).toEqual({
     deposits: [4_000_001n, 8_000_002n], target: 12_000_003n, remaining: 6_000_003n,
-    maxInvoice: 3_000_000n, maxLimit: 6_000_001n,
+    maxInvoice: 3_000_000n, maxLimit: 6_000_001n, field: null, problem: null,
   });
-  expect(openingBudget(rows, "4.000001", "6.000002")?.remaining).toBeNull();
-  expect(openingBudget(rows, "4,1", "6")).toBeNull();
+  expect(openingBudget(rows, "4.000001", "6.000002", "3", "2").remaining).toBeNull();
+  expect(openingBudget(rows, "4,1", "6", "3", "2").remaining).toBeNull();
+});
+
+it.each([
+  ["25", "1.999999", "2", "per-invoice"],
+  ["25", "25.000001", "2", "per-invoice"],
+  ["14.999999", "15", "2", "total spending"],
+  ["50.000001", "15", "2", "total spending"],
+  ["25", "15", "1.999999", "price per sale"],
+  ["25", "15", "100000000.000001", "price per sale"],
+])("flags invalid budget with limit %s, invoice %s and sale %s", (limit, invoice, sale, field) => {
+  const budget = openingBudget(members, "1", limit, invoice, sale);
+  expect(budget.problem).toContain(field);
+  expect(budget.remaining).toBeNull();
 });
 
 it("rejects fractional member units, ambiguous amounts, unsafe text and invalid timing inputs", () => {

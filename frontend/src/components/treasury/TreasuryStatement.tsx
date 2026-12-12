@@ -7,10 +7,12 @@ import { formatAda, formatSpan, formatUtcDateTime, sanitizeOnChainText, shortenH
 import { activeTreasuryHistory, treasuryPhase, type TreasuryDetail } from "../../chain/treasuries";
 import { treasuryLedger } from "../../chain/treasuryLedger";
 import { useChainRead } from "../../chain/useChainRead";
+import { loadOffChainLibrary } from "../../lib/offchain";
 import { Button } from "../../ui";
 import { Evidence } from "../campaign/Evidence";
 import { LedgerExport } from "../campaign/LedgerExport";
 import { AddressText, Receipt, ReceiptRow } from "../campaign/Receipt";
+import { TreasuryScenario } from "./TreasuryScenario";
 
 const labels = {
   funding: "Waiting for deposits", refund: "Deposits can be returned", voting: "Voting open",
@@ -115,6 +117,7 @@ export function TreasuryStatement({ detail, now, plan }: { detail: TreasuryDetai
   const { live, receipt, treasury: t, summary: s, archived } = detail;
   const { terms, pending } = t;
   const ledger = receipt && treasuryLedger(receipt);
+  const { result } = useChainRead(loadOffChainLibrary);
   return (
     <div className="stack-md">
       <div className="stack-xs">
@@ -161,6 +164,13 @@ export function TreasuryStatement({ detail, now, plan }: { detail: TreasuryDetai
         })}
         <p className="field__hint">The founder’s reserve is separate from the member payout.</p>
       </section>
+
+      <details className="more">
+        <summary>Compare member payouts with different sales and spending</summary>
+        {!result ? <p role="status">Loading the calculator…</p>
+          : result.status === "error" ? <p role="alert">Could not load the calculator. Reload the page to try again.</p>
+          : <TreasuryScenario key={live?.id ?? receipt?.id} detail={detail} calculate={result.data.treasuryScenario} />}
+      </details>
 
       {receipt && ledger && <>
         <TreasuryEvents history={receipt} plan={plan} />

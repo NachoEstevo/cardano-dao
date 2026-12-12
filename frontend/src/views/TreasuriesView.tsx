@@ -69,7 +69,8 @@ function TreasuryList({ plan, protocol }: { plan: ProviderPlan; protocol: Treasu
         <a className="link" href="#/clubs">Use members from a backer club</a>
       </div>
       <p className="field__hint">Test ada only. Members can lose part of their deposits to approved spending.
-        There is no equity, guaranteed revenue or early individual withdrawal.</p>
+        There is no equity, guaranteed revenue or early individual withdrawal. An approved invoice pays a
+        nonmember’s wallet. A treasury cannot yet back another campaign or receive its refunds directly.</p>
       <section className="stack-sm" aria-label="Example receipts">
         <h2 className="section-title">Two groups, two outcomes</h2>
         <p>Our team used five Preprod keys to test the rules. One group took a test payment and voted twice.
