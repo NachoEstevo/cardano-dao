@@ -20,6 +20,7 @@ import { CampaignStory } from "../components/campaign/CampaignStory";
 import { ClosureReceipt } from "../components/campaign/ClosureReceipt";
 import { SaveReceipt } from "../components/campaign/SavedReceipts";
 import { OpenClub } from "../components/club/OpenClub";
+import { ProjectClubs } from "../components/club/ProjectClubs";
 import { computeContributionBounds, computeMilestoneSchedule } from "../components/campaign/campaignViewModel";
 import { ContributePanel, parseUnits } from "../components/campaign/ContributePanel";
 import { PayMilestonePanel } from "../components/campaign/PayMilestonePanel";
@@ -138,12 +139,7 @@ export function CampaignDetailView({
     return (
       <ClosedCampaign live={closure.live} action={closure.action}>
         <ClosureReceipt receipt={closure} plan={providerPlan} archived={data.archived} />
-        {clubCampaign(providerPlan, protocolState) && (
-          <a className="link" href={`#/history/${closure.live.campaign.terms.developer}`}>Compare this developer address</a>
-        )}
-        {campaignId === clubDemoProject && clubCampaign(providerPlan, protocolState) && (
-          <p><a className="link" href="#/clubs">Compare two club votes on this project's follow-on sales</a></p>
-        )}
+        <ProjectLinks live={closure.live} plan={providerPlan} state={protocolState} />
         <CopyButton value={campaignLink(campaignId, protocolState)} label="Copy receipt link" />
         {protocolState.status === "ready" && (
           <SaveReceipt key={protocolState.protocol.policyId} policy={protocolState.protocol.policyId}
@@ -196,6 +192,7 @@ export function CampaignDetailView({
     return (
       <ClosedCampaign live={live} action={closingAction}>
         <TxStatus state={tx.state} plan={providerPlan} />
+        <ProjectLinks live={live} plan={providerPlan} state={protocolState} />
         <CopyButton value={campaignLink(campaignId, protocolState)} label="Copy receipt link" />
       </ClosedCampaign>
     );
@@ -214,6 +211,24 @@ export function CampaignDetailView({
       onRefresh={() => void refresh()}
       onOpenWalletDialog={onOpenWalletDialog}
     />
+  );
+}
+
+function ProjectLinks({ live, plan, state }: {
+  live: LiveCampaign; plan: ProviderPlan; state: ResolvedProtocolState;
+}) {
+  const campaign = clubCampaign(plan, state);
+  if (!campaign) return null;
+  return (
+    <div className="stack-sm">
+      <a className="link" href={`#/history/${live.campaign.terms.developer}`}>Check past projects for this developer address</a>
+      {live.campaign.evidence.length > 0 && (
+        <ProjectClubs key={live.id} campaignId={live.id} plan={plan} campaign={campaign} />
+      )}
+      {live.id === clubDemoProject && (
+        <p><a className="link" href="#/clubs">Compare two club votes on this project's follow-on sales</a></p>
+      )}
+    </div>
   );
 }
 
@@ -463,9 +478,7 @@ function OpenCampaign({
           ) : null}
         </div>
 
-        {clubCampaign(providerPlan, protocolState) && (
-          <a className="link" href={`#/history/${terms.developer}`}>Check past projects for this developer address</a>
-        )}
+        <ProjectLinks live={live} plan={providerPlan} state={protocolState} />
         <CampaignStory
           live={live}
           spec={spec}

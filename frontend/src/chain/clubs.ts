@@ -30,7 +30,8 @@ export async function liveClubs(plan: ProviderPlan, campaign: CampaignProtocol) 
   const [provider, lib, protocol] = await Promise.all([
     createMeshProvider(plan), loadOffChainLibrary(), loadClubProtocol(campaign),
   ]);
-  return lib.listClubs(provider, protocol);
+  const source = receiptSource("club", protocol.policyId);
+  return (await lib.listClubs(provider, protocol)).filter(live => !source.archived(live.id));
 }
 
 export function clubPhase(club: Club, now: number) {

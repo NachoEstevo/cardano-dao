@@ -7,7 +7,7 @@ import { clubSummary } from "../../chain/clubs";
 import * as chain from "../../chain/useChainRead";
 import { mapChainError } from "../../wallet/errors";
 import { walletIdentity } from "../campaign/campaignRoles";
-import { ClubDashboard } from "./ClubDashboard";
+import { ClubDashboard, useClubDashboard } from "./ClubDashboard";
 
 const plan = {
   kind: "koios-proxy", network: "preprod", transport: "koios", endpoint: "/chain", label: "", detail: "",
@@ -35,7 +35,11 @@ function render(now: number, keys: number[], addresses: number[] = []) {
     address: address(9), addresses: addresses.map(address),
     paymentKeyHash: key(9), paymentKeyHashes: keys.map(n => key(n).toUpperCase()),
   })!;
-  return renderToStaticMarkup(<ClubDashboard plan={plan} campaign={campaign} identity={identity} now={now} />);
+  function Dashboard() {
+    const clubs = useClubDashboard(plan, campaign, identity, now);
+    return <ClubDashboard {...clubs} />;
+  }
+  return renderToStaticMarkup(<Dashboard />);
 }
 
 async function snapshot(...clubs: Club[]) {

@@ -92,6 +92,7 @@ export function CampaignsListView({
           <div className="row-actions">
             <a className="link" href="#/history">Project history</a>
             <a className="link" href="#/clubs">Explore backer clubs</a>
+            <a className="link" href="#/treasuries">Member treasuries</a>
           </div>
         ) : null}
         {error === null && stages.length > 1 ? (

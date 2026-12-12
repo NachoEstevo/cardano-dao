@@ -3,16 +3,14 @@ import type {
 } from "cardao-build-off-chain";
 
 import { loadMeshCore, loadOffChainLibrary } from "../lib/offchain";
-import type { TxLifecycleState, TxReceipt, TxSummary } from "../ui/TxStatus";
-import {
-  evaluateNetworkMismatch, verifyWalletIdentityBeforeSign, waitForWalletSpend,
-  type ConnectedWalletSession,
-} from "../wallet/cip30";
+import type { TxLifecycleState, TxSummary } from "../ui/TxStatus";
+import type { ConnectedWalletSession } from "../wallet/cip30";
 import { mapChainError, type MappedError } from "../wallet/errors";
 import { clubSummary } from "./clubs";
 import type { ProviderPlan } from "./config";
 import { formatAda, parseAdaToLovelace, parseUtcDateTimeLocal, sanitizeOnChainText } from "./format";
-import { loadCampaignChain, submitCampaignTx } from "./protocol";
+import { MemberReviewError, memberWalletProblem, ownsPaymentKey, reviewMemberWallet, signMemberTx } from "./memberWallet";
+import { loadCampaignChain } from "./protocol";
 import { fetchChainTip } from "./provider";
 
 export type ClubRequest =
@@ -20,10 +18,10 @@ export type ClubRequest =
   | (ClubAction & { live: LiveClub });
 
 /** Only messages from local checks are safe to show verbatim. */
-class ClubReviewError extends Error {}
+class ClubReviewError extends MemberReviewError {}
 
 export function clubError(error: unknown): MappedError {
-  if (!(error instanceof ClubReviewError)) return mapChainError(error);
+  if (!(error instanceof MemberReviewError)) return mapChainError(error);
   return {
     kind: "unknown", title: "Could not prepare the club transaction",
     message: error.message, action: "Review the details before trying again.",
@@ -57,23 +55,7 @@ export function readClubOffer(form: FormData): ClubOffer {
 }
 
 export function clubWalletProblem(plan: ProviderPlan, session: ConnectedWalletSession | null) {
-  if (plan.network !== "preprod" || (plan.transport !== "koios" && plan.transport !== "blockfrost")) {
-    return "Club transactions require a Cardano Preprod provider.";
-  }
-  if (!session) return null;
-  if (session.expectedNetwork !== "preprod" || session.isWrongNetwork ||
-      evaluateNetworkMismatch(session.networkId, "preprod", session.networkMagic).isWrongNetwork) {
-    return "Connect a Cardano Preprod wallet.";
-  }
-  if (session.isPureCosigner || !session.paymentKeyHash) {
-    return "Connect a payment wallet with tADA for the network fee and collateral.";
-  }
-  return null;
-}
-
-function ownsKey(session: ConnectedWalletSession | null, key: string) {
-  return session && [session.paymentKeyHash, ...session.paymentKeyHashes]
-    .some(hash => hash?.toLowerCase() === key);
+  return memberWalletProblem("Club", plan, session);
 }
 
 export async function clubOpeningAccess(source: LiveCampaign, session: ConnectedWalletSession | null) {
@@ -87,12 +69,12 @@ export async function clubOpeningAccess(source: LiveCampaign, session: Connected
   const developer = deserializeAddress(campaign.terms.developer).pubKeyHash;
   const keys = members.map(m => deserializeAddress(m.refundTo).pubKeyHash);
   if (new Set([developer, ...keys]).size !== members.length + 1) return null;
-  return { developer: ownsKey(session, developer), deadline: next.deadline, reserve: lib.CLUB_RESERVE };
+  return { developer: ownsPaymentKey(session, developer), deadline: next.deadline, reserve: lib.CLUB_RESERVE };
 }
 
 export async function clubVotingAccess(live: LiveClub, session: ConnectedWalletSession | null) {
   const { decision, members } = await clubSummary(live.club);
-  return { funded: decision.funded, voters: members.filter(m => ownsKey(session, m.key)) };
+  return { funded: decision.funded, voters: members.filter(m => ownsPaymentKey(session, m.key)) };
 }
 
 type Chain = Awaited<ReturnType<typeof loadCampaignChain>>;
@@ -169,10 +151,8 @@ export async function prepareClubTx(
     }
     tx = await offchain.buildClubTx({ ...ctx, ...request });
   }
-  if (tx.built.outputs.slice(tx.summary.recipients.length).some(o => o.address !== session.address)) {
-    throw new ClubReviewError("The change address differs from your wallet. Reconnect before signing.");
-  }
-  return { request, tx, chain, protocol, plan, session, summary: describe(request) };
+  const { amounts, spend } = await reviewMemberWallet(session, tx, request.action === "open" ? null : request.live);
+  return { request, tx, chain, protocol, plan, session, summary: describe(request), amounts, spend };
 }
 
 export type ClubQuote = Awaited<ReturnType<typeof prepareClubTx>>;
@@ -180,30 +160,8 @@ export type ClubQuote = Awaited<ReturnType<typeof prepareClubTx>>;
 export async function signClubTx(
   quote: ClubQuote, isCurrent: () => boolean, report: (state: TxLifecycleState) => void,
 ) {
-  const { request, tx, chain, protocol, plan, session, summary } = quote;
-  const now = await currentState(request, protocol, plan, chain);
-  await verifyWalletIdentityBeforeSign(session.api, {
-    expectedNetwork: "preprod", expectedChangeAddressHex: session.rawChangeAddressHex, providerPlan: plan,
-  });
-  if (!isCurrent()) throw new ClubReviewError("Your wallet or page changed. Request a new review.");
-  if (now < tx.summary.validFrom || Math.max(now, Date.now()) >= tx.summary.validUntil) {
-    throw new Error("EXPIRED");
-  }
-  report({ phase: "awaiting-signature", summary, label: `Review the transaction in ${session.walletName}.` });
-  await tx.built.sign({ signers: [session.api], partial: false });
-  return submitCampaignTx({ tx, provider: chain.provider, wallet: session, summary, onProgress: report });
+  const { request, chain, protocol, plan } = quote;
+  return signMemberTx(quote, () => currentState(request, protocol, plan, chain), isCurrent, report);
 }
 
-/** Check the original hash without signing or submitting a second time. */
-export async function checkClubTx(quote: ClubQuote, receipt: TxReceipt): Promise<TxReceipt> {
-  try {
-    await quote.chain.offchain.confirmCampaignTransaction(receipt.txHash, quote.chain.provider);
-  } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "SCRIPT_FAILED") {
-      return { ...receipt, phase: "rejected" };
-    }
-    return receipt;
-  }
-  const walletSynced = await waitForWalletSpend(quote.session, quote.tx.built.inputs);
-  return { ...receipt, phase: "confirmed", walletSynced };
-}
+export { checkReviewedTransaction as checkClubTx } from "./pendingMember";

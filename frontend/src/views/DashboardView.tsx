@@ -11,8 +11,9 @@ import { campaignInvolvement, ROLE_LABELS, walletIdentity } from "../components/
 import { campaignTask, sortTasks } from "../components/campaign/campaignTasks";
 import { SavedReceipts } from "../components/campaign/SavedReceipts";
 import { ChainProblem, PlotsLoading } from "../components/ChainState";
-import { ClubDashboard } from "../components/club/ClubDashboard";
+import { ClubDashboard, useClubDashboard } from "../components/club/ClubDashboard";
 import { Empty } from "../components/Empty";
+import { TreasuryDashboard, useTreasuryDashboard } from "../components/treasury/TreasuryDashboard";
 import { Scene, Sky } from "../components/tower/Scene";
 import { Tower } from "../components/tower/Tower";
 import { campaignTower, type TowerSpec } from "../components/tower/towerModel";
@@ -48,6 +49,10 @@ export function DashboardView({
     protocolState,
     session !== null && initialCampaigns === undefined,
   );
+  const identity = walletIdentity(session);
+  const deployment = session && !session.isWrongNetwork ? clubCampaign(providerPlan, protocolState) : null;
+  const clubs = useClubDashboard(providerPlan, deployment, identity, now);
+  const treasuries = useTreasuryDashboard(providerPlan, deployment, identity, now);
 
   const saved = protocolState.status === "ready" && providerPlan.network === "preprod" && providerPlan.kind !== "devnet"
     ? <SavedReceipts key={protocolState.protocol.policyId} policy={protocolState.protocol.policyId} /> : null;
@@ -58,14 +63,14 @@ export function DashboardView({
         <Empty
           headingLevel={1}
           spec={SAMPLE}
-          title="Your campaigns live here"
+          title="Your dashboard"
           action={
             <Button variant="primary" size="lg" onClick={onOpenWalletDialog}>
               Connect wallet
             </Button>
           }
         >
-          The ones you started, backed or sign for.
+          Connect to see your campaigns, backer clubs and treasuries.
         </Empty>
       </section>
     );
@@ -73,8 +78,6 @@ export function DashboardView({
 
   const campaigns = initialCampaigns ?? (result?.status === "ready" ? result.data : []);
   const error = result?.status === "error" ? result.error : null;
-  const identity = walletIdentity(session);
-  const deployment = clubCampaign(providerPlan, protocolState);
   const mine = campaigns
     .map((live) => ({
       live,
@@ -89,6 +92,25 @@ export function DashboardView({
   );
   const refunds = tasks.filter(task => task.refundAvailable);
   const find = (id: string) => mine.find(({ live }) => live.id === id);
+  const campaign = tasks.find(task => !task.refundAvailable);
+  const club = clubs.tasks[0];
+  const treasury = treasuries.tasks[0];
+  // Each list is already ordered. Compare its first action, keeping refunds visible separately.
+  const next = [
+    campaign && !refreshing ? {
+      href: `#/campaign/${campaign.campaignId}`, title: campaign.title,
+      name: find(campaign.campaignId)!.live.campaign.terms.title,
+      priority: campaign.urgent ? 0 : 2, due: campaign.deadlineMs ?? Infinity,
+    } : null,
+    club ? {
+      href: `#/club/${club.id}`, title: club.title, name: club.offer,
+      priority: club.priority, due: club.date?.ms ?? Infinity,
+    } : null,
+    treasury ? {
+      href: `#/treasury/${treasury.id}`, title: treasury.title, name: treasury.name,
+      priority: treasury.priority, due: treasury.date.ms,
+    } : null,
+  ].filter(task => task !== null).sort((a, b) => a.priority - b.priority || a.due - b.due)[0];
 
   return (
     <section className="container page" aria-labelledby="dashboard-title">
@@ -96,12 +118,30 @@ export function DashboardView({
         <h1 id="dashboard-title" className="page__title">
           Dashboard
         </h1>
-        {mine.length > 0 ? (
+        {mine.length > 0 || club || treasury ? (
           <a className="link" href="#/create">
             Start a campaign
           </a>
         ) : null}
       </header>
+
+      {protocolState.status === "ready" && refunds.length > 0 && (
+        <section className="stack-xs" aria-label="Refunds available">
+          <h2 className="section-title">{refunds.length === 1 ? "A refund is available" : "Refunds are available"}</h2>
+          {refunds.map(task => <a className="link" href={`#/campaign/${task.campaignId}`} key={task.campaignId}>
+            {task.title} · <bdi>{sanitizeOnChainText(find(task.campaignId)!.live.campaign.terms.title)}</bdi>
+          </a>)}
+        </section>
+      )}
+      {deployment && (club || treasury) && next && (
+        <section className="stack-xs" aria-label="Next action">
+          <h2 className="section-title">Next action</h2>
+          <a className="link" href={next.href}>
+            {next.title} · <bdi>{sanitizeOnChainText(next.name)}</bdi>
+            {Number.isFinite(next.due) && next.due > now && ` · ${formatSpan(next.due - now)} left`}
+          </a>
+        </section>
+      )}
 
       {protocolState.status === "loading" || loading ? (
         <PlotsLoading label="Looking for your campaigns on the chain" />
@@ -112,6 +152,8 @@ export function DashboardView({
           onRetry={() => void refresh()}
           retrying={refreshing}
         />
+      ) : !mine.length && (club || treasury) ? (
+        <p>No active campaigns for this wallet. <a className="link" href="#/campaigns">Explore campaigns</a></p>
       ) : mine.length === 0 ? (
         <Empty
           title="No active campaigns for this wallet"
@@ -128,14 +170,6 @@ export function DashboardView({
         />
       ) : (
         <>
-          {refunds.length > 0 && (
-            <section className="stack-xs" aria-label="Refunds available">
-              <h2 className="section-title">{refunds.length === 1 ? "A refund is available" : "Refunds are available"}</h2>
-              {refunds.map(task => <a className="link" href={`#/campaign/${task.campaignId}`} key={task.campaignId}>
-                {task.title} · {sanitizeOnChainText(find(task.campaignId)!.live.campaign.terms.title)}
-              </a>)}
-            </section>
-          )}
           <div className="scene street">
             <Sky />
             <ul className="street__row">
@@ -156,7 +190,7 @@ export function DashboardView({
           {tasks.some(task => !task.refundAvailable) ? (
             <section className="tasks" aria-labelledby="tasks-title">
               <h2 id="tasks-title" className="section-title">
-                Up next
+                Up next in campaigns
               </h2>
               <ul>
                 {tasks.filter(task => !task.refundAvailable).map((task) => {
@@ -187,9 +221,8 @@ export function DashboardView({
         </>
       )}
 
-      {deployment && identity && !session.isWrongNetwork && (
-        <ClubDashboard plan={providerPlan} campaign={deployment} identity={identity} now={now} />
-      )}
+      {deployment && <ClubDashboard {...clubs} />}
+      {deployment && <TreasuryDashboard {...treasuries} />}
       {saved}
       <section className="approver-key" aria-labelledby="approver-key-title">
         <div>

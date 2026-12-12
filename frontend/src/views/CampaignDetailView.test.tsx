@@ -191,12 +191,12 @@ describe("CampaignDetailView and action previews", () => {
     } as Partial<ConnectedWalletSession> as ConnectedWalletSession,
   };
 
-  function render(live: LiveCampaign, wallet: UseWalletResult = EMPTY_WALLET): string {
+  function render(live: LiveCampaign, wallet: UseWalletResult = EMPTY_WALLET, protocol = READY_PROTOCOL): string {
     return renderToStaticMarkup(
       <CampaignDetailView
         campaignId={live.id}
         providerPlan={PLAN}
-        protocolState={READY_PROTOCOL}
+        protocolState={protocol}
         protocolOverride={null}
         onApplyProtocolOverride={() => {}}
         wallet={wallet}
@@ -206,6 +206,19 @@ describe("CampaignDetailView and action previews", () => {
       />,
     );
   }
+
+  it("offers a club search after a paid milestone, even when the next refund is due", () => {
+    const project = buildFixture({ anaUnits: 25, brunoUnits: 75, evidence: ["first delivery"],
+      fundingDeadline: NOW_MS - 3_000, m1Deadline: NOW_MS - 2_000, m2Deadline: NOW_MS + 60_000 });
+    const deployment = { ...READY_PROTOCOL, source: "registry" } as const;
+    const label = "Find this project’s backer clubs";
+    expect(render(project)).not.toContain(label);
+    expect(render(project, EMPTY_WALLET, deployment)).toContain(label);
+    project.campaign.terms.milestones[1]!.deadline = NOW_MS - 1_000;
+    expect(render(project, EMPTY_WALLET, deployment)).toContain(label);
+    project.campaign.evidence = [];
+    expect(render(project, EMPTY_WALLET, deployment)).not.toContain(label);
+  });
 
   it("shows what a contributor pays, and what comes back, before signing", () => {
     const html = render(

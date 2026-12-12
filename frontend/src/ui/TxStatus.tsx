@@ -164,8 +164,8 @@ function describe(state: Exclude<TxLifecycleState, { readonly phase: "idle" }>):
         steps: ["done", "done", "done", "failed"],
         body: (
           <p>
-            The campaign rejected the transaction and the chain took its collateral. Refresh the
-            campaign before trying again.
+            The contract rejected the transaction and the chain took its collateral. Refresh the
+            page before trying again.
           </p>
         ),
       };

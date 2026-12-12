@@ -68,6 +68,8 @@ describe("Preprod club receipts", () => {
       expect(html).toContain("Archived Preprod receipt");
       expect(html).toContain(id);
       expect(html).toContain(`#/campaign/${clubDemoProject}`);
+      expect(html).toContain(`#/treasuries/new/club/${id}`);
+      expect(html).toContain("Each member chooses whether to sign");
       expect(html).toContain(`https://preprod.cardanoscan.io/transaction/${receipt!.settled}`);
       expect(html).toContain(grant ? "Grant approved" : "The grant did not pass");
       expect(html).toContain(`rally-club-${id}.csv`);

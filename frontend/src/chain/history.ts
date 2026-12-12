@@ -13,7 +13,7 @@ type MintRow = { asset_name: string; creation_time: number };
 type Index = { ids: string[]; next: boolean; unavailable: boolean };
 
 /** The aggregate supply cache can lag behind actual burns. Use only asset IDs for discovery. */
-async function discover(
+export async function discover(
   policy: string, known: string[], offset: number, read: ReceiptReader,
 ): Promise<Index> {
   try {

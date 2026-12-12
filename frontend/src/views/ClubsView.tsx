@@ -1,18 +1,20 @@
 import { useMemo, useState, type FormEvent } from "react";
 import type { CampaignProtocol } from "cardao-build-off-chain";
 import {
-  clubCampaign, clubDemoProject, clubPhase, demoClubs, liveClubs, loadClubDetail, type ClubDetail,
+  clubCampaign, clubDemoProject, clubPhase, demoClubs, liveClubs, loadClubDetail, loadClubProtocol, type ClubDetail,
 } from "../chain/clubs";
 import type { ProviderPlan } from "../chain/config";
 import { clubLedger } from "../chain/clubLedger";
 import { explorerTxUrl } from "../chain/explorer";
 import { formatAda, formatUtcDateTime, sanitizeOnChainText, shortenHash } from "../chain/format";
+import { clubTransactions } from "../chain/pendingClub";
 import type { ResolvedProtocolState } from "../chain/protocol";
 import { useChainRead } from "../chain/useChainRead";
 import { useNow } from "../chain/useNow";
 import { AddressText, Receipt, ReceiptRow } from "../components/campaign/Receipt";
 import { LedgerExport } from "../components/campaign/LedgerExport";
 import { ClubActions } from "../components/club/ClubActions";
+import { MemberRecovery } from "../components/MemberTransaction";
 import { Button, CopyButton, Field } from "../ui";
 import type { UseWalletResult } from "../wallet/useWallet";
 
@@ -53,6 +55,7 @@ function ClubList({ plan, campaign }: { plan: ProviderPlan; campaign: CampaignPr
         Backers fund a project. The builder can share later sales with them.
         Members vote on one expense and split the rest in proportion to what they contributed.
       </p>
+      <p><a className="link" href="#/treasuries">Explore shared treasuries</a> for groups that want to fund more than one expense.</p>
       <section className="stack-sm" aria-label="Compare two settled clubs">
         <h2 className="section-title">Can the biggest backer spend alone?</h2>
         <p>One project, two sales of 100 tADA. In each round the seller kept 60 and the club received 40.
@@ -83,6 +86,7 @@ export function ClubStatement({ detail, plan, now }: { detail: ClubDetail; plan:
   const { club, summary, receipt, archived, live } = detail;
   const { terms } = club;
   const { decision, members, gross, developer, reserve } = summary;
+  const id = live?.id ?? receipt?.id;
   const closed = Boolean(receipt);
   const finalVote = closed || now >= terms.voteClose;
   const link = (hash: string, label: string) =>
@@ -91,7 +95,7 @@ export function ClubStatement({ detail, plan, now }: { detail: ClubDetail; plan:
     <div className="stack-md">
       <p className="campaign__stage">{closed ? "Settled" : clubPhase(club, now)} · Cardano Preprod</p>
       <h2 className="section-title"><bdi>{sanitizeOnChainText(terms.offer)}</bdi></h2>
-      <p>Club ID · <span className="mono">{live?.id ?? receipt?.id}</span></p>
+      <p>Club ID · <span className="mono">{id}</span></p>
       <p><a className="link" href={`#/campaign/${terms.campaignId}`}>See the original campaign</a>
         {terms.campaignId === clubDemoProject && " · Run by the team with test ada"}</p>
       <p>On each {formatAda(terms.price)} purchase, the seller receives {formatAda(terms.price - terms.perSale)}
@@ -147,6 +151,14 @@ export function ClubStatement({ detail, plan, now }: { detail: ClubDetail; plan:
           })}
         </section>
       )}
+      {id && (
+        <section className="stack-sm" aria-label="Shared treasury">
+          <h2 className="section-title">Keep working together</h2>
+          <p>The draft copies the original members and their units. No funds move.
+            Each member chooses whether to sign a new deposit.</p>
+          <p><a className="link" href={`#/treasuries/new/club/${id}`}>Draft a shared treasury with these members</a></p>
+        </section>
+      )}
     </div>
   );
 }
@@ -154,12 +166,17 @@ export function ClubStatement({ detail, plan, now }: { detail: ClubDetail; plan:
 function ClubPage({ id, providerPlan, campaign, wallet, onOpenWalletDialog }: Props & { id: string; campaign: CampaignProtocol }) {
   const now = useNow();
   const read = useMemo(() => () => loadClubDetail(providerPlan, campaign, id), [providerPlan, campaign, id]);
-  const { result, refreshing, refresh } = useChainRead(read);
-  if (!result) return <p role="status">Checking the club on Preprod…</p>;
+  const { result, refreshing, refresh, lastData } = useChainRead(read);
+  const deployment = useMemo(() => lastData ? null : () => loadClubProtocol(campaign), [campaign, lastData]);
+  const lookup = useChainRead(deployment);
+  const policy = lastData?.protocol.policyId ?? (lookup.result?.status === "ready" ? lookup.result.data.policyId : null);
+  const recovery = policy && <MemberRecovery key={id} transactions={clubTransactions} unit={policy + id} plan={providerPlan} />;
+  if (!result) return <>{recovery}<p role="status">Checking the club on Preprod…</p></>;
   if (result.status === "error") return (
     <div className="stack-sm">
       <p role="alert">Could not verify a live club or settlement for this ID. Check the link or try again after indexing.</p>
-      <div><Button onClick={() => void refresh()} disabled={refreshing}>Try again</Button></div>
+      {recovery}
+      <div><Button onClick={() => void refresh()} disabled={refreshing}>Reload club</Button></div>
       <FindClub />
     </div>
   );
@@ -168,8 +185,8 @@ function ClubPage({ id, providerPlan, campaign, wallet, onOpenWalletDialog }: Pr
   return (
     <div className="stack-md">
       <ClubStatement detail={result.data} plan={providerPlan} now={now} />
-      {live && <ClubActions key={live.id} live={live} protocol={protocol} providerPlan={providerPlan}
-        wallet={wallet} onOpenWalletDialog={onOpenWalletDialog} nowMs={now} onRefresh={() => void refresh()} />}
+      {live ? <ClubActions key={live.id} live={live} protocol={protocol} providerPlan={providerPlan}
+        wallet={wallet} onOpenWalletDialog={onOpenWalletDialog} nowMs={now} onRefresh={() => void refresh()} /> : recovery}
       <div className="row-actions">
         <CopyButton value={url} label="Copy club link" />
         {live && <Button disabled={refreshing} onClick={() => void refresh()}>Refresh</Button>}

@@ -14,6 +14,12 @@ the terms before any customer paid. The original campaign and club reserves
 are separate. This is one scoped community decision, with no standing
 investment mandate.
 
+The [service treasury](treasury-preprod.md) gives these teams a reason to
+keep working together. They can pool a new budget, charge for a service and
+approve more than one invoice. A club can supply a suggested member list.
+Each member must opt in again. [Open the signed record](https://rally-cardano-preprod.vercel.app/#/treasury/d210499ab8f33bd766fb4c9d5509ba5f12aa99629add933b84ed415ec6ed73b6)
+to see a payment, a rejection and a distribution in one group.
+
 ## Decisions before submission
 
 The [official rules](https://alwaystrue.io/terms-hackathon) set the deadline at
@@ -24,8 +30,8 @@ personal details private.
 | When | Owner | Exit check | If it fails |
 | --- | --- | --- | --- |
 | Now | Team lead | Match the original kickoff receipt to the public repository and roster. Confirm each member registered. Check any repository rename with the organizers. | Escalate immediately. Current public visibility and the scaffold commit alone cannot prove timely entry or continuous visibility. |
-| Before freeze | Protocol | Check the Settings deployment and match campaign and club policies to the compiled blueprint. Replay the milestone payment, independent refund, [four-wallet refund](four-wallet-preprod.md) and [both club settlements](club-preprod.md). Verify block inclusion, signatures, amounts and token burns. | Block release on a mismatch. Keep the last verified receipt available. |
-| Before freeze | App | Start from a clean checkout with the [README](../README.md) command. Open the project and club receipts in a fresh browser without a wallet. Verify links, amounts, mobile wrapping and keyboard access. Check that the app distinguishes archived receipts from live data. | Use the last working deployment. Do not present a local simulation as a chain payment. |
+| Before freeze | Protocol | Check Settings and match campaign, club and treasury policies to the compiled blueprint. Replay the milestone payment, independent refund, [four-wallet refund](four-wallet-preprod.md), [both club settlements](club-preprod.md) and [two treasury outcomes](treasury-preprod.md). Verify inclusion, signatures, amounts and token burns. | Block release on a mismatch. Keep the last verified receipt available. |
+| Before freeze | App | Start from a clean checkout with the [README](../README.md) command. Open the project, club and treasury receipts in a fresh browser without a wallet. Verify links, amounts, mobile wrapping and keyboard access. Check that the app distinguishes archived receipts from live data. | Use the last working deployment. Do not present a local simulation as a chain payment. |
 | 13 Dec, 12:00 ART | Release lead | Freeze a candidate. Record the full SHA. Require a green [CI run](https://github.com/NachoEstevo/cardano-dao/actions/workflows/ci.yml) on that SHA including build, frontend startup, validator tests and mandatory Yaci integration. Re-check the public app against that revision. | Revert or fix only blocking issues and repeat on the replacement SHA. |
 | 13 Dec, 14:00 ART | Team lead | Submit the registered repo, tested full SHA and optional public app URL through the [event form](https://alwaystrue.io/hackathon). Save confirmation privately. | Use the remaining hour to resolve delivery problems. Pushing to GitHub does not submit the entry. |
 | 14–15 Dec | Presenters | Check the shortlist on the 14th. Rehearse a recorded interview for the 15th. Keep [pitch.pdf](../pitch.pdf) in the submitted tree. | If no interview is requested, verify the PDF is in the repository by 15 Dec at 18:00 UTC. |
@@ -37,8 +43,8 @@ personal details private.
 | 0–15 s | A shared receipt viewer for two teams | “Two teams need the same tool. Neither wants to pay the whole bill up front.” |
 | 15–35 s | Follow the money, milestone 2 missed | “One puts in 250. The other puts in 750. The first delivery costs 300. The rest stays locked.” |
 | 35–65 s | Open the Preprod receipt and expand the first payment | “Two of the three keys signed after checking the brief and the delivery. The builder got 294. The protocol got six.” |
-| 65–95 s | Refund transaction and addresses | “The export never shipped. After the deadline another wallet paid the network fee. The contract returned 175 and 525. The sender couldn't pick the recipients.” |
-| 95–110 s | Sponsor reserve and explorer | “The reserve went back separately. You can check the transaction without connecting a wallet.” |
+| 65–85 s | Refund transaction and addresses | “The export never shipped. After the deadline another wallet paid the network fee. The contract returned 175 and 525. The sender couldn't pick the recipients.” |
+| 85–110 s | Member treasury → Follow two invoices | “What if the teams want to run the service together? In this second test they put in 100 and sold a setup for 20. They paid one invoice together. Could the 75 percent member pay another one alone? Zero went out. They got 110 back.” |
 | 110–120 s | Customer and fee slide | “Start with teams already paying for a shared integration. We earn a fee only when a milestone is paid.” |
 
 Use the existing receipt during the pitch. Live transactions depend on block

@@ -67,13 +67,12 @@ export interface ConnectedWalletSession {
 
 const confirmedSpends = new Map<string, Set<string>>();
 
-async function readWalletUtxoRefs(api: Pick<Cip30ExtendedApi, "getUtxos">): Promise<string[]> {
+async function readWalletInputs(api: Pick<Cip30ExtendedApi, "getUtxos">) {
   const { core } = await loadMeshCore();
   const raw = await api.getUtxos();
-  return (raw ?? []).map((hex) => {
-    const input = core.Serialization.TransactionUnspentOutput.fromCbor(core.HexBlob(hex)).input();
-    return `${input.transactionId()}#${input.index()}`;
-  });
+  const inputs = (raw ?? []).map(hex => core.Serialization.TransactionUnspentOutput.fromCbor(core.HexBlob(hex)));
+  const refs = inputs.map(u => `${u.input().transactionId()}#${u.input().index()}`);
+  return { inputs, refs };
 }
 
 /** Wait for the CIP-30 view to drop inputs the chain has already spent. */
@@ -95,9 +94,9 @@ export async function waitForWalletSpend(
   try {
     while (Date.now() < deadline) {
       const checked = [...pending];
-      const observed = await Promise.race([readWalletUtxoRefs(wallet.api), timeout]);
+      const observed = await Promise.race([readWalletInputs(wallet.api), timeout]);
       if (observed === "timeout") return false;
-      const walletInputs = new Set(observed);
+      const walletInputs = new Set(observed.refs);
       for (const ref of checked) {
         if (!walletInputs.has(ref)) pending.delete(ref);
       }
@@ -329,10 +328,10 @@ export function evaluateNetworkMismatch(
   };
 }
 
-/**
- * Re-read wallet networkId, optional CIP-142 networkMagic, and change address
- * immediately before requesting a signature (anti-TOCTOU).
- */
+export class WalletKeyUnavailableError extends Error {}
+
+/** Check the current account and network, plus reviewed spending inputs and
+ * required payment keys when supplied. Never request collateral or signatures. */
 export async function verifyWalletIdentityBeforeSign(
   api: Cip30ExtendedApi,
   expected: {
@@ -341,6 +340,7 @@ export async function verifyWalletIdentityBeforeSign(
     readonly expectedChangeAddressHex: string;
     readonly providerPlan?: ProviderPlan;
     readonly allowEmptyWallet?: boolean;
+    readonly spend?: { refs: readonly string[]; paymentKeys: readonly string[] };
   },
 ): Promise<void> {
   const [networkId, networkMagic, changeHex] = await Promise.all([
@@ -358,10 +358,28 @@ export async function verifyWalletIdentityBeforeSign(
   if (changeHex.trim().toLowerCase() !== expected.expectedChangeAddressHex.trim().toLowerCase()) {
     throw Object.assign(new Error("Wallet account changed before signature."), { code: -4 });
   }
-  if (networkId !== 0 || networkMagic !== null || !expected.providerPlan) return;
+  const plan = networkId === 0 && networkMagic === null ? expected.providerPlan : undefined;
+  if (!plan && !expected.spend) return;
 
-  const refs = await readWalletUtxoRefs(api);
-  const corroboration = await corroborateWalletUtxosOnProvider(expected.providerPlan, refs);
+  const { inputs, refs } = await readWalletInputs(api);
+  if (expected.spend) {
+    if (expected.spend.refs.some(ref => !refs.includes(ref))) {
+      throw Object.assign(new Error("A wallet input is no longer available."), { code: "UTXO_NOT_FOUND" });
+    }
+    const primary = extractPaymentKeyHashFromHex(changeHex);
+    const secondary = expected.spend.paymentKeys.filter(key => key !== primary);
+    if (secondary.length) {
+      const [used, unused] = await Promise.all([api.getUsedAddresses?.(), api.getUnusedAddresses?.()]);
+      const keys = new Set([
+        ...inputs.map(u => u.output().address().toBytes()),
+        ...(used ?? []), ...(unused ?? []),
+      ].map(extractPaymentKeyHashFromHex));
+      if (secondary.some(key => !keys.has(key))) {
+        throw new WalletKeyUnavailableError("Your wallet no longer reports a required payment key. Reconnect and review again.");
+      }
+    }
+  }
+  const corroboration = plan ? await corroborateWalletUtxosOnProvider(plan, refs) : "verified";
   if (corroboration === "verified" || (corroboration === "skipped-empty" && expected.allowEmptyWallet)) {
     const latest = await readWalletChangeSnapshot(api);
     if (evaluateNetworkMismatch(

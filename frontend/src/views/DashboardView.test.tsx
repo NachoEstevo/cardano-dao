@@ -1,10 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LiveCampaign } from "cardao-build-off-chain";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ProviderPlan } from "../chain/config";
 import type { ResolvedProtocolState } from "../chain/protocol";
+import * as chain from "../chain/useChainRead";
+import * as club from "../components/club/ClubDashboard";
+import * as treasury from "../components/treasury/TreasuryDashboard";
 import type { ConnectedWalletSession } from "../wallet/cip30";
+import { mapChainError } from "../wallet/errors";
 import type { UseWalletResult } from "../wallet/useWallet";
 import { DashboardView } from "./DashboardView";
 
@@ -106,11 +110,11 @@ function campaign(
   };
 }
 
-function render(wallet: UseWalletResult, campaigns: readonly LiveCampaign[]): string {
+function render(wallet: UseWalletResult, campaigns: readonly LiveCampaign[], protocol = READY_PROTOCOL): string {
   return renderToStaticMarkup(
     <DashboardView
       providerPlan={PLAN}
-      protocolState={READY_PROTOCOL}
+      protocolState={protocol}
       wallet={wallet}
       onOpenWalletDialog={() => {}}
       initialCampaigns={campaigns}
@@ -120,6 +124,73 @@ function render(wallet: UseWalletResult, campaigns: readonly LiveCampaign[]): st
 }
 
 describe("DashboardView", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const publicProtocol = { ...READY_PROTOCOL, matchesPublicDeployment: true };
+
+  it("only looks for member tasks on the verified Preprod deployment", () => {
+    expect(render(MY_WALLET, [])).not.toContain("#/treasuries");
+    expect(render(NO_WALLET, [], publicProtocol)).not.toContain("#/treasuries");
+    const wrongNetwork = { ...MY_WALLET, session: { ...MY_WALLET.session!, isWrongNetwork: true } };
+    expect(render(wrongNetwork, [], publicProtocol)).not.toContain("#/treasuries");
+    const loading = render(MY_WALLET, [], publicProtocol);
+    expect(loading).toContain("Looking up live treasuries");
+    expect(loading).toContain('href="#/treasuries"');
+    expect(loading).not.toContain("No live treasuries");
+  });
+
+  it("reports an empty treasury list only after a successful read", () => {
+    const ready = {
+      result: { status: "ready", data: [] }, lastData: [], loading: false, refreshing: false, refresh: async () => {},
+    } as const;
+    const read = vi.spyOn(chain, "useChainRead").mockReturnValue(ready);
+    expect(render(MY_WALLET, [], publicProtocol)).toContain("No live treasuries");
+    read.mockReturnValue({ ...ready, refreshing: true });
+    const updating = render(MY_WALLET, [], publicProtocol);
+    expect(updating).toContain("Looking up live treasuries");
+    expect(updating).not.toContain("No live treasuries");
+    read.mockReturnValue({
+      ...ready, result: { status: "error", error: mapChainError(new Error("Network error")) },
+    });
+    const failed = render(MY_WALLET, [], publicProtocol);
+    expect(failed).toContain("Could not check your treasuries");
+    expect(failed).toContain("Refresh treasuries");
+    expect(failed).not.toContain("No live treasuries");
+  });
+
+  it("highlights the closest action across all three lists while keeping refunds first", () => {
+    const read = { status: "ready", refreshing: false, refresh: async () => {} } as const;
+    const vote = {
+      id: "cc".repeat(32), title: "Vote on the grant", offer: "Support", roles: ["Member"],
+      priority: 0, detail: "Grant · 10 tADA", date: { label: "Voting closes", ms: NOW_MS + 3 * DAY_MS },
+    };
+    const join = {
+      id: "aa".repeat(32), title: "Join the treasury", name: "Bui\u202eld", roles: ["Member"],
+      priority: 0, detail: "Deposit 75 tADA", date: { label: "Funding closes", ms: NOW_MS + 2 * DAY_MS },
+    };
+    vi.spyOn(club, "useClubDashboard").mockReturnValue({ ...read, tasks: [vote] });
+    const treasuries = vi.spyOn(treasury, "useTreasuryDashboard").mockReturnValue({ ...read, tasks: [join] });
+    const dashboard = (days: number) => render(MY_WALLET, [
+      campaign("33", "Missed goal", 25, { contributor: ME }),
+      campaign("44", "Check work", 100, { approver: MY_KEY, milestoneDays: days }),
+    ], publicProtocol);
+    const html = dashboard(4);
+    const next = (page: string) => page.split("Next action</h2>")[1]?.split("</section>")[0];
+    expect(html).toMatch(/A refund is available.*Next action/s);
+    expect(next(html)).toContain(`href="#/treasury/${join.id}"`);
+    expect(next(html)).toContain("2d left");
+    expect(html).toContain("Deposit 75 tADA");
+    expect(html).toContain("2026-12-17 12:00 UTC");
+    expect(html).toContain("Build");
+    expect(html).not.toContain("\u202e");
+    expect(next(dashboard(1))).toContain("Check milestone 1");
+    treasuries.mockReturnValue({ ...read, status: "error", tasks: [] });
+    const failed = dashboard(4);
+    expect(next(failed)).toContain(`href="#/club/${vote.id}"`);
+    expect(failed).toContain("Refresh treasuries");
+    expect(failed).not.toContain("No live treasuries");
+  });
+
   it("asks for a wallet before it says anything about campaigns", () => {
     const html = render(NO_WALLET, [campaign("11", "Not mine", 40, {})]);
     expect(html).toContain("Connect wallet");

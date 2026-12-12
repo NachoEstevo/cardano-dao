@@ -96,6 +96,10 @@ export function verifyBurn(tx: RecordTx, unit: string, settleAction: bigint) {
   return tx.start;
 }
 
+/** A burn and an unspent state cannot both be current. The burn still
+ * needs its own verified replay before callers can report a payout. */
+export class StateAlreadySettled extends Error {}
+
 /** Only spend redeemers pointing to output zero link the history. Never infer
  * an ordering from the indexer's response, transaction timestamps or fees. */
 export async function stateHistory(
@@ -114,7 +118,7 @@ export async function stateHistory(
       events.length !== (settled ? 2 : 1)) throw new Error(`Inconsistent ${kind} mint history.`);
   const head = activeTx ?? settled;
   if (!head) return null;
-  if (settled && activeTx) throw new Error("This treasury has already settled.");
+  if (settled && activeTx) throw new StateAlreadySettled(`This ${kind} has already settled.`);
   async function lookup(key: string) {
     if (!digest.test(key)) throw new Error("Invalid transaction ID.");
     const rows = await read<StateRecord>("/tx_cbor", { _tx_hashes: [key] });

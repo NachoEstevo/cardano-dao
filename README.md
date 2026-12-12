@@ -26,6 +26,13 @@ with [a vote by the largest member alone](https://rally-cardano-preprod.vercel.a
 Both rounds settled on Preprod. Our team controlled the test wallets.
 [Follow the money and replay the two votes](docs/club-preprod.md).
 
+**[Run a service with the same team](https://rally-cardano-preprod.vercel.app/#/treasuries).**
+Two members deposited 100 tADA. A buyer paid 20 into the pool. A vote paid
+one reviewer 10. The larger member could not push through another 15 alone.
+[Check the final split](https://rally-cardano-preprod.vercel.app/#/treasury/d210499ab8f33bd766fb4c9d5509ba5f12aa99629add933b84ed415ec6ed73b6)
+or see [what happened when one member never joined](https://rally-cardano-preprod.vercel.app/#/treasury/91c2b8e40822ea0340118a79425d6479bacfecd636acec2d8a154bc1e945f638).
+The [five-wallet ledger](docs/treasury-preprod.md) accounts for every lovelace.
+
 [Use the app](docs/using-the-app.md) · [Operate Preprod](docs/preprod.md) · [Campaign specification](spec/campaign.md) · [Project pitch (PDF)](pitch.pdf)
 
 [Release checklist, two-minute walkthrough and Mainnet gates](docs/release-plan.md)
@@ -108,7 +115,8 @@ uses ContractsLibrary Settings for admission, the DAO winner function for
 votes and the Smart Wallet spending limit predicate for payouts. It does
 not deploy the complete DAO or Smart Wallet validators. A key can represent
 the same person as another key. Delivery, identity and future sales depend
-on the participants.
+on the participants. The group chooses its own end date. [Try a treasury](docs/using-the-app.md#member-treasuries)
+or [replay the two Preprod outcomes](docs/treasury-preprod.md).
 
 ## How a campaign pays out
 

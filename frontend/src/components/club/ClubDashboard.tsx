@@ -1,44 +1,31 @@
-import { useCallback, useEffect, useRef } from "react";
 import type { CampaignProtocol } from "cardao-build-off-chain";
 
 import { clubTasks } from "../../chain/clubDashboard";
 import { clubPhase, clubSummary, liveClubs } from "../../chain/clubs";
 import type { ProviderPlan } from "../../chain/config";
 import { formatUtcDateTime, sanitizeOnChainText } from "../../chain/format";
-import { useChainRead } from "../../chain/useChainRead";
+import { useDashboardRead } from "../../chain/useDashboardRead";
 import { Button, Icon } from "../../ui";
 import type { WalletIdentity } from "../campaign/campaignRoles";
 
-interface Props {
-  readonly plan: ProviderPlan;
-  readonly campaign: CampaignProtocol;
-  readonly identity: WalletIdentity;
-  readonly now: number;
+async function loadClubs(plan: ProviderPlan, campaign: CampaignProtocol) {
+  const clubs = await liveClubs(plan, campaign);
+  return Promise.all(clubs.map(async ({ id, club }) => ({ id, club, summary: await clubSummary(club) })));
 }
 
-export function ClubDashboard({ plan, campaign, identity, now }: Props) {
-  const read = useCallback(async () => {
-    const clubs = await liveClubs(plan, campaign);
-    return Promise.all(clubs.map(async ({ id, club }) => ({ id, club, summary: await clubSummary(club) })));
-  }, [plan, campaign]);
-  const { result, refresh, refreshing } = useChainRead(read);
-  // Check for last-minute purchases and votes at public deadlines, independently of wallet roles.
-  const previousTick = useRef(now);
-  useEffect(() => {
-    const last = previousTick.current;
-    previousTick.current = now;
-    if (result?.status === "ready" &&
-        result.data.some(({ club }) => clubPhase(club, last) !== clubPhase(club, now))) {
-      void refresh();
-    }
-  }, [now, result, refresh]);
+export function useClubDashboard(
+  plan: ProviderPlan, campaign: CampaignProtocol | null, identity: WalletIdentity | null, now: number,
+) {
+  const { rows, ...read } = useDashboardRead(plan, campaign, now, loadClubs, ({ club }, time) => clubPhase(club, time));
+  return { ...read, tasks: identity ? clubTasks(rows, identity, now) : [] };
+}
 
-  const tasks = result?.status === "ready" ? clubTasks(result.data, identity, now) : [];
+export function ClubDashboard({ status, tasks, refresh, refreshing }: ReturnType<typeof useClubDashboard>) {
   return (
     <section className="tasks stack-sm" aria-labelledby="club-tasks-title">
       <h2 id="club-tasks-title" className="section-title">Your backer clubs</h2>
-      {!result || refreshing ? <p role="status">Looking up live clubs…</p>
-        : result.status === "error" ? <p role="alert">Could not check your clubs on Preprod. Try refreshing.</p>
+      {status === "loading" || refreshing ? <p role="status">Looking up live clubs…</p>
+        : status === "error" ? <p role="alert">Could not check your clubs on Preprod. Try refreshing.</p>
         : !tasks.length ? <p>No live clubs for this wallet.</p>
         : (
           <ul>
@@ -60,7 +47,7 @@ export function ClubDashboard({ plan, campaign, identity, now }: Props) {
           </ul>
         )}
       <div className="row-actions">
-        {result && <Button size="sm" onClick={() => void refresh()} disabled={refreshing}>Refresh clubs</Button>}
+        {status !== "loading" && <Button size="sm" onClick={() => void refresh()} disabled={refreshing}>Refresh clubs</Button>}
         <a className="link" href="#/clubs">Explore backer clubs</a>
       </div>
     </section>

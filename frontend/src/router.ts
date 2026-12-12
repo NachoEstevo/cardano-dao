@@ -7,6 +7,9 @@ export type AppRoute =
   | { readonly kind: "campaign"; readonly id: string }
   | { readonly kind: "clubs" }
   | { readonly kind: "club"; readonly id: string }
+  | { readonly kind: "treasuries" }
+  | { readonly kind: "treasury"; readonly id: string }
+  | { readonly kind: "new-treasury"; readonly clubId: string | null }
   | { readonly kind: "create" }
   | { readonly kind: "dashboard" }
   | { readonly kind: "cosign"; readonly fragment: string | null }
@@ -17,7 +20,7 @@ const COSIGN_FRAGMENT_PREFIX = "cosign=";
 /**
  * Parse a browser URL hash into a typed application route.
  * Recognizes `#/`, `#/campaigns`, `#/campaign/<id>`, `#/history[/<address>]`, `#/clubs`, `#/club/<id>`, `#/create`, `#/dashboard`,
- * `#/cosign`, and `#cosign=<base64url>` deep-links (preserving base64url case).
+ * `#/treasuries`, `#/treasuries/new[/club/<id>]`, `#/treasury/<id>`, `#/cosign`, and `#cosign=<base64url>` deep-links (preserving base64url case).
  */
 export function parseRoute(rawHash: string): AppRoute {
   const trimmed = rawHash.trim();
@@ -53,6 +56,11 @@ export function parseRoute(rawHash: string): AppRoute {
   if (history) return { kind: "history", developer: history[1] ?? null };
   const club = /^\/club\/([0-9a-fA-F]{64})$/.exec(normalized);
   if (club) return { kind: "club", id: club[1]!.toLowerCase() };
+  if (normalized === "/treasuries") return { kind: "treasuries" };
+  const start = /^\/treasuries\/new(?:\/club\/([0-9a-fA-F]{64}))?$/.exec(normalized);
+  if (start) return { kind: "new-treasury", clubId: start[1]?.toLowerCase() ?? null };
+  const treasury = /^\/treasury\/([0-9a-fA-F]{64})$/.exec(normalized);
+  if (treasury) return { kind: "treasury", id: treasury[1]!.toLowerCase() };
   if (normalized === "/create") {
     return { kind: "create" };
   }
@@ -93,6 +101,12 @@ export function routeToHash(route: AppRoute): string {
       return `#/club/${route.id}`;
     case "campaign":
       return `#/campaign/${encodeURIComponent(route.id)}`;
+    case "treasuries":
+      return "#/treasuries";
+    case "treasury":
+      return `#/treasury/${route.id}`;
+    case "new-treasury":
+      return route.clubId ? `#/treasuries/new/club/${route.clubId}` : "#/treasuries/new";
     case "create":
       return "#/create";
     case "dashboard":

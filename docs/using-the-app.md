@@ -193,6 +193,48 @@ It cannot coordinate across tabs or devices. After expiry, check both wallet
 history and the explorer before clearing the warning. A transaction may
 already have paid before expiry.
 
+## Member treasuries
+
+Choose **Explore → Member treasuries**. [Follow two invoices](https://rally-cardano-preprod.vercel.app/#/treasury/d210499ab8f33bd766fb4c9d5509ba5f12aa99629add933b84ed415ec6ed73b6)
+shows a successful deposit round. [Check a missed deposit](https://rally-cardano-preprod.vercel.app/#/treasury/91c2b8e40822ea0340118a79425d6479bacfecd636acec2d8a154bc1e945f638)
+shows a full refund. Both receipts include a downloadable CSV. The
+[transaction list](treasury-preprod.md) explains the test wallets and fees.
+
+1. **Founder.** Choose **Start a treasury** or open a club and choose
+   **Draft a shared treasury with these members**. A draft copies only
+   addresses and units. Check who will sign first and edit the list. Set a
+   service price, a deposit per unit, two spending limits, a voting window
+   and UTC deadlines. All terms are public. The founder signs for their
+   deposit plus a refundable 15 tADA reserve and the network fee. Share
+   **Copy treasury link** with the other members after confirmation.
+2. **Invited member.** Open the link or check **Dashboard** with the invited
+   wallet. Compare your address, voting weight, spending limits and dates
+   with the agreement. Choose **Review deposit**. No one can deposit for
+   another member. If anyone misses the deadline, anyone can use **Review
+   refunds** to send back all deposits and the reserve.
+3. **Buyer.** Once everyone has joined, read the offer before **Review
+   purchase**. The group receives the full price immediately. Agree on
+   service delivery privately first. The purchase gives you no vote or
+   automatic refund. Never put private customer details on chain.
+4. **Member.** Propose one invoice for work by a nonmember. Give the amount,
+   a public evidence reference and the exact recipient. There can be only one
+   open vote. Check the evidence before voting. You may change your vote
+   until the deadline. Two approving keys and more than half of all units
+   are required. Whoever controls two keys may control both votes.
+5. **Anyone.** After the vote, **Review resolution** pays the approved amount
+   or clears a failed request. At expiry, resolve any outstanding vote first,
+   then **Review settlement**. Check the member amounts and founder reserve
+   before signing. The sender pays the network fee. No individual withdrawal
+   is available during the term. You can receive less than you put in.
+
+After confirmation, the same link opens a settlement receipt. Keep the
+transaction ID if the index is slow. In the same tab, a reload can recover
+the last settlement ID when session storage is available. Check its status
+before attempting another action. A missing history and a missing live output
+are different problems. The app can prepare a payment from a valid current
+output during a history outage. If it sees a conflicting burn, it rechecks
+the settlement and pauses signing on that output.
+
 ## Read the transaction status
 
 | Status in the app | What to do |

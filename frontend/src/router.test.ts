@@ -3,6 +3,19 @@ import { describe, expect, it } from "vitest";
 import { parseRoute, routeToHash } from "./router";
 
 describe("hash router", () => {
+  it("round-trips a treasury invitation, setup and an optional source club", () => {
+    const id = "be".repeat(32);
+    for (const path of ["#/treasuries", "#/treasuries/new", "#/treasuries/new/club/" + id, "#/treasury/" + id]) {
+      const route = parseRoute(path);
+      expect(route.kind).not.toBe("not-found");
+      expect(routeToHash(route)).toBe(path);
+    }
+    expect(parseRoute("#/treasury/" + id.toUpperCase())).toEqual({ kind: "treasury", id });
+    for (const path of ["#/treasury/1", "#/treasuries/new/club/../", "#/treasury/" + id + "/join"]) {
+      expect(parseRoute(path).kind).toBe("not-found");
+    }
+  });
+
   it("keeps the optional public developer address scoped to history", () => {
     const address = "addr_test1" + "a".repeat(98);
     expect(routeToHash(parseRoute("#/history"))).toBe("#/history");

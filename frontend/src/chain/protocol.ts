@@ -3,6 +3,7 @@ import type {
   Blueprint,
   BuiltCampaignTx,
   BuiltClubTx,
+  BuiltTreasuryTx,
   CampaignProtocol,
   DeploymentVerification,
   LiveCampaign,
@@ -424,7 +425,7 @@ export async function loadCampaignChain(plan: ProviderPlan, wallet: ConnectedWal
 }
 
 export async function submitCampaignTx(params: {
-  readonly tx: BuiltCampaignTx | BuiltClubTx;
+  readonly tx: BuiltCampaignTx | BuiltClubTx | BuiltTreasuryTx;
   readonly provider: MeshChainProvider;
   readonly wallet: ConnectedWalletSession;
   readonly summary: TxSummary;

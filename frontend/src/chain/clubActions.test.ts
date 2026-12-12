@@ -1,23 +1,25 @@
 import {
   DEFAULT_PROTOCOL_PARAMETERS, DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST,
-  DEFAULT_V3_COST_MODEL_LIST, pubKeyAddress, serializeAddressObj, serializeData, TxBuilder,
+  DEFAULT_V3_COST_MODEL_LIST, serializeData, TxBuilder,
 } from "@meshsdk/core";
 import * as lib from "cardao-build-off-chain";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ConnectedWalletSession } from "../wallet/cip30";
+import { ClubReview } from "../components/club/ClubTransaction";
+import { address, key, signWitness, wallet } from "./memberWallet.fixture";
 import {
   checkClubTx, clubOpeningAccess, clubVotingAccess, clubWalletProblem, prepareClubTx,
   readClubOffer, signClubTx,
 } from "./clubActions";
+import { formatAda } from "./format";
 import * as chain from "./protocol";
 import * as providers from "./provider";
 
 const plan = {
   kind: "koios-proxy", network: "preprod", transport: "koios", endpoint: "/chain", label: "", detail: "",
 } as const;
-const key = (n: number) => n.toString(16).padStart(56, "0");
-const address = (n: number) => serializeAddressObj(pubKeyAddress(key(n)), 0);
 const ada = 1_000_000n;
 const now = Math.floor(Date.now() / 1000) * 1000;
 const offer = {
@@ -37,20 +39,6 @@ const campaign: lib.Campaign = {
   },
   positions: members, evidence: ["delivered"],
 };
-
-function wallet(actor: number) {
-  const change = "60" + key(actor);
-  const api = {
-    getChangeAddress: vi.fn().mockResolvedValue(change), getNetworkId: async () => 0,
-    getNetworkMagic: async () => 1, signTx: vi.fn().mockRejectedValue({ code: 2, info: "User declined" }),
-    getUtxos: async () => [],
-  };
-  const session = {
-    networkId: 0, networkMagic: 1, expectedNetwork: "preprod", paymentKeyHash: key(actor),
-    paymentKeyHashes: [key(actor)], address: address(actor), rawChangeAddressHex: change, api,
-  } as unknown as ConnectedWalletSession;
-  return { session, api };
-}
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -97,7 +85,7 @@ it("requires a paid and an outstanding milestone, distinct members and a develop
 
 /** The normal club reader and builder with offline UTxOs and protocol parameters. */
 function fixture(actor: number, block: number, ballots: lib.Ballot[] = []) {
-  const { session, api } = wallet(actor);
+  const { session, api, payer } = wallet(actor);
   const deployment = lib.getDeployment("preprod")!;
   const protocol = lib.resolveClubProtocol(lib.resolveCampaignProtocol({
     networkId: 0, settings: lib.settingsRefFor(deployment.settings, 0),
@@ -119,15 +107,11 @@ function fixture(actor: number, block: number, ballots: lib.Ballot[] = []) {
     blockHash: "44".repeat(32), height: 3, slot: 4, epoch: 5, checkedAtMs: block, blockTimeMs: block,
   });
   const offline = {
-    referenceScriptUtxo: null,
+    payer, referenceScriptUtxo: null,
     builder: new TxBuilder({
       network: "preprod", params: DEFAULT_PROTOCOL_PARAMETERS,
       costModels: [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST],
     }),
-    payer: { changeAddress: address(actor), utxos: [500n, 10n].map((value, outputIndex) => ({
-      input: { txHash: "dd".repeat(32), outputIndex },
-      output: { address: address(actor), amount: [{ unit: "lovelace", quantity: String(value * ada) }] },
-    })) },
   };
   vi.spyOn(chain, "loadCampaignChain").mockResolvedValue({
     network: "preprod", provider: { fetchAddressUTxOs: read } as unknown as providers.MeshChainProvider,
@@ -177,6 +161,24 @@ describe.skipIf(!lib.hasBundledBlueprint())("reviewing an executable club transa
     expect(api.signTx).not.toHaveBeenCalled();
   });
 
+  it("shows the full price and nets only the seller payout when the seller buys", async () => {
+    const { live, protocol, session } = fixture(3, now);
+    const { request, tx, amounts } = await prepareClubTx({ action: "buy", live }, protocol, plan, session);
+    const html = renderToStaticMarkup(createElement(ClubReview, { request, summary: tx.summary, amounts }));
+    expect(html).toContain("Wallet change");
+    expect(html).toContain("Payouts to your wallet");
+    expect(html).toContain(formatAda(-40n * ada - tx.summary.fee));
+    expect(amounts).toMatchObject({ gross: 100n * ada, incoming: 60n * ada });
+  });
+
+  it("counts both the developer reserve and a member payout for the same HD wallet", async () => {
+    const { live, protocol, session } = fixture(3, offer.voteClose);
+    const { amounts } = await prepareClubTx({ action: "settle", live }, protocol, plan, {
+      ...session, paymentKeyHashes: [key(2)],
+    });
+    expect(amounts).toMatchObject({ gross: 0n, incoming: 40n * ada, otherRecipients: true });
+  });
+
   it("lets a member change a confirmed ballot, and blocks an account switch before the wallet prompt", async () => {
     const { api, live, protocol, session } = fixture(2, offer.salesClose, [{ voter: key(2), approve: true }]);
     expect((await clubVotingAccess(live, session)).voters).toMatchObject([{ key: key(2), ballot: true }]);
@@ -201,6 +203,49 @@ describe.skipIf(!lib.hasBundledBlueprint())("reviewing an executable club transa
     expect(api.signTx).toHaveBeenCalledTimes(1);
   });
 
+  it("checks a secondary voting key and accepts a fresh unused wallet address", async () => {
+    const { api, live, protocol, session } = fixture(5, offer.salesClose);
+    const quote = await prepareClubTx({ action: "vote", live, voter: key(2), approve: true }, protocol, plan,
+      { ...session, paymentKeyHashes: [key(2)] });
+    const sign = () => signClubTx(quote, () => true, vi.fn());
+    await expect(sign()).rejects.toThrow(/payment key/);
+    expect(api.signTx).not.toHaveBeenCalled();
+    api.getUnusedAddresses.mockResolvedValue(["00" + key(2) + key(7)]);
+    await expect(sign()).rejects.toMatchObject({ code: "SIGN_DECLINED" });
+    expect(api.signTx).toHaveBeenCalledOnce();
+  });
+
+  it("accepts an HD key on a fresh wallet output without asking for unrelated addresses", async () => {
+    const { api, live, protocol, session } = fixture(5, offer.salesClose);
+    const quote = await prepareClubTx({ action: "vote", live, voter: key(2), approve: true }, protocol, plan,
+      { ...session, paymentKeyHashes: [key(2)] });
+    const send = vi.spyOn(chain, "submitCampaignTx").mockResolvedValue({ phase: "submitted", txHash: quote.tx.txHash });
+    const fresh = wallet(2).payer.utxos[1];
+    api.getUtxos.mockResolvedValue([(await api.getUtxos())[0], fresh]);
+    api.signTx.mockImplementationOnce(async cbor => signWitness(5, cbor, 2));
+    await expect(signClubTx(quote, () => true, vi.fn())).resolves.toMatchObject({ txHash: quote.tx.txHash });
+    expect(send).toHaveBeenCalledOnce();
+    expect(api.getUsedAddresses).not.toHaveBeenCalled();
+    expect(api.getUnusedAddresses).not.toHaveBeenCalled();
+  });
+
+  it.each(["club", "account", "wallet input"])("blocks submission when the %s changes during signing", async reason => {
+    const { api, live, protocol, session, read } = fixture(5, now);
+    const quote = await prepareClubTx({ action: "buy", live }, protocol, plan, session);
+    const send = vi.spyOn(chain, "submitCampaignTx").mockResolvedValue({ phase: "submitted", txHash: quote.tx.txHash });
+    api.signTx.mockImplementationOnce(async cbor => {
+      if (reason === "club") read.mockResolvedValue([]);
+      if (reason === "account") api.getChangeAddress.mockResolvedValue("60" + key(6));
+      if (reason === "wallet input") api.getUtxos.mockResolvedValue([]);
+      return signWitness(5, cbor);
+    });
+    await expect(signClubTx(quote, () => true, vi.fn())).rejects.toMatchObject({
+      code: reason === "account" ? -4 : "UTXO_NOT_FOUND",
+    });
+    expect(api.signTx).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("allows public settlement after the chain deadline and checks an uncertain hash without resubmitting", async () => {
     const { api, live, protocol, session, confirm } = fixture(5, offer.voteClose, [
       { voter: key(1), approve: true }, { voter: key(2), approve: true },
@@ -210,6 +255,7 @@ describe.skipIf(!lib.hasBundledBlueprint())("reviewing an executable club transa
       [address(3), 10n * ada], [address(4), 10n * ada], [address(1), 7_500_000n], [address(2), 22_500_000n],
     ]);
     const { txHash } = quote.tx;
+    api.getUtxos.mockResolvedValue([]);
     expect(await checkClubTx(quote, { phase: "submission-uncertain", txHash })).toMatchObject({ phase: "confirmed", txHash });
     expect(confirm).toHaveBeenCalledWith(txHash, quote.chain.provider);
     expect(api.signTx).not.toHaveBeenCalled();

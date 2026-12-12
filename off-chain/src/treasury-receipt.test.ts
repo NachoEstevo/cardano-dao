@@ -10,6 +10,7 @@ import { defaultRules, protocolSettingsData, settingsRefFor } from "./settings.j
 import { type Read, type StateRecord } from "./state-receipt.js";
 import { treasuryDatum } from "./treasury.js";
 import { parseLiveTreasury, resolveTreasuryProtocol } from "./treasury-protocol.js";
+import { StateAlreadySettled } from "./state-receipt.js";
 import { readActiveTreasuryHistory, readTreasuryReceipt } from "./treasury-receipt.js";
 import {
   buildOpenTreasuryTx, buildTreasuryTx, type BuiltTreasuryTx, type TreasuryAction,
@@ -218,7 +219,7 @@ describe.skipIf(!hasBundledBlueprint())("signed Preprod treasury receipt", () =>
     await expect(readActiveTreasuryHistory(protocol, {
       ...active, treasury: { ...active.treasury, sales: 2 },
     }, live)).rejects.toThrow();
-    await expect(readActiveTreasuryHistory(protocol, active, reader(records, close))).rejects.toThrow(/settled/);
+    await expect(readActiveTreasuryHistory(protocol, active, reader(records, close))).rejects.toThrow(StateAlreadySettled);
   });
 
   it("refuses a missing or ambiguous purchase on the path to settlement", async () => {

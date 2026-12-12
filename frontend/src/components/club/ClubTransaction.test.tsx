@@ -13,6 +13,8 @@ it("shows the buyer the exact recipients, total with fee and delivery risk befor
   const club: Club = { terms, ballots: [], sales: 0 };
   const html = renderToStaticMarkup(<ClubReview
     request={{ action: "buy", live: { club } as LiveClub }}
+    amounts={{ gross: terms.price, incoming: 0n, otherRecipients: true, fee: 300_001n, validUntil: 1,
+      collateral: undefined, change: [] }}
     summary={{
       action: "buy", campaignId: terms.campaignId, clubId: "bb".repeat(32), closed: false,
       validFrom: 0, validUntil: 1, nextClub: { ...club, sales: 1 }, fee: 300_001n,
@@ -24,7 +26,7 @@ it("shows the buyer the exact recipients, total with fee and delivery risk befor
   />);
   for (const visible of [
     terms.developer, terms.beneficiary, "Report&lt;script&gt;", "60 tADA", "40 tADA",
-    "100.300001 tADA", "0.300001 tADA", "no automatic refund",
+    "-100.300001 tADA", "0.300001 tADA", "no automatic refund",
   ]) expect(html).toContain(visible);
   expect(html).not.toContain("\u202E");
 });
