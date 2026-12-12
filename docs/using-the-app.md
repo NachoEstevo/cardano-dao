@@ -143,6 +143,8 @@ state.
 
 ### Publish a verified demo receipt
 
-From `off-chain`, run `npx tsx scripts/archive-receipt.mts CAMPAIGN_ID` after the closing transaction confirms. The generated record contains public Preprod indexer responses and transaction bytes. The receipt reader checks the transaction body hashes, campaign input, token burn and payouts before displaying it. The same check runs in the frontend tests. New closures can also be read live.
+Select **View a Preprod receipt** on the home page to inspect the [1,000 tADA campaign](milestone-preprod.md) without connecting a wallet. Expand **Brief, evidence and payment split** to compare the promised work with the evidence the approvers signed. Expand **Contributions and closing outputs** to match each refund to a recorded address. A receipt labelled **Archived Preprod receipt** uses saved public chain data. Use the explorer links to check inclusion independently.
+
+From `off-chain`, run `npx tsx scripts/archive-receipt.mts CAMPAIGN_ID` after the closing transaction confirms. The generated record contains public Preprod indexer responses and transaction bytes. The receipt reader checks transaction body hashes, campaign inputs, milestone approvals and evidence, the token burn and payouts before displaying it. The same check runs in the frontend tests. New closures can also be read live.
 
 The public build uses the default Preprod settings. Build the frontend, copy the **contents** of `frontend/dist` and `frontend/hosting` into an empty staging directory and deploy it to the Vercel project `rally-cardano-preprod`. The hosting directory supplies a same-origin route to the public Preprod indexer. Only compiled assets and hosting files belong in the deployment.

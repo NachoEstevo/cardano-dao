@@ -8,11 +8,16 @@ developer as work is delivered. If the funding deadline passes before all
 units sell, or a funded milestone expires unpaid, anyone can return every
 contributor's unspent share in one transaction.
 
-**Try the confirmed Preprod campaign.** Open the receipt to see who contributed,
-what the contract returned and which transaction closed it. Anyone can read it
-without a wallet. [Campaign receipt](https://rally-cardano-preprod.vercel.app/#/campaign/0a96a37aa87959c16281025ab3b15645f52f8a14036c3d384d903f9348346067) · [Four-wallet verification](docs/four-wallet-preprod.md) · [Deployment registry](off-chain/src/deployments.ts)
+**[See where 1,000 tADA went](https://rally-cardano-preprod.vercel.app/#/campaign/27e0ee0b3a624aaf5e6fdda354f032205b0788a7f66220b127c8061fdc6cb258).**
+Two backers approved the first delivery. After the next deadline, a different
+wallet returned their remaining funds. Open the receipt without a wallet to
+check the payment, evidence, signatures and refund.
+
+[Replay the five transactions](docs/milestone-preprod.md) · [Full refund example](docs/four-wallet-preprod.md) · [Deployment registry](off-chain/src/deployments.ts)
 
 [Use the app](docs/using-the-app.md) · [Operate Preprod](docs/preprod.md) · [Campaign specification](spec/campaign.md) · [Project pitch (PDF)](pitch.pdf)
+
+[Release checklist, two-minute walkthrough and Mainnet gates](docs/release-plan.md)
 
 ## Run the app locally
 
