@@ -4,6 +4,23 @@ Cardo is a test environment for personal and company cards. A cardholder
 can inspect funding costs. A team can require approval and cap how much
 employees can load in a period.
 
+## Try the complete card flow
+
+Use Node.js 22.13 or newer, Aiken 1.1.24, just and a running Docker Linux
+engine. Run this command from the repository root.
+
+    just -f cardo/justfile present
+
+Open [Cardo](http://127.0.0.1:4301/) and choose **Open Cardo → Try Cardo**.
+Use **Get card**, add $20 at the fixed rate and spend $8.99. Reload to
+check the $11.01 balance. Switch to **Orbit Studio → Check amount**.
+Compare $700 and $701 against the same funding limit. Expand **Cardano**
+to inspect the validator result. The trial uses PostgreSQL, a local
+Cardano emulator and simulated funds. It needs no wallet or issuer account.
+Use fictional data. Type **stop** before switching modes.
+
+[90-second guide](cardo/docs/rehearsal.md) · [Company approvals and receipts](cardo/platform/README.md) · [Local node](cardo/cardano/yaci/README.md)
+
 ## Run Cardo on Preprod
 
 From a clean clone with Node.js 22.13 or later, npm and just, run

@@ -14,9 +14,25 @@ build:
 
 test:
     aiken check -D cardano/treasury
-    npm run test:preview
-    npm run test:issuer
+    node --test platform/dev/preview.test.js
+    npm run test:cards
 
 # Keep user data, issuer journals and the Cardao Build blueprint intact.
 clean:
     node -e "for (const p of ['cardano/treasury/build','cardano/treasury/plutus.json','landing/a-sala-oscura/dist']) require('node:fs').rmSync(p,{force:true,recursive:true})"
+
+present:
+    npm ci --prefix cardano --ignore-scripts --no-audit --no-fund
+    npm ci --prefix platform --ignore-scripts --no-audit --no-fund
+    npm ci --prefix landing/a-sala-oscura --ignore-scripts --no-audit --no-fund
+    npm run present
+
+yaci-cards:
+    aiken build cardano/treasury
+    pwsh -NoProfile -File cardano/yaci/run.ps1 -Cards
+
+yaci-app:
+    pwsh -NoProfile -File cardano/yaci/run.ps1 -CardsUI
+
+yaci-present:
+    pwsh -NoProfile -File cardano/yaci/run.ps1 -CardsUI -Landing

@@ -39,5 +39,6 @@ jobs:
             exit 1
           fi
       - run: aiken check -D cardano/treasury
-      - run: npm run test:preview
-      - run: npm run test:issuer
+      - run: node --test platform/dev/preview.test.js
+      - run: npm run test:cards
+      - run: node platform/dev/yaci.js emulator

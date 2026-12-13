@@ -14,6 +14,8 @@ const app = personalServer(flow,'preview')
 let site
 async function close() {
   process.stdin.pause()
+  // An open parent pipe can keep Node alive on Windows after shutdown.
+  process.stdin.unref?.()
   await site?.close()
   app.close()
   app.closeAllConnections()

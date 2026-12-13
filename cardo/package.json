@@ -12,6 +12,14 @@
     "check:izipay": "node platform/check-sandbox.js",
     "test:izipay": "node platform/check-flow.js",
     "test:issuer": "node --test platform/test/issuer.test.js platform/test/events.test.js platform/test/networks.test.js platform/test/personal-issuer.test.js cardano/treasury/personal.test.mjs",
-    "preprod": "node --env-file-if-exists=.env.local platform/personal/run.js --preprod"
+    "preprod": "node --env-file-if-exists=.env.local platform/personal/run.js --preprod",
+    "cards": "node platform/run.js",
+    "cards:saved": "node platform/run.js --saved",
+    "present": "node platform/run.js --landing",
+    "verify": "node platform/verify.js",
+    "quote": "node platform/quote.js",
+    "compare": "node platform/compare.js",
+    "test:cards": "node --test --test-concurrency=2 \"platform/test/*.test.js\" \"cardano/treasury/*.test.mjs\"",
+    "pretest:cards": "aiken build cardano/treasury"
   }
 }

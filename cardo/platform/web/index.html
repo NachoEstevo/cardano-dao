@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0033ad">
+  <title>Cardo</title>
+  <link rel="icon" href="/symbol.svg">
+  <link rel="preload" href="/fonts/chivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/cardo.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/home.css">
+  <script src="/cardo-card.js" defer></script>
+  <script src="/ascent.js" defer></script>
+  <script src="/passkeys.js" defer></script>
+  <script src="/balance-decoder.js" defer></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div id="app"><p role="status" class="loading">Opening Cardo…</p></div>
+  <dialog id="panel" aria-labelledby="dialog-title"></dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
