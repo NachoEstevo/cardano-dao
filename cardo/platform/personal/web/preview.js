@@ -21,7 +21,7 @@ async function update() {
   form.setAttribute('aria-busy', 'true')
   price.textContent = 'Checking the ADA price with NEAR 1Click…'
   try {
-    const response = await fetch('/session?amount=' + encodeURIComponent(amount.value.trim()), {
+    const response = await fetch('session?amount=' + encodeURIComponent(amount.value.trim()), {
       headers:{'X-Kado-Client':'personal'}, cache:'no-store', redirect:'error', signal:AbortSignal.timeout(12000)
     })
     const result = await response.json()
@@ -57,12 +57,16 @@ form.addEventListener('submit', event => { event.preventDefault(); update() })
 update()
 
 async function inspect(input) {
-  const res = await fetch('/preprod',{
+  const res = await fetch('preprod',{
     method:input?'POST':'GET',
     headers:{'Content-Type':'application/json','X-Kado-Client':'personal'},
     body:input?JSON.stringify(input):undefined,
     redirect:'error', cache:'no-store', signal:AbortSignal.timeout(25000)
   })
+  if (res.status === 429) throw Error('Too many checks. Wait a minute and try again.')
+  if (!res.headers.get('content-type')?.includes('application/json')) {
+    throw Error('The Preprod check is unavailable. Try again later.')
+  }
   const result = await res.json()
   if (!res.ok) {
     if (result.code==='chain_unavailable') throw Error('Koios is unavailable. Try again later.')
@@ -72,17 +76,36 @@ async function inspect(input) {
 }
 
 async function network() {
-  const {preprod} = await (await fetch('/health')).json()
-  if (!preprod) return
+  const info = await (await fetch('health')).json()
+  document.querySelector('.logo').href = info.home
+  if (!info.preprod) return
   document.querySelector('#preprod').hidden = false
   const tip = document.querySelector('#tip')
-  try {
-    const {block,time} = await inspect()
-    tip.textContent = 'Koios · Block ' + block.toLocaleString('en-US') + ' at ' +
-      new Date(time*1000).toISOString().slice(11,19) + ' UTC'
-  } catch (error) {
-    tip.textContent = error.message
+  const retry = document.querySelector('#retry-tip')
+  async function readBlock() {
+    if (retry.disabled) return
+    retry.disabled = true
+    tip.textContent = 'Checking the latest block…'
+    try {
+      const {block,time} = await inspect()
+      tip.textContent = 'Koios · Block ' + block.toLocaleString('en-US') + ' at ' +
+        new Date(time*1000).toISOString().slice(11,19) + ' UTC'
+      retry.hidden = true
+    } catch (error) {
+      tip.textContent = error.name === 'TimeoutError' ? 'The Preprod check timed out.' :
+        error.name === 'Error' ? error.message : 'Could not reach the Preprod preview.'
+      retry.hidden = false
+    } finally {
+      retry.disabled = false
+    }
   }
+  retry.addEventListener('click', readBlock)
+  readBlock()
+  if (!info.wallet) {
+    document.querySelector('#local-guide').hidden = false
+    return
+  }
+  document.querySelector('#lace-preview').hidden = false
   const wallet = document.querySelector('#wallet')
   const fee = document.querySelector('#fee')
   wallet.addEventListener('click',async () => {
@@ -128,7 +151,7 @@ example.addEventListener('toggle', async () => {
   if (!example.open) return
   statement.textContent = 'Checking the sample records…'
   try {
-    const response = await fetch('/example', {
+    const response = await fetch('example', {
       headers:{'X-Kado-Client':'personal'}, cache:'no-store', redirect:'error', signal:AbortSignal.timeout(5000)
     })
     if (!response.ok) throw Error()

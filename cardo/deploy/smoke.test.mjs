@@ -46,6 +46,8 @@ test('the hosted trial starts with isolated sessions, workspace checks and worki
   assert.equal((await call('/v1/trial',{body:{},from:'https://other.test'})).status,403)
   assert.match((await call('/')).data,/data-open-app/)
   assert.match((await call('/app')).data,/src="\/app.js"/)
+  assert.match((await call('/preview/')).data,/id="personal-estimate"/)
+  assert.equal(JSON.parse((await call('/preview/health')).data).wallet,false)
   const a=await visitor(), b=await visitor()
   assert.notEqual(a.company,b.company)
   const path='/v1/workspaces/'+a.company+'/overview'

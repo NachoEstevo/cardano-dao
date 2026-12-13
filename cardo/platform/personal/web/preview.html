@@ -15,7 +15,7 @@
 <body>
   <div class="personal">
     <header>
-      <a class="logo" href="http://127.0.0.1:4301/" aria-label="Cardo home">CARDO</a>
+      <a class="logo" href="/" aria-label="Cardo home">CARDO</a>
       <span id="mode">Personal · Read only</span>
     </header>
     <main id="content">
@@ -25,9 +25,15 @@
         <section id="preprod" hidden aria-labelledby="network-title">
           <h2 id="network-title">Cardano Preprod</h2>
           <p id="tip" role="status">Checking the latest block…</p>
-          <button type="button" class="pill wide" id="wallet">Estimate fee with Lace</button>
-          <small>Cardo checks selected inputs with Koios. No signature or payment is required.</small>
-          <p id="fee" role="status"></p>
+          <button type="button" class="pill wide" id="retry-tip" hidden>Check block again</button>
+          <div id="lace-preview" hidden>
+            <button type="button" class="pill wide" id="wallet">Estimate fee with Lace</button>
+            <small>Cardo checks selected inputs with Koios. No signature or payment is required.</small>
+            <p id="fee" role="status"></p>
+          </div>
+          <small id="local-guide" hidden>For a Lace fee estimate, use the
+            <a href="https://github.com/NachoEstevo/cardano-dao#run-cardo-on-preprod">local Preprod preview</a>.
+          </small>
         </section>
       </section>
       <section class="tile data">

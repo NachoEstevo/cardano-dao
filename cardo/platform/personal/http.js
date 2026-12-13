@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { timingSafeEqual } from 'node:crypto'
 import { Problem, check, allowed } from '../errors.js'
+import { previewAmount } from './preview.js'
 
 const shared=new Map([
   ['/personal.css','./web/personal.css'],
@@ -60,7 +61,8 @@ export function personalServer(flow,mode,token) {
         const asset=await readFile(new URL(path,import.meta.url))
         return res.writeHead(200,{'Content-Type':types[path.split('.').pop()]}).end(asset)
       }
-      if(!post && req.url==='/health') return reply(200,{mode,preprod:!!flow.inspect})
+      if(!post && req.url==='/health') return reply(200,{mode,preprod:!!flow.inspect,
+        ...(mode==='preview'?{home:'http://127.0.0.1:4301/',wallet:!!flow.inspect}:{})})
       const [path,query]=req.url.split('?',2)
       const inspect=mode==='preview' && flow.inspect && req.url==='/preprod'
       const example=mode==='preview' && flow.example && req.url==='/example'
@@ -92,10 +94,4 @@ export function personalServer(flow,mode,token) {
   })
   app.maxConnections=20
   return app
-}
-
-function previewAmount(query) {
-  const params=new URLSearchParams(query)
-  check(!params.size || (params.size===1 && params.has('amount')), 'bad_request', 'Enter a USD amount.', 400)
-  return params.get('amount')
 }

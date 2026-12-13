@@ -41,7 +41,8 @@ for (const mode of recipes?['preprod','present']:['preview','preprod']) {
       assert.deepEqual(await health.json(),{mode:'trial',funds:'simulated',network:'emulator'})
       assert.match(await app.text(),/<title>Cardo<\/title>/)
     } else {
-      assert.deepEqual(await health.json(),{mode:'preview',preprod:mode==='preprod'})
+      assert.deepEqual(await health.json(),{mode:'preview',preprod:mode==='preprod',
+        home:'http://127.0.0.1:4301/',wallet:mode==='preprod'})
       assert.match(await app.text(),/Personal card estimate · Cardo/)
       const write=await fetch(url+'/session',{
         method:'POST',headers:{'X-Kado-Client':'personal',Origin:url,'Content-Type':'application/json'},

@@ -16,6 +16,16 @@ if (hosted || (import.meta.env.DEV && Number.isInteger(import.meta.env.KADO_APP_
   }
 }
 
+if (hosted) {
+  const subscriptions = document.querySelector('a[href="#demo"]');
+  const costs = document.createElement('a');
+  costs.href = '/preview/';
+  costs.textContent = 'Preview costs';
+  subscriptions.before(costs);
+  subscriptions.textContent = 'Subscription demo';
+  document.querySelector('.foot-links').prepend(subscriptions);
+}
+
 const demo = document.querySelector('#demo');
 initDemo(demo);
 document.documentElement.classList.remove('no-js');

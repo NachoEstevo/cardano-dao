@@ -14,6 +14,11 @@
   here. Only functionality developed during the event is offered for review.
   The two additional [policy tests](../cardo/cardano/treasury/validators/treasury.test.ak)
   cover paused rollover and resuming without resetting spend.
+- **Shared trial.** On December 13 the team connected the landing, personal
+  and company views, and the read-only Preprod check on one HTTPS site.
+  The [VPS setup](../cardo/deploy/README.md) and block refresh reuse the
+  existing spending controls and issuer example. This work adds no new
+  on-chain deployment.
 - **Cardao Build.** The [original scaffold](https://github.com/NachoEstevo/cardano-dao/commit/7591688a7c2d3015789864d103da8a0ce448c7f2),
   campaign, club, member treasury, React frontend, MeshJS builders, testnet
   records and [pitch](../pitch.pdf) belong to Cardao Build. Its

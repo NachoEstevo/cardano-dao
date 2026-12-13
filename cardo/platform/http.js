@@ -13,6 +13,9 @@ import { offer } from './offers.js'
 import { evaluateBudget } from './budget.js'
 import { paymentCoverage } from './transactions.js'
 import { execute, reveal } from './actions.js'
+import { estimate, previewAmount } from './personal/preview.js'
+import { preprod } from './personal/networks.js'
+import { inspectPreprod } from './personal/preprod.js'
 
 const files = new Map([
   ...['cardo.css','home.css','cardo-card.js','ascent.js','media/valle.webp','media/valle-tablet.webp','media/valle-portrait.webp',
@@ -80,6 +83,9 @@ function hostedFiles(origin) {
   const index=readFileSync(new URL(dist+'index.html',import.meta.url),'utf8')
   const routes=new Map(files)
   routes.set('/app',files.get('/'))
+  routes.set('/preview/','./personal/web/preview.html')
+  routes.set('/preview.js','./personal/web/preview.js')
+  routes.set('/personal.css','./personal/web/personal.css')
   routes.set('/',dist+'index.html')
   routes.set('/brand/cardo-symbol.svg',files.get('/symbol.svg'))
   for (const [,name] of index.matchAll(/(?:src|href)="\.\/(assets\/index-[\w-]+\.(?:js|css))"/g))
@@ -92,6 +98,8 @@ export function server(db, { onWork=()=>{}, network='emulator', hostedOrigin }={
   const hosted=hostedOrigin!==undefined
   if (hosted && network!=='emulator') throw Error('Hosted trials require simulated funds')
   const routes=hosted ? hostedFiles(hostedOrigin) : files
+  const preview=hosted && estimate()
+  const readTip=hosted && inspectPreprod(preprod())
   const limit=limitCalls()
   const app=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
     if(!app.listening) return res.writeHead(503,{Connection:'close'}).end()
@@ -106,12 +114,35 @@ export function server(db, { onWork=()=>{}, network='emulator', hostedOrigin }={
     try {
       allowed(req.headers.host===new URL(origin).host && req.url.startsWith('/') && !req.url.startsWith('//'))
       const url=new URL(req.url,origin)
+      allowed(url.origin===origin)
       const path=url.pathname
       const post=req.method==='POST'
       check(req.method==='GET'||post,'wrong_method',undefined,405)
+      if (hosted && !post && (path==='/preview' || path==='/app/')) {
+        return res.writeHead(308,{Location:path==='/preview'?'/preview/':'/app'}).end()
+      }
       if (!post && routes.has(path)) {
         const file=routes.get(path)
         return reply(res,await readFile(new URL(file,import.meta.url)),200,types[file.split('.').pop()])
+      }
+      // Only the local operator preview accepts wallet inputs. The hosted
+      // preview has no signing, payment, issuer or order-management endpoint.
+      if (hosted && path.startsWith('/preview/')) {
+        allowed(!post)
+        check(path==='/preview/session' || !url.search,'bad_request',undefined,400)
+        if (path==='/preview/health') return reply(res,{mode:'preview',preprod:true,home:'/',wallet:false})
+        allowed(req.headers['x-kado-client']==='personal' &&
+          (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site']==='same-origin'))
+        if (path==='/preview/example') return reply(res,preview.example())
+        if (path==='/preview/preprod') {
+          limit('preview/block',24)
+          return reply(res,await readTip())
+        }
+        if (path==='/preview/session') {
+          limit('preview/price',24)
+          return reply(res,await preview.view(previewAmount(url.searchParams)))
+        }
+        throw new Problem(404,'not_found')
       }
       if (path==='/health' && !post) {
         if (hosted) {

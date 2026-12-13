@@ -3,10 +3,15 @@
 Use this setup for invited testers with fictitious names and sample receipts.
 The website, API, queue worker, passkeys and PostgreSQL are functional. Card issuance,
 funding, conversion and purchases use simulated funds and a local Cardano emulator.
-A live NEAR quote, if requested, is only an estimate. When the quote is unavailable,
-select the fixed demo rate explicitly. Leave wallets, issuer secrets and production
-data out of this server. For the separate read-only Preprod experience, see the
-[local commands](../README.md).
+The card trial offers an explicit fixed rate for offline use. Keep issuer secrets
+and production data off this server.
+
+**Preview costs** opens `/preview/` on the same site. This read-only page requests
+a dry estimate for the gross amount from NEAR 1Click and reads the current Cardano
+Preprod block through public Koios. Either provider can be unavailable. Sample fee
+calculations and a reconstructed IZIPAY statement remain available independently.
+The hosted preview rejects all writes and wallet inputs. For a Lace fee estimate
+or a private Koios key, use the [local Preprod command](../README.md).
 
 ## Start from the repository root
 
@@ -78,6 +83,10 @@ health response appears at `/health`. Use an invited browser on desktop and mobi
    test $700 and $701. The latter should be blocked. Inspect **Cardano**.
 3. In a fresh browser create a test account with a passkey. Sign out and back in.
    Verify the first browser's account remains separate.
+4. Choose **Preview costs** on the landing. Check the timestamp under **Cardano
+   Preprod** and expand **Inspect an IZIPAY sandbox example**. If Koios returns a
+   stale block or fails, choose **Check block again**. It requests only a block.
+   **Update estimate** requests a separate quote. Neither action sends a payment.
 
 A 403 usually means a hostname or origin mismatch. Check the proxy and the configured
 URL. A 503 on health means the database is unavailable. If startup fails, check

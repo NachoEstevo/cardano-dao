@@ -4,6 +4,12 @@ import { preview } from '../near.js'
 import { terms } from './terms.js'
 import { exampleStatement } from './receipt-example.js'
 
+export function previewAmount(query) {
+  const params=new URLSearchParams(query)
+  check(!params.size || (params.size===1 && params.has('amount')), 'bad_request', 'Enter a USD amount.', 400)
+  return params.get('amount')
+}
+
 // Reuse the personal fee calculation with the trial's example tariff.
 // A price failure never creates an order or a substitute ADA price.
 export function estimate(price = preview) {

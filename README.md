@@ -33,11 +33,12 @@ check the $11.01 balance. Switch to **Orbit Studio → Check amount**.
 Compare $700 and $701 against the same funding limit. Expand **Cardano**
 to inspect the validator result. The trial uses PostgreSQL, a local
 Cardano emulator and simulated funds. It needs no wallet or issuer account.
+Use fictional data. Type **stop** before switching modes.
 
 For a shared demo, use the [VPS setup](cardo/deploy/README.md). It serves
 the landing, both card flows and the API on one protected HTTPS site.
-The guide includes an Nginx example and checks for the database and worker.
-Use fictional data. Type **stop** before switching modes.
+**Preview costs** reads a Preprod block, requests a dry price estimate
+and lets you inspect a sample issuer statement without a wallet.
 
 [90-second guide](cardo/docs/rehearsal.md) · [Company approvals and receipts](cardo/platform/README.md) · [Local node](cardo/cardano/yaci/README.md)
 

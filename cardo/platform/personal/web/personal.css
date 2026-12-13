@@ -63,6 +63,10 @@
 .personal #preprod p,.personal #preprod small{font-size:14px;margin-top:8px}
 .personal #preprod .pill{background:var(--cardo-soft);color:var(--blue);min-height:46px}
 .personal #preprod .pill:hover{background:#dee8ff}
+.personal #preprod [hidden]{display:none}
+.personal #retry-tip{margin:10px 0}
+.personal #local-guide{display:block}
+.personal #local-guide a{color:var(--blue);text-decoration:underline}
 .personal #example{padding-top:12px;border-top:1px solid var(--edge)}
 .personal #example summary{font-size:15px}
 .personal #example>p{line-height:1.5;color:var(--muted);margin:8px 0}
