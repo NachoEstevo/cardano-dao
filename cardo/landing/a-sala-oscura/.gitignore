@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.taste-skill/inspect/
+blender/test-*.png
+blender/renders/
+blender/clip/
+*.blend1

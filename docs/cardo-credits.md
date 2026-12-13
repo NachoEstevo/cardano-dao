@@ -25,3 +25,8 @@ The [card policy](../cardo/cardano/treasury/validators/treasury.ak) calls
 authorization in its signer check. The separate campaign implementation
 reads ContractsLibrary Settings when a campaign opens. Both pin the Aiken
 library at v0.1.0. Keep their build products independent.
+
+
+## Visual assets
+
+The team created the valley views with ImageGen. See the [landing credits](../cardo/landing/a-sala-oscura/README.md) for Chivo, Newsreader and the Phosphor butterfly. [Manrope](../cardo/web/OFL.txt) is also distributed under the SIL Open Font License. The Cardo card illustration is a demonstration, without a bank or network endorsement.

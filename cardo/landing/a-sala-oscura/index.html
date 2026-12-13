@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cardo · Personal and business cards</title>
+  <meta name="description" content="Preview the cost of funding a virtual card with ADA. Explore approvals, limits and receipts for team cards.">
+  <meta name="theme-color" content="#0033ad">
+  <link rel="icon" href="/brand/cardo-symbol.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/newsreader-display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/chivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/cardo.css">
+  <link rel="stylesheet" href="/home.css">
+  <script src="/cardo-card.js" defer></script>
+  <script src="/ascent.js" defer></script>
+  <link rel="stylesheet" href="/src/styles.css">
+</head>
+<body>
+  <a class="skip" href="#card">Skip to the card</a>
+
+  <main id="top">
+    <div class="cardo-home">
+      <section class="home-hero">
+        <cardo-ascent aria-hidden="true">
+          <picture>
+            <source media="(max-aspect-ratio: 5/7)" srcset="/media/valle-portrait.webp" width="1024" height="1536">
+            <source media="(max-aspect-ratio: 6/5)" srcset="/media/valle-tablet.webp" width="1374" height="1145">
+            <img src="/media/valle.webp" width="1774" height="887" fetchpriority="high" alt="">
+          </picture>
+          <div class="skyline">
+            <div class="sky-name"><span><b>c</b></span><span><b>a</b></span><span><b>r</b></span><span><b>d</b></span><span><b>o</b></span></div>
+          </div>
+          <div class="meadow"><i></i><i></i><i></i></div>
+        </cardo-ascent>
+        <div class="home-bar">
+          <a class="home-brand" href="#top" aria-label="Cardo, home">CARDO</a>
+          <nav class="home-links" aria-label="Sections">
+            <a href="#card">The card</a>
+            <a class="home-extra" href="#team">For teams</a>
+          </nav>
+          <a class="home-primary" href="#card" data-open-app>View the card</a>
+        </div>
+        <a class="valley-link" href="#card">Virtual cards on Cardano</a>
+      </section>
+      <section class="home-options" id="card" aria-label="Virtual cards">
+        <figure class="card-mount"><cardo-card angled></cardo-card></figure>
+        <article class="home-copy">
+          <h1>Spending on<br>your terms.</h1>
+          <p>Try a virtual card on Cardano with test funds, or set a monthly budget for each teammate.</p>
+          <div class="home-actions">
+            <a class="home-primary" data-open-app href="https://github.com/NachoEstevo/cardano-dao#cardo">Run Cardo locally</a>
+            <a data-business href="#team">For business</a>
+          </div>
+        </article>
+        <div><h2>Personal</h2><p>See the cost of your first top-up and how much would reach the card.</p>
+          <a href="#demo">Try the separate subscription demo</a></div>
+        <div id="business"><h2>Business</h2><p>Approve funding, review receipts and match refunds to purchases.</p>
+          <a href="#team">Follow a team purchase</a></div>
+      </section>
+      <section class="home-team" id="team" aria-labelledby="team-title">
+        <h2 id="team-title">From request<br>to receipt.</h2>
+        <div class="team-steps">
+          <details name="purchase" open>
+            <summary>Requested <span>$60.00</span></summary>
+            <p>In this example, Alex requests funds for campaign photos.</p>
+          </details>
+          <details name="purchase">
+            <summary>Added to card <span>$58.40</span></summary>
+            <p>Noah approves $60. A $1.60 funding fee leaves $58.40.</p>
+          </details>
+          <details name="purchase">
+            <summary>Spent <span>$31.00</span></summary>
+            <p>Alex buys the photos and uploads the receipt.</p>
+          </details>
+        </div>
+        <a class="team-action" data-dashboard href="#card">Back to the card</a>
+      </section>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-top">
+      <p class="foot-what"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#cardo-symbol"/></svg><span>Personal &amp; business cards</span></p>
+      <nav class="foot-links" aria-label="Footer">
+        <a href="#card">The card</a><a href="#team">For teams</a><a href="#top">Back to top ↑</a>
+      </nav>
+      <p class="foot-meta">© 2026 Cardo</p>
+    </div>
+    <p class="foot-word" aria-hidden="true">Cardo</p>
+  </footer>
+
+  <dialog class="demo" id="demo" closedby="any" aria-labelledby="demo-title">
+    <div class="demo-bar">
+      <h2 id="demo-title">Subscription limits</h2>
+      <a class="demo-close" href="#top" aria-label="Close demo" autofocus>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+      </a>
+    </div>
+    <div class="lg-head">
+      <i class="logo l-gpt lg"><span aria-hidden="true">W</span></i>
+      <div class="lg-who">
+        <h3 class="lg-name">Writing plan</h3>
+        <p class="lg-sub">$20 a month · <span class="nw">•••• 4242</span></p>
+      </div>
+      <span class="lg-plan" data-plan-name>1 month</span>
+    </div>
+    <div class="sheet" data-sheet aria-live="polite">
+      <div class="sheet-ask">
+        <p class="sheet-q" id="plazo-q">How many months, including the first payment?</p>
+        <div class="sheet-options" role="group" aria-labelledby="plazo-q">
+          <button type="button" class="opt" data-plan="1"><span class="opt-l">1 month</span></button>
+          <button type="button" class="opt" data-plan="2"><span class="opt-l">2 months</span></button>
+          <button type="button" class="opt" data-plan="0"><span class="opt-l">No end date</span></button>
+          <button type="button" class="opt" data-custom-open><span class="opt-l">Custom</span></button>
+        </div>
+      </div>
+      <div class="sheet-custom">
+        <p class="sheet-q" id="custom-q">How many months, including the first payment?</p>
+        <div class="stepper" role="group" aria-labelledby="custom-q">
+          <button type="button" class="step-btn" data-custom-minus aria-label="One month less">−</button>
+          <p class="step-val"><output data-custom-val aria-live="polite">3</output> <span data-custom-unit>months</span></p>
+          <button type="button" class="step-btn" data-custom-plus aria-label="One month more">+</button>
+        </div>
+        <div class="sheet-actions">
+          <button type="button" class="btn" data-custom-ok>Confirm</button>
+          <button type="button" class="link-btn" data-custom-back>Back</button>
+        </div>
+      </div>
+      <div class="sheet-done">
+        <p class="sheet-msg" data-msg>The next Writing plan charge will be declined.</p>
+        <p class="sheet-state is-ok" data-rule-state>Permission active in the demo.</p>
+        <div class="sheet-actions">
+          <button type="button" class="btn" data-advance>Next month</button>
+          <button type="button" class="link-btn" data-reset>Change plan</button>
+        </div>
+      </div>
+    </div>
+    <div class="lg-status" aria-live="polite">
+      <p class="lg-count" data-count>No months left.</p>
+      <p class="lg-note" data-lg-note>The next charge falls outside the term.</p>
+    </div>
+    <ol class="lg-strip" data-slots aria-label="Writing plan months">
+      <li class="lg-m is-paid is-now"><span class="lg-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><span class="lg-mn">Dec</span></li>
+      <li class="lg-m is-will-block"><span class="lg-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></span><span class="lg-mn">Jan</span></li>
+      <li class="lg-m is-will-block"><span class="lg-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></span><span class="lg-mn">Feb</span></li>
+      <li class="lg-m is-will-block"><span class="lg-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></span><span class="lg-mn">Mar</span></li>
+      <li class="lg-m is-will-block"><span class="lg-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></span><span class="lg-mn">Apr</span></li>
+      <li class="lg-m is-will-block"><span class="lg-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></span><span class="lg-mn">May</span></li>
+    </ol>
+    <ul class="lg-legend" aria-hidden="true">
+      <li><i class="is-paid"></i><span>Paid</span></li>
+      <li><i class="is-will-pay"></i><span>Allowed</span></li>
+      <li><i class="is-blocked"></i><span>Declined</span></li>
+    </ul>
+    <div class="lg-month">
+      <div class="lg-month-head">
+        <p class="lg-month-title" data-lg-month>December 2026</p>
+        <p class="lg-balance">Demo balance <span data-balance>$280.00</span></p>
+      </div>
+      <ul class="lg-rows" data-months>
+        <li class="lg-row"><i class="logo l-gpt"><span aria-hidden="true">W</span></i><span class="lg-rn">Writing plan<small>First charge</small></span><span class="lg-ra">$20</span><span class="lg-pill is-paid">Paid</span></li>
+      </ul>
+    </div>
+  </dialog>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="cardo-symbol" viewBox="0 0 64 64" fill="none">
+      <path d="M39 50 H13 A7 7 0 0 1 6 43 V21 A7 7 0 0 1 13 14 H51 A7 7 0 0 1 58 21 V43 A7 7 0 0 1 51 50 H50" stroke="currentColor" stroke-width="5"/>
+      <rect x="42" y="43" width="5" height="14" fill="currentColor"/>
+    </symbol>
+    <symbol id="logo-cafe" viewBox="0 0 256 256"><path fill="currentColor" d="M208 80H32a8 8 0 0 0-8 8v48a96.3 96.3 0 0 0 32.54 72H32a8 8 0 0 0 0 16h176a8 8 0 0 0 0-16h-24.54a96.6 96.6 0 0 0 27-40.09A40 40 0 0 0 248 128v-8a40 40 0 0 0-40-40m24 48a24 24 0 0 1-17.2 23a96 96 0 0 0 1.2-15V97.38A24 24 0 0 1 232 120ZM112 56V24a8 8 0 0 1 16 0v32a8 8 0 0 1-16 0m32 0V24a8 8 0 0 1 16 0v32a8 8 0 0 1-16 0m-64 0V24a8 8 0 0 1 16 0v32a8 8 0 0 1-16 0"/></symbol>
+  </svg>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

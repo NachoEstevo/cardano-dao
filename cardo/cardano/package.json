@@ -1,0 +1,11 @@
+{
+  "name": "kado-cardano-preprod",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "dependencies": { "@lucid-evolution/lucid": "0.8.9" },
+  "scripts": {
+    "test": "node --test emulator.mjs committed.test.mjs wallet-api.test.mjs plan-status.test.mjs product-sign.test.mjs",
+    "preprod": "pwsh -NoProfile -File ./preprod.ps1"
+  }
+}

@@ -1,0 +1,571 @@
+@font-face {
+  font-family:Newsreader;
+  font-weight:400;
+  font-display:swap;
+  src:url(/fonts/newsreader-display.woff2) format('woff2');
+}
+
+.cardo-home {
+  overflow:clip;
+  --gutter:max(clamp(24px,9.5vw,168px), (100% - 1460px) / 2);
+  --display:Newsreader,Georgia,serif;
+  --body:Chivo,Arial,sans-serif;
+  isolation:isolate;
+  --ice:#f9fcff;
+  --valley:#163f51;
+  --edge:clamp(20px,5.3%,112px);
+  --rule:#d9dde3;
+  --caption:#52596c;
+  color:var(--cardo-ink);
+  background:var(--cardo-paper);
+  font:400 16px/1.5 var(--body);
+  text-align:left;
+  -webkit-font-smoothing:antialiased;
+}
+
+.home-hero {
+  --head:clamp(76px,10svh,114px);
+  --foot:clamp(28px,4svh,52px);
+  --art:clamp(192px,100svh - var(--head) - var(--foot),68vw);
+  --descent:clamp(108px,26svh,320px);
+  position:relative;
+  height:calc(var(--head) + var(--art) + var(--foot));
+  max-width:max(680px,var(--art) * 2.31);
+  margin:0 auto var(--descent);
+  container-type:inline-size;
+  background:linear-gradient(var(--cardo-paper) 0 40%,var(--valley) 40%);
+  color:var(--ice);
+}
+/* Extra-wide windows keep a centered print with a paper margin. */
+@media(min-aspect-ratio:19/10) {
+  .home-hero {
+    --art:max(185px,97svh - var(--head) - var(--foot));
+    max-width:max(480px,var(--art) * 2.08);
+    box-shadow:0 14px 26px -19px rgb(19 34 65 / .46);
+    border-radius:0 0 16px 16px;
+  }
+  .home-hero cardo-ascent {border-radius:16px 16px 0 0}
+  .cardo-home .home-hero::after {
+    background:radial-gradient(ellipse 53% 85% at 50% 0,color-mix(in srgb,var(--valley) 54%,transparent),transparent);
+    z-index:-1;
+  }
+}
+.home-hero::after {
+  content:"";
+  position:absolute;
+  top:calc(100% - 1px);
+  inset-inline:0;
+  height:calc(var(--descent) + 2px);
+  background:linear-gradient(var(--valley) 1%,color-mix(in srgb,var(--valley) 85%,var(--cardo-paper)) 22%,
+    #cad9e3 68%,#edf1f2 85%,var(--cardo-paper) 100%);
+  pointer-events:none;
+}
+cardo-ascent {
+  position:absolute;
+  inset:var(--head) 0 var(--foot);
+  display:block;
+  overflow:hidden;
+  user-select:none;
+  background:var(--valley);
+}
+cardo-ascent picture,cardo-ascent img,.skyline,.home-hero .pollen {
+  position:absolute;
+  display:block;
+  inset:0;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+}
+cardo-ascent picture {
+  transform:var(--camera,none);
+  transform-origin:50% 70%;
+}
+/* Fade only the illustration into the header. Keep the wordmark sharp. */
+cardo-ascent::before,cardo-ascent::after {
+  content:"";
+  position:absolute;
+  inset:0 0 auto;
+  pointer-events:none;
+  z-index:1;
+  height:min(17%,160px);
+  background:linear-gradient(var(--cardo-paper) 0%,rgb(248 248 245 / .94) 10%,
+    rgb(248 248 245 / .68) 36%,rgb(248 248 245 / .19) 72%,transparent);
+}
+cardo-ascent::after {
+  inset:auto 0 0;
+  height:6%;
+  background:linear-gradient(transparent,var(--valley));
+}
+.playing cardo-ascent picture {will-change:transform}
+.preparing cardo-ascent picture {visibility:hidden}
+.home-hero .pollen {z-index:5;pointer-events:none}
+
+/* Hide the bases of the letters behind the real ridgeline and tall stems. */
+.skyline {
+  z-index:1;
+  clip-path:polygon(0 0,100% 0,100% 40%,91% 43%,88% 44%,88% 36%,87.5% 35%,87% 36%,87% 43%,
+    86.2% 43%,86.1% 29%,85.65% 28%,85.1% 28.5%,84.85% 30%,84.85% 41%,
+    79% 35.5%,75% 37.6%,73% 42%,71% 42%,67% 37.8%,61% 43%,55% 37%,
+    52% 35%,50% 36.5%,48% 38.2%,45% 40%,41% 43.3%,38% 42%,35% 41%,
+    29% 38%,26% 39%,21% 36%,19% 35%,18.85% 25.4%,18.3% 24.1%,17.65% 24.3%,
+    17.12% 25%,16.98% 26%,16.98% 34%,16.2% 34%,16.1% 31.5%,15.5% 30.6%,15% 31.4%,
+    14.9% 33.2%,12% 30.7%,0 37%);
+}
+.sky-name {
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:57.6%;
+  display:flex;
+  justify-content:center;
+  align-items:flex-end;
+  font:900 26.8cqw/.83 var(--body);
+  transform:scaleY(var(--type-height,.79));
+  transform-origin:50% 100%;
+  text-shadow:0 .012em .06em rgb(23 73 156 / .18);
+  color:#fffefa;
+  pointer-events:auto;
+}
+.sky-name span {
+  display:block;
+  margin-inline:-.023em;
+  flex:none;
+}
+.sky-name b {
+  display:block;
+  font-weight:inherit;
+  mask-image:var(--type-dots,linear-gradient(black 62%,transparent 100%));
+  mask-size:16px 100%;
+  mask-repeat:repeat-x;
+  transition:translate .42s var(--cardo-ease);
+}
+.sky-name span:nth-child(3) {margin-right:0}
+.playing:not(.revealing) .sky-name {visibility:hidden}
+@media(prefers-reduced-motion:no-preference) {
+  .home-hero.revealing .sky-name {animation:sky-entry .95s var(--cardo-ease) backwards}
+  @keyframes sky-entry {from {translate:0 47%;opacity:0}}
+  @media(hover:hover) and (pointer:fine) {
+    .sky-name span:hover b {translate:0 -.068em}
+    .sky-name span:has(+span:hover) b,.sky-name span:hover+span b {translate:0 -.024em}
+  }
+}
+
+/* A few Phosphor butterfly silhouettes mark the middle distance. Each wing
+   hinges around the body. Keep the center of the valley clear for the card. */
+.meadow {
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+.playing:not(.revealing) .meadow {visibility:hidden}
+.meadow i {
+  position:absolute;
+  display:block;
+  width:clamp(11px,1.32cqw,25px);
+  aspect-ratio:1;
+  perspective:70px;
+  filter:drop-shadow(0 1px 1px rgb(48 35 80 / .28));
+  color:#ffdb81;
+  left:26%;
+  top:51%;
+  rotate:-16deg;
+}
+.meadow i:nth-child(2) {left:68%;top:47%;rotate:22deg;color:#fff4c4;scale:.78}
+.meadow i:nth-child(3) {left:79%;top:67%;rotate:11deg;color:#ffba82;scale:1.16}
+.meadow i::before,.meadow i::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  background:currentColor;
+  mask:url(/brand/butterfly-fill.svg) center / contain no-repeat;
+  clip-path:inset(0 50% 0 0);
+}
+.meadow i::after {clip-path:inset(0 0 0 50%);--fold:-69deg}
+@media(prefers-reduced-motion:no-preference) {
+  .home-hero.revealing .meadow {animation:first-flutter .48s ease-out backwards}
+  @keyframes first-flutter {from {opacity:0}}
+  .meadow i {animation:float-over-valley 4.6s ease-in-out both}
+  .playing:not(.revealing) .meadow i,.playing:not(.revealing) .meadow i::before,
+  .playing:not(.revealing) .meadow i::after {animation:none}
+  .meadow i:nth-child(2) {animation-duration:3.7s;--wind:-1}
+  .meadow i:nth-child(3) {animation-duration:4.1s}
+  .meadow i::before,.meadow i::after {animation:wingbeat .165s ease-in-out 23 alternate}
+  .meadow i:nth-child(2)::before,.meadow i:nth-child(2)::after {animation-duration:.133s}
+  .meadow i:nth-child(3)::before,.meadow i:nth-child(3)::after {animation-duration:.154s}
+  .home-hero:has(.sky-name span:hover) .meadow i::before,
+  .home-hero:has(.sky-name span:hover) .meadow i::after {animation-iteration-count:infinite}
+  @keyframes wingbeat {to {transform:rotateY(var(--fold,69deg))}}
+  @keyframes float-over-valley {
+    0%,100% {translate:0 0}
+    30% {translate:calc(1.55cqw * var(--wind,1)) -1.2cqw}
+    54% {translate:calc(2.1cqw * var(--wind,1)) -.6cqw}
+    76% {translate:calc(1.2cqw * var(--wind,1)) -1.6cqw}
+  }
+}
+
+.cardo-home :is(a,button):not(.cardo-stage) {
+  color:inherit;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  min-height:44px;
+  padding:0;
+  font:400 clamp(14px,1.05vw,16px)/1.3 var(--body);
+  text-decoration:none;
+  white-space:nowrap;
+  transition:background-color .16s,color .16s,box-shadow .2s,transform .15s var(--cardo-ease);
+}
+.cardo-home :focus-visible:not(.cardo-stage) {outline:2px solid currentColor;outline-offset:5px}
+.cardo-home .home-bar {
+  position:absolute;
+  z-index:6;
+  inset:0 0 auto;
+  height:var(--head);
+  padding:0 var(--edge);
+  color:var(--cardo-ink);
+  background:var(--cardo-paper);
+  display:grid;
+  grid-template-columns:1fr auto 1fr;
+  align-items:center;
+  gap:20px;
+}
+.cardo-home .home-bar .home-brand {
+  display:inline-flex;
+  align-items:center;
+  justify-self:start;
+  color:var(--cardo-blue);
+  min-height:44px;
+  font:700 clamp(16px,1.42vw,24px)/1 Chivo,Arial,sans-serif;
+  letter-spacing:-.06em;
+  white-space:nowrap;
+}
+.home-links,.home-actions {display:flex;align-items:center;justify-content:center;gap:clamp(25px,2.6vw,48px)}
+.cardo-home .home-links :is(button,a) {position:relative;min-width:44px}
+.home-links :is(button,a)::after {
+  content:"";
+  position:absolute;
+  inset:auto 0 8px;
+  height:1px;
+  background:currentColor;
+  transform:scaleX(0);
+  transform-origin:left;
+  transition:transform .18s var(--cardo-ease);
+}
+
+.cardo-home .home-bar .home-primary,.cardo-home .home-actions :is(a,button) {
+  border-radius:999px;
+  padding:0 clamp(18px,1.6vw,30px);
+}
+.cardo-home .home-bar .home-primary {justify-self:end}
+.cardo-home :is(.home-bar,.home-actions) .home-primary {
+  color:var(--ice);
+  background:var(--cardo-blue);
+  font-weight:500;
+}
+.cardo-home .home-primary:focus-visible {outline-color:var(--cardo-blue)}
+.cardo-home .home-hero .valley-link {
+  left:var(--edge);
+  position:absolute;
+  z-index:6;
+  bottom:clamp(8px,1.6svh,20px);
+  opacity:var(--caption-opacity,1);
+  visibility:var(--caption-state,visible);
+  font-weight:450;
+}
+@media (hover:hover) and (pointer:fine) {
+  .home-links :is(button,a):hover::after {transform:scaleX(1)}
+  .cardo-home .home-bar a.home-brand:hover {color:#041b62}
+  .cardo-home :is(.home-bar,.home-actions) .home-primary:hover {
+    background:#002277;
+    box-shadow:0 4px 16px rgb(5 32 83 / .18);
+  }
+  .cardo-home .home-actions :last-child:hover {background:#dbe5ff}
+  .cardo-home .home-options>div :is(button,a):hover {color:#001f73}
+  .home-options>div :is(button,a):hover::after {transform:translateX(4px)}
+  .valley-link:hover::after {transform:translateX(3px)}
+}
+.cardo-home :is(.home-hero,.home-actions) :is(button,a):active {transform:scale(.97)}
+
+.home-options {
+  display:grid;
+  grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);
+  align-items:center;
+  padding:clamp(62px,9svh,126px) var(--gutter) clamp(40px,6svh,84px);
+  column-gap:10%;
+  row-gap:clamp(60px,9svh,126px);
+  scroll-margin-top:0;
+}
+.card-mount {
+  position:relative;
+  pointer-events:none;
+  width:93%;
+  max-width:510px;
+  margin:0;
+  justify-self:center;
+  z-index:3;
+}
+.card-mount.behind {clip-path:var(--bank)}
+.card-mount.behind .cardo-face::before {
+  background:linear-gradient(to top,rgb(8 34 65 / var(--shade,.24)),transparent 47%);
+}
+.card-mount .cardo-stage {pointer-events:auto}
+.home-hero.playing:not(.emerging) + .home-options .card-mount {visibility:hidden}
+.home-hero.playing + .home-options .cardo-stage {pointer-events:none}
+.home-options>div {border-top:1px solid var(--rule);padding-top:clamp(26px,2.6vw,42px);align-self:start}
+.home-options h2 {font:400 clamp(37px,3.2vw,60px)/1 var(--display);letter-spacing:-.04em}
+.home-options p {max-width:44ch;line-height:1.55;margin:12px 0 5px;color:var(--caption);font-size:clamp(16px,1.18vw,20px)}
+.cardo-home .home-options>div :is(button,a) {color:var(--cardo-blue);font-weight:500}
+.valley-link::after,.home-options>div :is(button,a)::after {
+  content:"";
+  width:18px;height:18px;
+  background:currentColor;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M4 12h16m-7-7 7 7-7 7'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition:transform .22s var(--cardo-ease);
+}
+.home-options cardo-card[angled] .cardo-stage:focus-visible .cardo-face {outline-color:var(--cardo-blue)}
+.valley-link::after {rotate:90deg}
+.home-copy h1 {
+  font:400 clamp(46px,5.55vw,108px)/.99 var(--display);
+  letter-spacing:-.045em;
+  overflow-wrap:break-word;
+}
+.home-copy p {max-width:39ch;margin:clamp(16px,2vw,32px) 0 clamp(22px,2.5vw,38px);text-wrap:pretty}
+.home-actions {justify-content:flex-start;gap:9px;flex-wrap:wrap}
+.cardo-home .home-actions :is(button,a) {min-height:clamp(46px,3.16vw,54px)}
+.cardo-home .home-actions :last-child {background:var(--cardo-soft);color:var(--cardo-blue)}
+@media(max-width:960px) {
+  .cardo-home {--gutter:6vw}
+  .home-options {column-gap:8%}
+  .home-links {gap:22px}
+}
+@media (6/5 < aspect-ratio < 8/5) {
+  cardo-ascent picture,cardo-ascent .skyline {
+    width:clamp(100%,var(--art) * 1.92,117%);
+    left:50%;
+    translate:-50% 0;
+  }
+}
+@media (5/7 < aspect-ratio <= 6/5) {
+  .home-hero {--art:clamp(202px,100svh - var(--head) - var(--foot),124vw)}
+  cardo-ascent picture,cardo-ascent .skyline {
+    width:clamp(100%,var(--art) * 1.2,120%);
+    left:50%;
+    translate:-50% 0;
+  }
+  .sky-name {font-size:29.5cqw;bottom:57.5%}
+  .skyline {
+    clip-path:polygon(0 0,100% 0,100% 42%,95% 39%,89% 43%,88.6% 41%,87.8% 40.3%,87% 41.3%,
+      86.2% 41%,86.1% 35.3%,85.6% 34.3%,85% 33.9%,84.3% 34.3%,83.8% 35.4%,83.8% 40.6%,
+      79% 39%,75% 40%,72% 42%,67% 39.8%,61% 44%,54% 40.9%,48% 37%,46% 37.4%,43% 40%,
+      38% 42%,34% 44%,26% 40.5%,23% 42%,18% 39.5%,18% 32.3%,17.5% 31%,16.7% 30.6%,
+      15.9% 31%,15.5% 32.2%,15.5% 38%,14.8% 37.7%,14.6% 36.4%,13.8% 35.9%,13% 36.5%,
+      11.4% 35.9%,4.5% 39%,0 39%);
+  }
+}
+@media (max-aspect-ratio:5/7) {
+  .home-hero {
+    --art:clamp(235px,100svh - var(--head) - var(--foot),192vw);
+    --foot:clamp(6px,60px - 8vw,28px);
+  }
+  cardo-ascent picture,cardo-ascent .skyline {
+    width:clamp(100%,var(--art) * .62,110%);
+    left:50%;
+    translate:-50% 0;
+  }
+  .sky-name {font-size:31.5cqw;bottom:60.4%}
+  .meadow i:nth-child(3) {left:82%;top:61%}
+  .skyline {
+    clip-path:polygon(0 0,100% 0,100% 42%,91% 42%,90% 36%,89% 35%,88% 35%,86.7% 36%,86.5% 41%,
+      82% 39.8%,76% 41%,66% 43.6%,59% 41.8%,51% 38.9%,45% 40.6%,38% 42.8%,31% 43.3%,
+      23% 41.5%,14% 40%,14% 35.8%,13% 34.7%,11.2% 34.7%,10.1% 35.6%,10% 40.7%,0 42%);
+  }
+}
+@container (max-width:740px) {
+  .cardo-home .home-bar {gap:12px;grid-template-columns:1fr auto auto}
+  .cardo-home .home-links .home-extra {display:none}
+  .cardo-home .home-bar .home-primary {padding-inline:14px}
+}
+@media(max-width:740px) and (min-height:700px), (max-width:479px) {
+  .cardo-home {--edge:5%}
+  .home-hero {--head:68px;--descent:clamp(78px,16svh,184px)}
+  .home-options {grid-template-columns:minmax(0,1fr);row-gap:0;padding-block:clamp(42px,11vw,56px) 26px;max-width:570px;margin:auto}
+  .home-options>div {padding-top:18px}
+  .home-copy {margin:clamp(42px,6svh,60px) 0 34px}
+  .home-copy h1 {font-size:clamp(48px,13.8vw,72px);line-height:1.02}
+  .home-copy p {max-width:36ch;margin:14px 0 20px}
+  .home-actions {gap:7px}
+  .card-mount {width:84%;margin:0 auto;max-width:370px}
+  .home-options>div+div {margin-top:12px;padding-top:18px}
+}
+@media(max-width:380px) {
+  .cardo-home {--gutter:5vw}
+  .cardo-home .home-bar {gap:10px}
+  .cardo-home .home-bar .home-brand {font-size:14px}
+  .cardo-home .home-bar :is(button,a):not(.home-brand) {padding-inline:0;font-size:13px}
+  .cardo-home .home-bar .home-primary:not(.home-brand) {padding-inline:10px}
+  .cardo-home .home-actions :is(button,a) {padding-inline:14px}
+}
+@media(aspect-ratio > 5/7) and (max-height:560px) {
+  .home-hero {--head:58px;--foot:38px}
+  .cardo-home .home-hero .valley-link {bottom:3px}
+}
+@media(max-width:820px) {
+  .cardo-home .home-hero .valley-link {font-size:13px}
+}
+
+.home-team {
+  --scenery:url(/media/valle.webp);
+  --fade:clamp(86px,14svh,160px);
+  --base:#10172a;
+  display:grid;
+  grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);
+  column-gap:10%;
+  align-content:center;
+  padding:calc(var(--fade) + clamp(44px,9svh,112px)) var(--gutter) clamp(72px,13svh,174px);
+  scroll-margin-top:calc(34px - var(--fade));
+  color:var(--ice);
+  background:
+    linear-gradient(var(--cardo-paper),rgb(248 248 245 / .87) calc(var(--fade) * .23),
+      rgb(248 248 245 / .35) calc(var(--fade) * .62),transparent calc(var(--fade) * 1.25)),
+    linear-gradient(180deg,transparent 38%,var(--base) 100%),
+    linear-gradient(105deg,rgb(5 30 80 / .94),rgb(7 35 91 / .8) 58%,rgb(8 34 83 / .72)),
+    #0a3986 var(--scenery) 71% 56% / cover no-repeat;
+}
+.home-team h2 {
+  align-self:end;
+  font:400 clamp(46px,5.6vw,92px)/1 var(--display);
+  letter-spacing:-.044em;
+  overflow-wrap:break-word;
+}
+.team-steps {
+  grid-area:1 / 2 / 3;
+  align-self:center;
+  border-top:1px solid rgb(245 251 255 / .32);
+}
+.team-steps details {
+  margin:0;
+  padding:0;
+  border-radius:0;
+  background:none;
+  border-bottom:1px solid rgb(245 251 255 / .32);
+}
+.team-steps summary {
+  display:grid;
+  margin-inline:-8px;
+  grid-template-columns:1fr auto 16px;
+  align-items:center;
+  gap:clamp(14px,2vw,32px);
+  padding:clamp(18px,2.8svh,34px) 8px;
+  cursor:pointer;
+  list-style:none;
+  font:420 clamp(18px,1.54vw,25px)/1.32 var(--body);
+  letter-spacing:-.02em;
+  transition:color .2s;
+}
+.cardo-home .team-steps summary:focus-visible {outline-offset:-3px}
+.team-steps summary::-webkit-details-marker {display:none}
+.team-steps span {font-variant-numeric:tabular-nums}
+.team-steps summary::after {
+  content:"";
+  justify-self:center;
+  width:9px;
+  height:9px;
+  border:solid currentColor;
+  border-width:0 1.5px 1.5px 0;
+  transform:translateY(-2px) rotate(45deg);
+  transition:transform .24s var(--cardo-ease);
+}
+.team-steps [open] summary::after {transform:translateY(2px) rotate(225deg)}
+.team-steps p {
+  max-width:39ch;
+  margin:0;
+  padding:0 0 clamp(20px,3svh,36px);
+  color:#e0e9fa;
+  font:350 clamp(16px,1.13vw,19px)/1.55 var(--body);
+  text-wrap:pretty;
+}
+.cardo-home .home-team .team-action {
+  align-self:start;
+  justify-self:start;
+  margin-top:clamp(24px,3.8svh,44px);
+  min-height:48px;
+  border-radius:999px;
+  padding:0 clamp(18px,1.6vw,30px);
+  background:var(--ice);
+  color:var(--cardo-ink);
+  font-weight:500;
+}
+.cardo-home .home-team .team-action:focus-visible {outline-color:var(--ice)}
+.home-team .team-action:active {transform:scale(.97)}
+@media(hover:hover) and (pointer:fine) {
+  .team-steps summary:hover {color:#c4dcff}
+  .cardo-home .home-team .team-action:hover {color:var(--cardo-blue);background:#e5efff}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .team-steps details[open] p {animation:detail-entry .3s var(--cardo-ease)}
+  @keyframes detail-entry {from {opacity:0;translate:0 5px}}
+  @supports (interpolate-size:allow-keywords) {
+    .team-steps {interpolate-size:allow-keywords}
+    .team-steps details::details-content {
+      block-size:0;
+      overflow:clip;
+      transition:block-size .26s var(--cardo-ease),content-visibility .26s allow-discrete;
+    }
+    .team-steps details[open]::details-content {block-size:auto}
+  }
+}
+@media(max-aspect-ratio:1/1) {
+  .home-team {--scenery:url(/media/valle-portrait.webp)}
+}
+@media(max-width:740px) and (min-height:700px), (max-width:479px) {
+  .home-team {
+    grid-template-columns:minmax(0,1fr);
+    --fade:clamp(58px,10svh,96px);
+    padding-block:calc(var(--fade) + 40px) 56px;
+  }
+  .home-team h2 {font-size:clamp(46px,13vw,70px)}
+  .team-steps {grid-area:auto;margin-top:32px}
+  .team-steps summary {padding-block:17px}
+  .team-steps p {padding-bottom:17px}
+}
+/* Short phones keep the same reading order and touch targets. */
+@media(max-width:479px) and (max-height:699px) {
+  .home-hero {--descent:11svh}
+  .home-options {padding-block:clamp(34px,6svh,42px) 2svh}
+  .home-copy {margin:clamp(39px,7svh,48px) 0 3svh}
+  .home-copy h1,.home-team h2 {font-size:clamp(41px,12.4vw,46px)}
+  .home-options h2 {font-size:32px}
+  .home-options p,.team-steps p {font-size:15px;line-height:1.45}
+  .home-options>div p {margin:8px 0 2px}
+  .home-options>div+div {margin-top:8px;padding-top:14px}
+  .home-team {--fade:9svh;padding-block:calc(var(--fade) + 4svh) 5svh}
+  .team-steps {margin-top:3.5svh}
+  .team-steps summary {padding-block:clamp(11px,2.2svh,14px)}
+  .cardo-home .home-team .team-action {margin-top:3svh}
+}
+/* Keep two columns on phones turned sideways. */
+@media(min-width:480px) and (max-height:560px), (480px <= width <= 740px) and (max-height:699px) {
+  .cardo-home {--gutter:4.5vw}
+  .home-hero {--descent:16svh}
+  .home-options,.home-team {grid-template-columns:repeat(2,minmax(0,1fr));column-gap:5%}
+  .home-options {padding-block:clamp(24px,7svh,40px) 14px;row-gap:clamp(22px,7svh,40px)}
+  .home-copy h1,.home-team h2 {font-size:clamp(32px,5.7vw,52px)}
+  .home-options h2 {font-size:clamp(26px,4.3vw,34px)}
+  .home-options p,.team-steps p {font-size:14px;line-height:1.4}
+  .home-copy p {margin:8px 0 12px}
+  .home-actions {gap:5px}
+  .cardo-home .home-actions :is(button,a) {min-height:44px;font-size:13px;padding-inline:clamp(7px,6vw - 22px,14px)}
+  .card-mount {width:min(85%,77svh)}
+  .home-options>div {padding-top:12px}
+  .home-options>div p {margin:6px 0 0}
+  .cardo-home .home-options>div :is(button,a) {gap:5px;font-size:13px}
+  .home-team {--fade:13svh;padding-block:calc(var(--fade) + 20px) 24px}
+  .team-steps summary {font-size:clamp(15px,3vw,17px);gap:8px;padding-block:12px}
+  .team-steps p {padding-bottom:14px}
+  .cardo-home .home-team .team-action {min-height:44px;margin-top:18px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .cardo-home *,.cardo-home *::after {transition:none!important;animation:none!important}
+  .cardo-home :is(button,a) {transform:none!important}
+}

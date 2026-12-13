@@ -1,0 +1,136 @@
+@font-face{font-family:Chivo;src:url(/fonts/chivo-latin.woff2) format('woff2');font-weight:300 900;font-display:swap}
+:root {
+  --cardo-blue:#0033ad;
+  --cardo-paper:#f8f8f5;
+  --cardo-ink:#111425;
+  --cardo-soft:#edf2ff;
+  --cardo-ease:cubic-bezier(.22,1,.36,1);
+}
+
+cardo-card {
+  display:block;
+  position:relative;
+  width:100%;
+  aspect-ratio:85.6/53.98;
+  container-type:inline-size;
+  isolation:isolate;
+  --rx:0deg; --ry:0deg; --rz:0deg;
+  --shadow:16 24 48;
+}
+cardo-card[angled] {
+  --rx:9deg; --ry:-13deg; --rz:-10deg;
+  --shadow:0 12 66;
+}
+cardo-card .cardo-stage,cardo-card .cardo-stage:active {
+  position:absolute;
+  display:block;
+  inset:0;
+  width:100%;
+  height:100%;
+  padding:0;
+  background:transparent;
+  transform:none;
+  border:0;
+  border-radius:4.3% / 6.8%;
+  touch-action:pan-y pinch-zoom;
+  user-select:none;
+  -webkit-tap-highlight-color:transparent;
+  perspective:235cqi;
+  cursor:grab;
+}
+cardo-card[angled] .cardo-stage::before {
+  content:"";position:absolute;inset:-4% -3%;transform:rotate(var(--rz));border-radius:inherit;
+}
+cardo-card .cardo-stage:active {cursor:grabbing}
+cardo-card[data-act] .cardo-stage {cursor:pointer}
+cardo-card .cardo-stage:disabled {opacity:1}
+cardo-card .cardo-stage:focus-visible {outline:none}
+.cardo-stage:focus-visible .cardo-face {outline:3px solid var(--cardo-blue);outline-offset:5px}
+cardo-card[angled] .cardo-stage:focus-visible .cardo-face {outline-color:white}
+.cardo-body,.cardo-body>span,.cardo-face canvas,.cardo-face::before,.cardo-face::after {
+  display:block;
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  pointer-events:none;
+}
+.cardo-body {
+  --x:0; --y:0; --lift:0;
+  transform-style:preserve-3d;
+  transform:translate3d(0,calc(-1.25cqi * var(--lift)),calc(7cqi * var(--lift)))
+    rotateX(calc(var(--rx) * (1 - .6 * var(--lift)) - var(--y) * 14deg + var(--launch,0) * 22deg))
+    rotateY(calc(var(--ry) * (1 - .6 * var(--lift)) + var(--x) * 18deg - var(--launch,0) * 52deg + var(--glide,0) * 19deg))
+    rotateZ(calc(var(--rz) * (1 - .4 * var(--lift)) - var(--launch,0) * 23deg + var(--glide,0) * 6deg));
+}
+.cardo-back {
+  background:#424852;
+  transform:translateZ(-1.15cqi);
+  box-shadow:0 .4cqi .65cqi rgb(var(--shadow) / .18),
+    calc((.6 - var(--x) * 2) * 1cqi) calc((3.7 + var(--lift) * 2 - var(--y) * 1.8) * 1cqi)
+    calc(6cqi + var(--lift) * 4cqi) -2.2cqi rgb(var(--shadow) / .38);
+}
+.cardo-edge {
+  transform:translateZ(-.75cqi);
+  background:linear-gradient(110deg,#454a53,#e7e8e9 16%,#737980 42%,#292d34 68%,#eff2f6 88%,#8e96a1);
+}
+.cardo-bevel {
+  transform:translateZ(-.35cqi);
+  background:linear-gradient(110deg,#9299a1,#fff 15%,#8b919a 49%,#4f545c 68%,#fff 85%,#818692);
+}
+.cardo-face,cardo-card:not(:defined)::before {
+  transform:translateZ(0);
+  overflow:hidden;
+  color:#102341;
+  background:
+    linear-gradient(calc(119deg + var(--y) * 12deg),#8596ae 0%,#cedbe8 21%,#f7fbff 35%,#a7b7cd 54%,#dae2ed 68%,#f5f9ff 79%,#a7b9d2 100%)
+    calc(46% + var(--x) * 46%) center / 146% 100%;
+  box-shadow:inset 0 .28cqi .2cqi #fffd,inset 0 -.28cqi .25cqi #232b3866,
+    inset .28cqi 0 .28cqi #ffffffe6,inset -.2cqi 0 .2cqi #343b4b77;
+}
+/* Keep a branded face in the standalone HTML while the component loads. */
+cardo-card:not(:defined)::before {
+  content:"CARDO";
+  --x:0; --y:0;
+  display:block;
+  position:absolute;
+  inset:0;
+  border-radius:4.3% / 6.8%;
+  padding:8%;
+  font:700 4.6cqi/1 Chivo,sans-serif;
+  letter-spacing:-.055em;
+  transform:rotate(var(--rz));
+}
+.cardo-face::before {
+  content:"";
+  background:linear-gradient(169deg,#ffffff4a,transparent 30%,transparent 70%,#16479726);
+}
+.cardo-face canvas {width:100%;height:100%}
+.cardo-face::after {
+  content:"";
+  background:
+    linear-gradient(107deg,transparent 30%,#e5f2ff6b 43%,#ffffff70 47%,transparent 62%)
+    calc(50% + var(--x) * 62% + var(--launch,0) * 160% + var(--glide,0) * 66%) center / 182% 100%,
+    radial-gradient(ellipse 60% 105% at calc(30% + var(--x) * 52%) calc(24% + var(--y) * 60%),#fff9,transparent 78%);
+  opacity:calc(.16 + var(--lift) * .84 + var(--launch,0) * 1.4 + var(--glide,0) * .58);
+}
+.cardo-network,.cardo-word,.cardo-digits {
+  position:absolute;
+  z-index:1;
+  filter:drop-shadow(0 .22cqi .08cqi #ffffffe0) drop-shadow(0 -.13cqi .06cqi #393d4677);
+}
+.cardo-network {right:10%;top:50%;width:24%;height:auto;transform:translateY(-50%);color:var(--cardo-blue)}
+.cardo-word {left:8%;top:13.5%;font:700 4.6cqi/1 Chivo,sans-serif;letter-spacing:-.055em}
+.cardo-digits {
+  display:flex;
+  align-items:center;
+  gap:2.15cqi;
+  left:8%;
+  bottom:12%;
+  font:520 4.7cqi/1 Chivo,sans-serif;
+  letter-spacing:.065em;
+  font-variant-numeric:tabular-nums;
+}
+.cardo-digits span {font-size:4.3cqi;letter-spacing:.16em}
+@media (prefers-reduced-motion:reduce) {
+  cardo-card:not([data-act]) .cardo-stage {cursor:default}
+}

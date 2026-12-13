@@ -4,6 +4,22 @@ Cardo is a test environment for personal and company cards. A cardholder
 can inspect funding costs. A team can require approval and cap how much
 employees can load in a period.
 
+## Preview a personal card
+
+Use Node.js 22.13 or newer. From a clean checkout run
+
+    cd cardo
+    npm ci --prefix landing/a-sala-oscura --ignore-scripts
+    npm run personal
+
+Open [Cardo](http://127.0.0.1:4301/) and choose **Preview costs**. Enter a
+desired balance in USD and choose **Update estimate**. Cardo calculates the
+gross top-up from sample fees and requests a signed, dry NEAR 1Click price.
+If pricing fails, only the fee example remains. No wallet, issuer account or
+real funds are needed. Type **stop** in the terminal to quit.
+
+Run the following checks from the repository root.
+
 [Check the funding policy](cardo/cardano/treasury/README.md) · [Team and component credits](docs/cardo-credits.md) · [Cardao Build](#cardao-build)
 
 ```sh

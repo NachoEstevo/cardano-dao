@@ -1,0 +1,12 @@
+{
+  "name": "cardo",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "personal": "node platform/personal/run.js",
+    "test:preview": "node --test platform/test/quote.test.js platform/test/preview.test.js"
+  }
+}

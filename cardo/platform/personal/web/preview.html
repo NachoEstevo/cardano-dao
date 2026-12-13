@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Personal card estimate · Cardo</title>
+  <link rel="icon" href="/symbol.svg">
+  <link rel="stylesheet" href="/cardo.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/personal.css">
+  <script src="/cardo-card.js" defer></script>
+  <script type="module" src="/preview.js"></script>
+</head>
+<body>
+  <div class="personal">
+    <header>
+      <a class="logo" href="http://127.0.0.1:4301/" aria-label="Cardo home">CARDO</a>
+      <span id="mode">Personal · Read only</span>
+    </header>
+    <main id="content">
+      <section class="hero" aria-label="Sample personal card">
+        <cardo-card></cardo-card>
+        <p>Explore your first top-up with sample fees. This preview cannot issue a card or move funds.</p>
+      </section>
+      <section class="tile data">
+        <h1>Funding estimate</h1>
+        <form id="personal-estimate">
+          <label for="amount">Desired card balance (USD)</label>
+          <input id="amount" name="amount" value="10.00" inputmode="decimal" required maxlength="8" autocomplete="off">
+          <div id="breakdown"></div>
+          <div id="price" role="status">Checking the ADA price with NEAR 1Click…</div>
+          <button id="refresh" class="pill primary wide" type="submit">Update estimate</button>
+        </form>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

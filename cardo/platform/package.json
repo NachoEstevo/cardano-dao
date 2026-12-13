@@ -1,0 +1,11 @@
+{
+  "name": "kado-cards",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "@simplewebauthn/browser": "14.2.0",
+    "@simplewebauthn/server": "14.2.0",
+    "pg": "8.23.1"
+  }
+}

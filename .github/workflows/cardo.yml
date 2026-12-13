@@ -1,0 +1,42 @@
+name: Cardo
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: cardo
+
+jobs:
+  rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.13.0'
+          package-manager-cache: false
+      - uses: aiken-lang/setup-aiken@1728a4be43be099752e22d8b841706caaa6fdd88 # v1.0.4
+        with:
+          version: v1.1.24
+      - run: npm --prefix cardano ci --ignore-scripts --no-audit --no-fund
+      - run: npm --prefix platform ci --ignore-scripts --no-audit --no-fund
+      - run: npm --prefix landing/a-sala-oscura ci --ignore-scripts --no-audit --no-fund
+      - name: Build the standalone landing and check for local app links
+        working-directory: cardo/landing/a-sala-oscura
+        run: |
+          npm run build
+          if grep -rEil 'localhost|127[.]0[.]0[.]1|KADO_APP_PORT|CARDO_PREVIEW' dist --include='*.js' --include='*.css' --include='*.html'; then
+            echo "A local presenter URL reached the standalone build."
+            exit 1
+          fi
+      - run: aiken check -D cardano/treasury
+      - run: npm run test:preview

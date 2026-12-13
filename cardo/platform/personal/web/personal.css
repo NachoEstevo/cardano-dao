@@ -1,0 +1,60 @@
+.personal{width:min(100%,932px);margin:auto;padding:0 24px 48px}
+.personal header{height:96px;border:0;padding:0 8px}
+.personal #mode{font-size:13px;font-weight:660;color:var(--muted)}
+.personal main{display:grid;gap:24px;grid-template-columns:1fr 1fr;align-items:start;margin-top:min(7vh,64px)}
+.personal .tile+.tile{margin:0}
+.personal h1{font-size:clamp(32px,4vw,40px);margin:0 0 24px}
+.personal .hero{display:grid;gap:12px;padding:24px}
+.personal .metal{margin:0 auto 12px}
+.personal .data{padding:32px}
+.personal .display{margin-bottom:12px}
+.personal .hero .line{padding:8px 0;min-height:42px}
+.personal small+p,.personal .actions-copy,.personal details{margin-top:16px}
+.personal details{padding:0;background:transparent;font-size:13px}
+.personal summary{font-weight:680;cursor:pointer;color:var(--blue);padding:8px 0}
+.personal .hash{font:12px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;background:var(--soft);border-radius:12px;padding:12px;margin:6px 0 12px}
+.personal .hash a{color:var(--blue)}
+.personal .pill.primary{margin-top:24px}
+.personal .pill.primary,.personal .pill{min-height:56px}
+.personal .pill.link-out{display:flex;align-items:center;justify-content:center;text-decoration:none;font-weight:700}
+.personal .notice{background:#eff5e9;border-radius:16px;padding:16px;margin:8px 0 16px;color:#304736;font-weight:570;font-size:14px}
+.personal .warning{background:#fbf0e3;color:#76472e}
+.personal .line span{min-width:0;overflow-wrap:anywhere}
+.personal .line b{flex-shrink:0}
+.personal #note:not(:empty){padding:16px 20px;border-radius:16px;background:#fff2ed;color:var(--red);margin:16px 0 0}
+.personal .single{grid-column:1/-1;width:min(100%,440px);margin:auto}
+.personal .single h1{margin-bottom:16px}
+.personal .single p{color:var(--muted)}
+.personal .visually-hidden{position:absolute;width:1px;height:1px;clip-path:inset(100%);overflow:hidden}
+@media(max-width:760px){
+  .personal{padding:0 16px 32px;max-width:500px}
+  .personal header{height:72px}
+  .personal main{margin:0;display:flex;gap:16px;flex-direction:column;align-items:stretch}
+  .personal .tile{padding:22px 20px;border-radius:24px}
+  .personal .hero{padding:16px 20px;gap:4px}
+  .personal .hero .metal{max-width:320px}
+  .personal .hero .display{font-size:36px}
+  .personal .data h1{font-size:28px;margin-bottom:16px}
+  .personal .line{min-height:44px;padding:10px 0}
+  .personal .pill.primary{margin-top:16px}
+  .personal .review .hero,.personal .submitted .hero,.personal .credit .hero,.personal .support .hero{display:none}
+  .personal #note:not(:empty){position:sticky;bottom:12px;box-shadow:0 4px 16px #382b220c}
+}
+
+.personal header{background:transparent;position:static}
+.personal a.logo{text-decoration:none;font-weight:850;letter-spacing:-.035em}
+.personal .hero cardo-card{max-width:390px;margin:12px auto 24px}
+.personal .hero p{max-width:39ch;margin:auto;color:var(--muted);text-align:center;text-wrap:balance}
+.personal label{display:block;margin-bottom:8px;font-weight:560}
+.personal #amount{font-size:20px;font-variant-numeric:tabular-nums}
+.personal #breakdown{margin:12px 0}
+.personal #breakdown .line:nth-child(3){border-top:1px solid var(--edge)}
+.personal #breakdown .line:last-child{color:var(--blue);background:var(--cardo-soft);padding-inline:12px;border-radius:10px}
+.personal #price{font-size:14px;line-height:1.5;color:var(--muted)}
+.personal #personal-estimate .pill{justify-content:center}
+@media(max-width:760px){
+  .personal #content .hero{padding:0}
+  .personal .hero cardo-card{max-width:240px;margin:0 auto 10px}
+  .personal .hero p{font-size:13px}
+  .personal #breakdown .line{min-height:38px;padding-block:8px}
+}
