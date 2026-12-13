@@ -84,7 +84,7 @@ export function readPreview(response, expected, now, key = manager) {
   return verified(response,expected,now,key)
 }
 
-// No transport here. Only the isolated personal process can request an order.
+// No transport here. Executable orders must bind both destinations.
 export function readExecution(response,expected,now,key=manager) {
   valid(expected.dry===false && expected.destinationAsset===polygon &&
     expected.depositType==='ORIGIN_CHAIN' && expected.refundType==='ORIGIN_CHAIN' &&
@@ -100,7 +100,10 @@ function verified(response, expected, now, key) {
     const dest=destinations.find(d=>d.id===expected.destinationAsset)
     valid(expected.swapType === 'EXACT_OUTPUT' && dest && expected.originAsset === ada)
     valid(Object.entries(expected).every(([k, v]) => echo[k] === v))
-    const extras = { depositMode: 'SIMPLE', confidentiality: 'public', insured: false }
+    // 1Click can echo absent routing fields as null. The SDK omits them
+    // from the signed payload. Never accept an actual alternate recipient.
+    const extras = { depositMode: 'SIMPLE', confidentiality: 'public', insured: false,
+      virtualChainRecipient:null,virtualChainRefundRecipient:null,referral:null }
     valid(Object.keys(echo).every(k => Object.hasOwn(expected, k) ||
       (Object.hasOwn(extras,k) && echo[k] === extras[k]) ||
       (k === 'appFees' && Array.isArray(echo.appFees) && echo.appFees.length === 0)))

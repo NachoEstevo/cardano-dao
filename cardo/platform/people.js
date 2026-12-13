@@ -2,7 +2,6 @@ import { randomUUID, randomBytes } from 'node:crypto'
 import { allowed, check, found, label } from './errors.js'
 import { usd } from './amounts.js'
 import { audit } from './db.js'
-import { openBudget } from './budget.js'
 
 export function memberCan(member, ...roles) {
   return member.status !== 'removed' && roles.some(role => member.roles.includes(role))
@@ -70,7 +69,10 @@ export async function enrollCompany(tx, action) {
   }
   // These decisions qualify synthetic workspaces for the isolated rehearsal only.
   const state = { submit:'review',approve:'eligible',reject:'restricted' }[action]
-  if(state==='eligible') await openBudget(tx)
+  if(state==='eligible') {
+    const { openBudget } = await import('./budget.js')
+    await openBudget(tx)
+  }
   await tx.run('UPDATE workspaces SET status=$2,version=version+1 WHERE id=$1',[space.id,state])
   await notify(tx,space.owner,`application:${space.version}`,'Company status changed to ' + state)
   return { id:space.id, state }

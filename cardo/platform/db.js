@@ -37,6 +37,16 @@ export async function migrate(config, password=randomBytes(32).toString('hex')) 
 
 export function database(config, max = 8) {
   check(config.user === 'kado_app' && config.database === 'kado_lab' && config.host === '127.0.0.1', 'wrong_database')
+  return connect(config,max)
+}
+
+export function planningDatabase(password) {
+  check(typeof password==='string' && /^[a-f0-9]{64}$/.test(password),'wrong_database')
+  return connect({host:'cardo-db.railway.internal',port:5432,database:'cardo',user:'kado_app',
+    password,connectionTimeoutMillis:4500,application_name:'cardo-web'},8)
+}
+
+function connect(config, max) {
   const pool = new pg.Pool({ ...config, max, idleTimeoutMillis: 10000 })
   pool.on('error', () => console.error('Cardo database connection lost'))
   async function transaction(scope, fn) {

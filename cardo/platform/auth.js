@@ -4,7 +4,6 @@ import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthe
 import { allowed, check, label, Problem } from './errors.js'
 import { hash, token } from './db.js'
 import { insertPerson } from './people.js'
-import { provisionTestFunds } from './simulator.js'
 
 export async function openSession(db, person, previous) {
   const secret = token()
@@ -80,7 +79,7 @@ export async function verifyHolder(tx,origin,challenge,response,expectedActor) {
   return key.person
 }
 
-export async function finishPasskey(db, origin, nonce, cookie, response) {
+export async function finishPasskey(db, origin, nonce, cookie, response, initialize) {
   const pending = await db.transaction({}, tx => tx.one(
     'DELETE FROM challenges WHERE digest=$1 AND expires>now() RETURNING *',[hash(nonce || '')]))
   check(pending && ['register','login'].includes(pending.ceremony),'challenge_expired','Start sign-in again.',401)
@@ -92,7 +91,7 @@ export async function finishPasskey(db, origin, nonce, cookie, response) {
       allowed(proof.verified && proof.registrationInfo.userVerified)
       const { id, publicKey, counter, transports } = proof.registrationInfo.credential
       const profile = await insertPerson(tx,pending.identity.name,null,pending.identity.id)
-      await provisionTestFunds({ ...tx,workspace:profile.personal })
+      if (initialize) await initialize({ ...tx,workspace:profile.personal })
       await tx.run('INSERT INTO passkeys(id,person,key_bytes,counter,transports) VALUES($1,$2,$3,$4,$5)',
         [id,profile.id,Buffer.from(publicKey),counter,transports || []])
       return profile.id

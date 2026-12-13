@@ -71,9 +71,26 @@ export function routeRequest(gross,owner,recipient,now) {
 }
 
 export async function requestOrder(gross,owner,recipient,read=json) {
+  return pricedOrder(routeRequest(gross,owner,recipient,Date.now()),read)
+}
+
+// An issuer invoice is denominated in micro-USDT. Keep its exact amount,
+// even when the on-chain price has more than two decimal places.
+export function invoiceRequest(units,owner,recipient,now) {
+  // The $5 minimum applies to gross USD. Our adapter allows a 1% price
+  // difference, so the exact signed output may be as low as 4.95 USDT.
+  check(Number.isSafeInteger(units) && units>=4_950_000 && units<=10_000_000_000,'invalid_invoice')
+  const route=routeRequest(Math.max(500,Math.floor(units/10000)),owner,recipient,now)
+  return {...route,amount:String(units)}
+}
+
+export async function requestInvoiceOrder(units,owner,recipient,read=json) {
+  return pricedOrder(invoiceRequest(units,owner,recipient,Date.now()),read)
+}
+
+async function pricedOrder(request,read) {
   const candidates=priceCandidates(await read(near+'tokens'))
   check(candidates.some(t=>t.id===polygon && t.available),'route_unavailable')
-  const request=routeRequest(gross,owner,recipient,Date.now())
   const response=await read(near+'quote',request)
   const order=readExecution(response,request,Date.now())
   checkAddress(order.address,'Mainnet')

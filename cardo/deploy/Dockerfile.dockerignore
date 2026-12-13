@@ -31,6 +31,7 @@
 !platform/expenses.js
 !platform/funding.js
 !platform/http.js
+!platform/http-shared.js
 !platform/issuer-http.js
 !platform/issuer-records.js
 !platform/issuer-rehearsal.js

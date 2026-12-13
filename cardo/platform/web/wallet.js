@@ -44,6 +44,10 @@ export function decodeBalance(value,network,cbor=globalThis.CBOR) {
 }
 
 export async function walletBalance(id,wallets=globalThis.cardano) {
+  return (await openWallet(id,wallets)).balance
+}
+
+export async function openWallet(id,wallets=globalThis.cardano) {
   if(!['lace','eternl'].includes(id) || !wallets?.[id]?.enable)
     throw Error('Open this page in a browser with the wallet extension.')
   try {
@@ -51,7 +55,7 @@ export async function walletBalance(id,wallets=globalThis.cardano) {
     const network=await wallet.getNetworkId()
     const value=await wallet.getBalance()
     valid(network===await wallet.getNetworkId())
-    return decodeBalance(value,network)
+    return {balance:decodeBalance(value,network),wallet}
   } catch {
     throw Error('Wallet unavailable. Check the connection and selected network.')
   }
