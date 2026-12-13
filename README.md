@@ -1,8 +1,21 @@
 # Cardo
 
-Cardo is a test environment for personal and company cards. A cardholder
-can inspect funding costs. A team can require approval and cap how much
-employees can load in a period.
+Cardo lets a cardholder estimate funding costs and track a purchase.
+Companies can set employee limits, require a second approval and match
+the funding order to a receipt. The product runs with test funds.
+
+[NachoEstevo](https://github.com/NachoEstevo) and
+[MauroProto](https://github.com/MauroProto) built Cardo. See the
+[Cardo pitch (PDF)](cardo/docs/cardo-pitch.pdf), [monthly model](cardo/docs/pitch.md)
+and [team credits](docs/cardo-credits.md). The model tests a $129 monthly
+subscription for ten active cardholders. Actual pricing and demand remain open.
+
+The card policy, spending controls and receipt checks build on the team's
+earlier landing and payment experiments. Those experiments predate the event.
+The original [Cardao Build application](#cardao-build), [pitch](pitch.pdf)
+and deployment records remain available separately.
+
+[![Cardo checks](https://github.com/NachoEstevo/cardano-dao/actions/workflows/cardo.yml/badge.svg)](https://github.com/NachoEstevo/cardano-dao/actions/workflows/cardo.yml)
 
 ## Try the complete card flow
 
@@ -52,9 +65,12 @@ gross top-up from sample fees and requests a signed, dry NEAR 1Click price.
 If pricing fails, only the fee example remains. No wallet, issuer account or
 real funds are needed. Type **stop** in the terminal to quit.
 
-Run the following checks from the repository root.
+## Verify the card funding policy
 
-[Check the funding policy](cardo/cardano/treasury/README.md) · [Team and component credits](docs/cardo-credits.md) · [Cardao Build](#cardao-build)
+Run the checks from the repository root. The [Aiken validator](cardo/cardano/treasury/validators/treasury.ak)
+uses ContractsLibrary v0.1.0 to check who authorized the release. The
+[team's tests](cardo/cardano/treasury/validators/treasury.test.ak) cover
+signers, recipients, limits, expiry, pause and recovery.
 
 ```sh
 aiken check -D cardo/cardano/treasury
@@ -65,6 +81,12 @@ to execute the compiled policy through Lucid and check the paired card
 and ledger results in the emulator. Cardo has no confirmed public
 deployment of its card funding policy. The earlier experiments and
 Cardao Build have separate Preprod records below.
+
+For the [full test suite](cardo/README.md#manual-setup-and-tests), run K51
+after the locked installs. The root `just build` and `just test` still cover
+Cardao Build, including its own Yaci integration. Run each local chain
+separately. Use `git rev-parse HEAD` to check the full commit under review
+and inspect both workflows on that commit.
 
 ## Earlier Preprod contracts
 
