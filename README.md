@@ -11,6 +11,7 @@ offers free estimates and a limited live checkout with real fees.
 The local walkthrough below uses simulated funds.
 
 **[View all 12 personal and business screens on GitHub](cardo/docs/screens.md)** ·
+[Read the three-page project brief (PDF)](cardo/docs/cardo-project-brief.pdf) ·
 [Run the interactive app](#try-the-complete-card-flow) ·
 [Set up the shared site](cardo/deploy/README.md)
 
