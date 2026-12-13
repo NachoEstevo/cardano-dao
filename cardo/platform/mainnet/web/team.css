@@ -1,0 +1,80 @@
+#account .intro{max-width:440px;margin:0 auto;padding:32px}
+#account .intro .round{width:56px;height:56px;background:var(--cardo-soft);color:var(--blue);margin-bottom:24px}
+#account .intro .round svg{width:28px;height:28px}
+#account .intro h2{font-size:28px}
+#account .intro>.pill{margin:24px 0 16px}
+#account .intro details{border-top:1px solid var(--edge)}
+#account .budget-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 24px}
+#account .budget-bar select{flex:1;min-width:132px;max-width:300px;height:44px;font-weight:550;background:white}
+#account .budget-bar .period{margin-left:auto}
+#account .budget-bar .circle{background:white}
+#account .budget-bar .circle:hover{background:var(--cardo-soft);color:var(--blue)}
+#account .budget-bar input,#account .budget-bar select{margin:0}
+#account .grid.company{gap:20px}
+#account>.tile+.grid,#account>.tile+.tile{margin-top:20px}
+#account .grid>.tile,#account .stack>.tile{margin-top:0}
+#account .grid>.stack{gap:20px}
+#account .budget-full{grid-column:1/-1}
+#account h2{margin:0}
+#account .dark{background:var(--blue);min-height:240px;padding:32px}
+#account .dark .display{margin:8px 0 0;font-size:clamp(36px,3.4vw,54px)}
+#account .dark .display+span{font-size:14px;margin-top:4px}
+#account .dark .actions{margin-top:28px;gap:8px}
+#account .dark .pill{padding:0 15px}
+#account .glass{color:white;background:#ffffff24}
+#account .glass:hover{background:#ffffff38}
+#account a.pill,#account a.link{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:600}
+#account a.pill{text-decoration:none}
+#account .budget{gap:10px}
+#account .budget>.line{min-height:0;padding:0;border:0}
+#account .budget progress{margin:8px 0}
+#account .budget details{border-top:1px solid var(--edge)}
+#account .budget small{margin-top:0}
+#account .budget-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px}
+#account .budget-row small{margin:3px 0 0}
+#account .budget-row>.end{display:grid;gap:4px;justify-items:end}
+#account .budget-row>.round{color:var(--blue);background:var(--cardo-soft)}
+#account .budget-row+details,#account .budget-row+.line{margin-top:12px}
+#account .budget-empty{display:grid;justify-items:center;gap:12px;text-align:center;padding:36px 8px;color:var(--muted)}
+#account .budget-empty .round{width:52px;height:52px}
+#account .budget-empty .icon{width:24px;height:24px}
+#account .entry{padding:16px 0;border-top:1px solid var(--edge)}
+#account .entry:last-child{padding-bottom:0}
+#account .entry .pair{margin-top:12px}
+#account .entry .pair button{flex:1}
+#account [data-do=remove]{color:var(--red)}
+#account details+details{border-top:1px solid var(--edge)}
+#account summary{cursor:pointer;font-size:14px;font-weight:600;line-height:1.4;padding:14px 0;color:var(--blue)}
+#account details[open]{padding-bottom:12px}
+#account form+details{margin-top:12px}
+#account label{margin:14px 0 0;display:block}
+#account fieldset[data-limit]{margin:0;padding:0;min-width:0;border:none}
+#account .id{font-family:monospace;user-select:all}
+#account form input,#account form select{display:block;width:100%;font-size:16px;margin-top:6px}
+#account form small{margin-top:8px}
+@media(max-width:960px){
+  #account .grid.company,#account .grid>.stack{gap:16px}
+  #account .dark{padding:24px}
+  #account .dark .pill{padding:0 12px}
+}
+@media(max-width:760px){
+  #account .grid.company{grid-template-columns:minmax(0,1fr)}
+  #account .dark{min-height:204px}
+  #account .budget-bar{margin-bottom:16px}
+  #account .budget-bar select{max-width:none}
+  #account .budget-row{gap:8px}
+  #account .intro{padding:24px}
+}
+@media(max-width:560px){
+  #account .budget-bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto}
+  #account .budget-bar select{grid-column:1/-1;width:100%}
+  #account .budget-bar:has(.tag) select{grid-column:1/2}
+  #account .budget-bar .tag{grid-column:2/-1;justify-self:end}
+  #account .budget-bar .period{margin:0}
+  #account .budget-bar .period span{padding:0 10px}
+  #account .dark .actions{margin-top:20px}
+  #account .dark .pill{font-size:13px}
+  #account .dark .pill .icon{display:none}
+  #account .dark{padding:20px}
+  #account .budget-row>.round,#account .budget-row>.avatar{width:32px;height:32px}
+}

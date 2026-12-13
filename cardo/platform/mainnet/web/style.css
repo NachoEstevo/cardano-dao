@@ -1,0 +1,45 @@
+header a{text-decoration:none}
+#profile.pill{color:var(--blue)}
+#workspace span{max-width:min(35vw,230px)}
+#extra{display:none}
+.product-img [tail=""] .cardo-digits{display:none}
+#balances code{display:block;font-size:14px;line-height:1.5;padding:12px;background:var(--soft);border-radius:12px;user-select:all}
+#balances:empty,#balances:has(#holdings)+#providers,#quote:empty{display:none}
+#balances .link{padding:0 4px}
+#balances summary{cursor:pointer;font-size:14px;font-weight:600;line-height:1.4;padding:14px 0;color:var(--blue)}
+#balances .pair,#providers{gap:8px;flex-wrap:wrap}
+#providers button{flex:auto;margin:0}
+#block,#wallet small{margin-top:8px}
+#wallet a.link,.proof{display:inline-block;font-weight:550;color:var(--blue);padding:12px 0}
+#wallet .intro-copy{padding-block:36px}
+#help p{margin-top:12px;max-width:72ch;line-height:1.6}
+.estimate{display:grid;align-items:center;grid-template-columns:1fr minmax(336px,1fr);gap:20px}
+#price{display:grid;grid-template-columns:1fr auto;align-items:end;gap:12px}
+#price label{margin:0}
+#price .pill{min-height:48px}
+#quote{grid-column:1/-1}
+#quote b{font-size:24px;letter-spacing:-.04em}
+#feedback:not(:empty){position:sticky;bottom:16px;max-width:620px;margin:24px auto 0;padding:16px 24px;background:var(--ink);color:white;border-radius:16px;z-index:5}
+#feedback:empty{display:none}
+.inset{margin:8px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
+@media(min-width:1180px){
+  .content:has(.budget-bar) .page-heading{max-width:26%;min-height:44px}
+  #account .budget-bar{margin:-68px 0 24px 27%;justify-content:flex-end}
+  #account .budget-bar select{flex:0 1 200px}
+  #account .budget-bar .period{margin-left:0}
+}
+@media(max-width:950px){
+  #extra:not([hidden]){position:fixed;display:grid;grid-template-columns:1fr 1fr;z-index:4;bottom:calc(84px + env(safe-area-inset-bottom));right:12px;max-width:calc(100vw - 24px);padding:8px;box-shadow:0 4px 32px #17255025}
+  #extra button{gap:8px;padding-inline:12px;font-size:14px}
+  #feedback:not(:empty){bottom:calc(88px + env(safe-area-inset-bottom))}
+  #mobile button{padding:0;min-width:0}
+}
+@media(max-width:740px){
+  #wallet .intro-copy{padding-block:24px}
+  .estimate{grid-template-columns:1fr;gap:16px}
+  #price{gap:8px}
+  #price .pill,#profile.pill{padding:0 14px}
+  #workspace{padding:0 6px}
+  #mobile button{font-size:11px}
+  .content input,.content select{font-size:16px}
+}

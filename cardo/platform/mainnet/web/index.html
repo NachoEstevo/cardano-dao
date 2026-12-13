@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Cardo · Wallet, card and budgets</title>
+  <link rel="icon" href="/brand/cardo-symbol.svg">
+  <link rel="stylesheet" href="/cardo.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/checkout.css">
+  <link rel="stylesheet" href="/team.css">
+  <script src="/cardo-card.js" defer></script>
+  <script src="/decoder.js" defer></script>
+  <script src="/passkeys.js" defer></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="layout">
+  <header>
+    <div class="brand">
+      <a class="logo" href="/" aria-label="Cardo home">CARDO</a><span></span>
+      <button type="button" class="switch" id="workspace" data-route="teams">Overview</button>
+    </div>
+    <div class="user">
+      <button type="button" id="profile" class="pill" data-route="teams">Sign in</button>
+    </div>
+  </header>
+  <aside><div class="side-menu"><nav aria-label="Workspace" id="desktop"></nav></div></aside>
+  <main class="content" tabindex="-1">
+    <div class="page-heading"><h1 id="page-title">Wallet</h1></div>
+    <section id="wallet" hidden>
+      <div class="get-card">
+        <div class="product-img"><cardo-card angled tail=""></cardo-card></div>
+        <div class="intro-copy">
+          <h2>Cardano wallet</h2>
+          <div id="balances" aria-live="polite"></div>
+          <div class="pair" id="providers">
+            <button class="pill primary" data-wallet="lace">Connect Lace</button>
+            <button class="pill" data-wallet="eternl">Eternl</button>
+          </div>
+          <small id="block" role="status"></small>
+          <a class="link" href="#card">Add money to a card →</a>
+        </div>
+      </div>
+      <section class="tile estimate">
+        <div><h2>ADA to USDT</h2><small>NEAR 1Click · Estimate before Cardano fees</small></div>
+        <form id="price">
+          <label>USDT on Polygon<input name="amount" required inputmode="decimal" value="10" maxlength="8" autocomplete="off"></label>
+          <button class="pill primary" type="submit">Get quote</button>
+          <div id="quote" aria-live="polite"></div>
+        </form>
+      </section>
+    </section>
+    <section id="card" hidden></section>
+    <section id="teams" hidden>
+      <div id="account"></div>
+      <p id="feedback" tabindex="-1" role="status"></p>
+    </section>
+    <section id="help" class="stack" hidden>
+      <div class="tile">
+        <h2>How do I add money?</h2>
+        <p>Open <a href="#card" class="link">Cards</a> and choose an amount. Review the fees before creating an invoice. The issue fee buys the card. Top-ups add spending money.</p>
+        <p>With Lace, sign an ADA payment on Cardano Mainnet. NEAR converts it and sends USDT over Polygon to IZIPAY. Third-party deposits may be rejected. Receiving ADA in your own wallet does not load the card.</p>
+      </div>
+      <div class="tile">
+        <h2>Where is my payment?</h2>
+        <p>Check the original order in Cards. If you already sent funds, never pay again or reuse a deposit address. Check the payment status in <a href="https://izipay.me/clients/login.php" rel="noopener noreferrer" target="_blank" class="link">IZIPAY ↗</a> before retrying.</p>
+      </div>
+      <div class="tile">
+        <h2>What can my team do?</h2>
+        <p>Set a monthly budget, invite teammates and approve expense requests. Approvals track a budget. They don’t charge a card or give access to the issuer account.</p>
+      </div>
+    </section>
+    <noscript>Enable JavaScript to open Cardo.</noscript>
+  </main>
+  <nav id="mobile" class="mobile-nav" aria-label="Mobile"></nav>
+  <nav id="extra" class="tile" aria-label="More pages" hidden></nav>
+</div>
+</body>
+</html>

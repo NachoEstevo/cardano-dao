@@ -1,0 +1,39 @@
+import {readFileSync,mkdirSync,chownSync} from 'node:fs'
+import {privateServer} from './private-http.js'
+import {privateStore} from './private-store.js'
+import {createIssuer} from './issuer.js'
+import {purchase} from './purchase.js'
+import {mainnetRail} from './rail.js'
+
+const {RAILWAY_PUBLIC_DOMAIN,RAILWAY_VOLUME_MOUNT_PATH,NODE_ENV,CARDO_INTERNAL:token,CARDO_OWNER_HASH:owner,
+  CARDO_JOURNAL_KEY,IZIPAY_COMPANY:company,IZIPAY_API_KEY:key,IZIPAY_SECRET:secret}=process.env
+if(NODE_ENV!=='production'||RAILWAY_PUBLIC_DOMAIN||RAILWAY_VOLUME_MOUNT_PATH!=='/data')
+  throw Error('Private service requires persistent storage and no public domain.')
+process.umask(0o077)
+const dir='/data/orders'
+mkdirSync(dir,{recursive:true})
+if(process.getuid()===0){
+  chownSync(dir,1000,1000)
+  process.setgroups([])
+  process.setgid(1000)
+  process.setuid(1000)
+}
+const revision=readFileSync(new URL('../../revision.txt',import.meta.url),'utf8')
+const store=privateStore(dir+'/operator.sqlite',{owner,company,network:'Mainnet'},CARDO_JOURNAL_KEY)
+store.current()
+const issuer=createIssuer({key,secret,company,onReceipt:receipt=>{
+  const s=store.current()
+  if(s.phase!=='support'||!s.operation||s.receipt)throw Error('Unexpected receipt')
+  store.save(s,{receipt})
+}})
+// An actual, signed, non-mutating account check before accepting requests.
+try{await issuer.account()}catch(error){
+  console.error('Issuer account check failed',error.code??'unavailable')
+  process.exit(1)
+}
+const execute=purchase({store,issuer,rail:mainnetRail})
+const app=privateServer({token,owner,execute,revision})
+app.listen(8081,'::',()=>console.log('Private issuing ready',revision))
+function stop(){app.close(()=>store.close())}
+process.once('SIGTERM',stop)
+process.once('SIGINT',stop)

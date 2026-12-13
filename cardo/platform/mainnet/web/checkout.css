@@ -1,0 +1,43 @@
+#card .checkout-hero{position:sticky;top:100px}
+#card .checkout-step h2{margin-bottom:16px}
+#card .checkout-step p{margin-bottom:12px}
+#card .link .icon{width:16px}
+#card .entrance .pill{margin-top:24px}
+#card .checkout-step .line{gap:16px}
+#card .checkout-step .line b{min-width:0}
+#card .checkout-step label{display:block;margin-top:16px}
+#card .checkout-step small{margin-top:8px}
+#card .checkout-step label.checkout-consent{display:flex}
+#card .checkout-step form .wide{margin-top:20px}
+#card .checkout-hero cardo-card{display:block;margin:0 auto 24px}
+#card .checkout-hero cardo-card[tail=""] .cardo-digits{display:none}
+#card .checkout-hero .link{display:inline-flex;align-items:center;font-weight:550}
+#card [data-checkout="details"]{color:var(--blue);background:var(--cardo-soft)}
+#card [data-checkout="details"]:hover{background:#dce6ff}
+#card .privacy-note{text-align:center;margin:8px 0 16px}
+dialog.private-card{height:fit-content;margin:auto;padding:28px;border-radius:22px;width:min(414px,94vw)}
+dialog.private-card b{font:600 clamp(18px,5vw,23px)/1.4 Chivo,Arial,sans-serif;user-select:all;letter-spacing:.02em}
+dialog.private-card .private-number,dialog.private-card .pair{padding:16px 0;border-top:1px solid var(--edge)}
+dialog.private-card :is(.private-number,.pair) small{margin:0 0 4px}
+@media print{dialog.private-card{display:none!important}}
+#card summary{cursor:pointer;color:var(--blue);font-weight:600;font-size:14px;padding-block:12px}
+#card .line b{text-align:right}
+#card .pill{white-space:normal;line-height:1.35;padding-block:12px}
+#card a.pill{display:flex;justify-content:center;align-items:center;text-decoration:none;font-weight:600}
+#card .checkout-step p,#card .entrance p{color:var(--muted);line-height:1.5}
+#card .checkout-step code{display:block;margin-top:6px;padding:12px;background:var(--soft);font:13px/1.5 monospace;border-radius:12px;user-select:all;overflow-wrap:anywhere}
+#card .checkout-step details{margin-top:12px}
+#card .checkout-step summary{padding:12px 0;line-height:1.4}
+#card .checkout-notice:not(:empty){position:sticky;bottom:16px;max-width:520px;margin:16px auto 0;color:white;background:var(--ink);border-radius:16px;padding:16px 24px}
+#card .checkout-notice:empty{display:none}
+#card input:user-invalid{border-color:var(--red)}
+#card .checkout-consent{display:flex;align-items:center;gap:12px;font-size:14px;line-height:1.45;padding:12px;background:#fff5de;border-radius:12px;cursor:pointer}
+#card .checkout-consent input{width:20px;height:20px;flex:none;accent-color:var(--blue)}
+@media(max-width:950px){
+  #card .checkout-notice:not(:empty){bottom:calc(88px + env(safe-area-inset-bottom))}
+}
+@media(max-width:760px){
+  #card .checkout-hero{position:static}
+  #card .checkout-hero cardo-card{max-width:280px;margin-bottom:12px}
+  #card .checkout-hero .line{min-height:40px;padding:6px 0}
+}

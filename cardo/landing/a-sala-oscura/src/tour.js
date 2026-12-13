@@ -1,10 +1,10 @@
-// Only a standalone site or a cost-only preview needs recorded screens.
+// Recorded screens are separate from the signed-in application.
 export const screens = {
   personal: ['Cards', 'Funding', 'Transactions', 'Help'],
   business: ['Overview', 'Cards', 'People', 'Requests', 'Transactions', 'Treasury', 'Activity', 'Help']
 }
 
-export function initTour() {
+export function initTour({ live = false } = {}) {
   const dialog = document.createElement('dialog')
   dialog.className = 'screen-tour'
   dialog.setAttribute('aria-labelledby', 'tour-title')
@@ -39,6 +39,12 @@ export function initTour() {
       return
     }
     image.alt = select.selectedOptions[0].text + ' from the Cardo trial'
+    if (live) {
+      const link = dialog.querySelector('a')
+      const personal = slug.startsWith('personal-')
+      link.href = personal ? '/app#card' : '/app#teams'
+      link.textContent = personal ? 'Open Cards' : 'Open Overview'
+    }
     dialog.querySelector('source').srcset = './screens/' + slug + '-mobile.jpg'
     image.src = './screens/' + slug + '.jpg'
     if (!dialog.open) dialog.showModal()

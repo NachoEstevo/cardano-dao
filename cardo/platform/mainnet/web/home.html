@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cardo · Personal and business cards</title>
+  <meta name="description" content="Check live ADA prices, set team budgets and track expenses. Virtual cards are available by invitation.">
+  <meta name="theme-color" content="#0033ad">
+  <link rel="icon" href="/brand/cardo-symbol.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/newsreader-display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/chivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/cardo.css">
+  <link rel="stylesheet" href="/home.css">
+  <script src="/cardo-card.js" defer></script>
+  <script src="/ascent.js" defer></script>
+  <script type="module" src="/home-tour.js"></script>
+  <link rel="stylesheet" href="/base.css">
+</head>
+<body>
+  <a class="skip" href="#card">Skip to the card</a>
+
+  <main id="top">
+    <div class="cardo-home">
+      <section class="home-hero">
+        <cardo-ascent aria-hidden="true">
+          <picture>
+            <source media="(max-aspect-ratio: 5/7)" srcset="/media/valle-portrait.webp" width="1024" height="1536">
+            <source media="(max-aspect-ratio: 6/5)" srcset="/media/valle-tablet.webp" width="1374" height="1145">
+            <img src="/media/valle.webp" width="1774" height="887" fetchpriority="high" alt="">
+          </picture>
+          <div class="skyline">
+            <div class="sky-name"><span><b>c</b></span><span><b>a</b></span><span><b>r</b></span><span><b>d</b></span><span><b>o</b></span></div>
+          </div>
+          <div class="meadow"><i></i><i></i><i></i></div>
+        </cardo-ascent>
+        <div class="home-bar">
+          <a class="home-brand" href="#top" aria-label="Cardo, home">CARDO</a>
+          <nav class="home-links" aria-label="Sections">
+            <a href="#card">The card</a>
+            <a class="home-extra" href="#team">For teams</a>
+          </nav>
+          <a class="home-primary" href="/app">Open Cardo</a>
+        </div>
+        <a class="valley-link" href="#card">Cardano for teams</a>
+      </section>
+      <section class="home-options" id="card" aria-label="Virtual cards">
+        <figure class="card-mount"><cardo-card angled tail=""></cardo-card></figure>
+        <article class="home-copy">
+          <h1>Spending on<br>your terms.</h1>
+          <p>Check your wallet, get a live ADA quote and plan your next purchase. Virtual cards are available by invitation.</p>
+          <div class="home-actions">
+            <a class="home-primary" href="/app#card">Open card</a>
+            <a href="/app#teams">For business</a>
+          </div>
+        </article>
+        <div><h2>Personal</h2><p>Receive ADA in Lace or Eternl and check your ADA and USDCx balances.</p>
+          <a href="#screens/personal-cards">Preview personal screens</a></div>
+        <div><h2>Business</h2><p>Set a monthly limit for each teammate and review requests together.</p>
+          <a href="#screens/business-overview">Preview business screens</a></div>
+      </section>
+      <section class="home-team" id="team" aria-labelledby="team-title">
+        <h2 id="team-title">Team<br>budgets.</h2>
+        <div class="team-steps">
+          <details name="purchase" open><summary>Set limits <span>01</span></summary>
+            <p>Invite teammates by their Cardo ID and set monthly budgets in USD.</p></details>
+          <details name="purchase"><summary>Review requests <span>02</span></summary>
+            <p>Teammates request an amount. You decide what fits this month.</p></details>
+          <details name="purchase"><summary>Track expenses <span>03</span></summary>
+            <p>Record the final amount. Add a Cardano transaction to check its inclusion on Mainnet.</p></details>
+        </div>
+        <a class="team-action" href="/app#teams">Open teams</a>
+      </section>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-top">
+      <p class="foot-what"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#cardo-symbol"/></svg><span>Personal &amp; business</span></p>
+      <nav class="foot-links" aria-label="Footer">
+        <a href="#card">The card</a><a href="#team">For teams</a><a href="#top">Back to top ↑</a>
+      </nav>
+      <p class="foot-meta">© 2026 Cardo</p>
+    </div>
+    <p class="foot-word" aria-hidden="true">Cardo</p>
+  </footer>
+
+  <svg width="0" height="0" class="symbol-defs" aria-hidden="true">
+    <symbol id="cardo-symbol" viewBox="0 0 64 64" fill="none">
+      <path d="M39 50 H13 A7 7 0 0 1 6 43 V21 A7 7 0 0 1 13 14 H51 A7 7 0 0 1 58 21 V43 A7 7 0 0 1 51 50 H50" stroke="currentColor" stroke-width="5"/>
+      <rect x="42" y="43" width="5" height="14" fill="currentColor"/>
+    </symbol>
+  </svg>
+</body>
+</html>
