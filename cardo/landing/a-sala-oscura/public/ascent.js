@@ -155,7 +155,7 @@
         edge = flowerLine(photo)
       }
       const points = []
-      if (edge && photo.currentSrc.endsWith(wide ? photo.src : crop.source.srcset)) {
+      if (edge && photo.currentSrc === new URL(wide ? photo.src : crop.source.srcset, document.baseURI).href) {
         const sx = picture.offsetWidth / edge.length, sy = art.height / photo.naturalHeight
         const first = Math.max(0,Math.floor(edge.length / 2 - width * .62 / sx))
         for (let i = first; i < edge.length - first; i += 2) {

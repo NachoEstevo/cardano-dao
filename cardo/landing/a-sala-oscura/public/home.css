@@ -2,7 +2,7 @@
   font-family:Newsreader;
   font-weight:400;
   font-display:swap;
-  src:url(/fonts/newsreader-display.woff2) format('woff2');
+  src:url(./fonts/newsreader-display.woff2) format('woff2');
 }
 
 .cardo-home {
@@ -177,7 +177,7 @@ cardo-ascent::after {
   position:absolute;
   inset:0;
   background:currentColor;
-  mask:url(/brand/butterfly-fill.svg) center / contain no-repeat;
+  mask:url(./brand/butterfly-fill.svg) center / contain no-repeat;
   clip-path:inset(0 50% 0 0);
 }
 .meadow i::after {clip-path:inset(0 0 0 50%);--fold:-69deg}
@@ -415,7 +415,7 @@ cardo-ascent::after {
 }
 
 .home-team {
-  --scenery:url(/media/valle.webp);
+  --scenery:url(./media/valle.webp);
   --fade:clamp(86px,14svh,160px);
   --base:#10172a;
   display:grid;
@@ -516,7 +516,7 @@ cardo-ascent::after {
   }
 }
 @media(max-aspect-ratio:1/1) {
-  .home-team {--scenery:url(/media/valle-portrait.webp)}
+  .home-team {--scenery:url(./media/valle-portrait.webp)}
 }
 @media(max-width:740px) and (min-height:700px), (max-width:479px) {
   .home-team {

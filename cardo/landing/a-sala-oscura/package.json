@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 4301 --strictPort",
-    "build": "vite build",
+    "build": "vite build --base=./",
     "preview": "vite preview --host 127.0.0.1 --port 4301 --strictPort"
   },
   "dependencies": {

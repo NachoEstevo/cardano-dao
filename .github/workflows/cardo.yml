@@ -46,6 +46,7 @@ jobs:
         working-directory: cardo/landing/a-sala-oscura
         run: |
           npm run build
+          node --test test/site.test.js
           if grep -rEil 'localhost|127[.]0[.]0[.]1|KADO_APP_PORT|CARDO_PREVIEW' dist --include='*.js' --include='*.css' --include='*.html'; then
             echo "A local presenter URL reached the standalone build."
             exit 1
