@@ -2,6 +2,8 @@
 
 Use a personal card or manage an employee budget with a second approver. The trial runs on your computer with simulated money. The card issuer is a separate, optional sandbox.
 
+[Browse the 12 screens](docs/screens.md) or start the full trial below. **Open Cardo** opens the personal area. **For teams** opens the company area.
+
 For a shared rehearsal, follow the [VPS guide](deploy/README.md).
 The hosted trial uses the same cards, worker, spending controls and simulated funds.
 It stores test accounts in a private PostgreSQL volume.

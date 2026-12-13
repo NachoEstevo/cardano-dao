@@ -62,6 +62,7 @@
 !platform/web/index.html
 !platform/web/style.css
 !platform/web/app.js
+!platform/web/routes.js
 !platform/web/client.js
 !platform/web/dialogs.js
 !platform/web/money.js
@@ -76,6 +77,8 @@
 !landing/a-sala-oscura/index.html
 !landing/a-sala-oscura/src/demo.js
 !landing/a-sala-oscura/src/main.js
+!landing/a-sala-oscura/src/tour.js
+!landing/a-sala-oscura/vite.config.js
 !landing/a-sala-oscura/src/styles.css
 !landing/a-sala-oscura/public/ascent.js
 !landing/a-sala-oscura/public/cardo-card.js

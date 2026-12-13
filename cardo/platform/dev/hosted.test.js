@@ -81,6 +81,7 @@ test('only the configured host serves the landing and the app, with same-origin 
   }
   assert.match((await get('/app')).body,/src="\/app.js"/)
   assert.equal((await get('/app.js')).status,200)
+  assert.equal((await get('/routes.js')).status,200)
   assert.equal((await get('/app/')).headers.location,'/app')
   assert.equal((await get('/preview')).headers.location,'/preview/')
   const preview=await get('/preview/')

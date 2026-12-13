@@ -1,30 +1,35 @@
 import { initDemo } from './demo.js';
+import { initTour } from './tour.js';
 
 const hosted = import.meta.env.MODE === 'hosted';
-if (hosted || (import.meta.env.DEV && Number.isInteger(import.meta.env.KADO_APP_PORT))) {
-  const app = hosted ? '/app' : `http://localhost:${import.meta.env.KADO_APP_PORT}/`;
-  const personal = !hosted && import.meta.env.CARDO_PREVIEW;
-  for (const link of document.querySelectorAll('[data-open-app]')) {
-    link.href = app + (personal ? '' : '#personal');
-    link.textContent = personal ? 'Preview costs' : 'Open Cardo';
-  }
-  if (!personal) {
-    document.querySelector('[data-business]').href = app + '#business';
-    const dashboard = document.querySelector('[data-dashboard]');
-    dashboard.href = app + '#business';
-    dashboard.textContent = 'Explore the dashboard';
-  }
+const origin = import.meta.env.VITE_CARDO_ORIGIN;
+const local = import.meta.env.DEV && Number.isInteger(import.meta.env.KADO_APP_PORT);
+const previewOnly = local && import.meta.env.CARDO_PREVIEW;
+const app = local ? `http://localhost:${import.meta.env.KADO_APP_PORT}/` :
+  hosted ? '/app' : origin ? origin + '/app' : '';
+const interactive = app && !previewOnly;
+for (const link of document.querySelectorAll('[data-open-app]')) {
+  link.href = interactive ? app + '#personal' : previewOnly ? app : '#screens/personal-cards';
+  link.textContent = interactive ? 'Open Cardo' : previewOnly ? 'Preview costs' : 'View screens';
+}
+for (const link of document.querySelectorAll('[data-team-entry],[data-business],[data-dashboard]')) {
+  link.href = interactive ? app + '#business' : '#screens/business-overview';
+  if (link.hasAttribute('data-dashboard')) link.textContent = interactive ? 'Explore the dashboard' : 'View business screens';
 }
 
-if (hosted) {
-  const subscriptions = document.querySelector('a[href="#demo"]');
-  const costs = document.createElement('a');
-  costs.href = '/preview/';
-  costs.textContent = 'Preview costs';
-  subscriptions.before(costs);
-  subscriptions.textContent = 'Subscription demo';
-  document.querySelector('.foot-links').prepend(subscriptions);
+const subscriptions = document.querySelector('a[href="#demo"]');
+const personal = document.createElement('a');
+subscriptions.before(personal);
+if (interactive) {
+  personal.href = local ? new URL('/preview/', app).href : hosted ? '/preview/' : origin + '/preview/';
+  personal.textContent = 'Preview costs';
+} else {
+  personal.href = '#screens/personal-cards';
+  personal.textContent = 'View personal screens';
+  initTour();
 }
+subscriptions.textContent = 'Subscription demo';
+document.querySelector('.foot-links').prepend(subscriptions);
 
 const demo = document.querySelector('#demo');
 initDemo(demo);

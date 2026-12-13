@@ -51,7 +51,7 @@ jobs:
             echo "A local presenter URL reached the standalone build."
             exit 1
           fi
-      - run: node --test platform/dev/preview.test.js
+      - run: node --test platform/dev/preview.test.js platform/dev/routes.test.js
       - name: Check the independent funding proof command
         working-directory: .
         run: just -f cardo/justfile proof-cards

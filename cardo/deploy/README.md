@@ -15,6 +15,13 @@ or a private Koios key, use the [local Preprod command](../README.md).
 
 ## Start from the repository root
 
+Serve the entire trial at one origin. Point the proxy at the service below.
+Publishing only the landing's `dist/` directory gives visitors a recorded tour.
+On the full site, `/` shows **Open Cardo** and **For teams**. Check
+`/app#personal/cards`, `/app#business/people` and `/preview/` through the proxy.
+Each app link should retain its screen on refresh for a signed-in user with access.
+For an existing landing on a different domain, [connect it to the trial](../landing/a-sala-oscura/README.md#connect-a-separate-landing).
+
 Use a Linux host with Bash, OpenSSL, [Docker Engine](https://docs.docker.com/engine/install/)
 28 or newer, Docker Compose v2.24 or newer and BuildKit. The build needs access to
 GitHub, Docker Hub and npm. The Dockerfile pins Node 22, PostgreSQL is pinned in

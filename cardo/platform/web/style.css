@@ -36,6 +36,13 @@ b{font-weight:600}
 span,div,section,nav,main{min-width:0}
 small{display:block;color:var(--muted);font-size:13px;line-height:1.5;font-weight:440}
 .logo{white-space:nowrap;flex:none;color:var(--blue);display:inline-block;font:700 21px/1 Chivo,Arial,sans-serif;letter-spacing:-.06em}
+.cardo-home.account-entry .home-bar{position:static;height:76px;grid-template-columns:1fr auto auto}
+.account-entry .home-options{min-height:calc(90svh - 76px)}
+@media(max-width:740px){
+  .account-entry .home-options{min-height:0;padding-top:clamp(18px,6vh,44px)}
+  .account-entry .home-copy{margin-block:30px 0}
+  .account-entry .card-mount{max-width:min(68vw,39vh)}
+}
 .icon{width:21px;height:21px;flex:none}
 .pill,.circle,.profile,.switch,.switch-user,.link,.menu-item{min-height:44px;border-radius:11px;font-size:14px}
 .pill,.circle{background:var(--soft);padding:0 20px}

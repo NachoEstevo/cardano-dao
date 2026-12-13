@@ -2,6 +2,8 @@
 
 A cardholder can see the cost of adding money, load a test card and check what remains after a purchase. A finance team can ask for a second approval, set limits and match a funding order to a Cardano release.
 
+[See every personal and business screen](docs/screens.md) on GitHub. The guide also explains how to open the interactive trial and switch accounts on a phone.
+
 Run one command from the repository root with Node 22.13+, Aiken 1.1.24, just and Docker in Linux mode.
 
     just -f cardo/justfile present

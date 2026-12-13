@@ -17,7 +17,10 @@
 - **Shared trial.** On December 13 the team connected the landing, personal
   and company views, and the read-only Preprod check on one HTTPS site.
   The [VPS setup](../cardo/deploy/README.md) and block refresh reuse the
-  existing spending controls and issuer example. This work adds no new
+  existing spending controls and issuer example. The team also added direct
+  links to account screens, restored the selected screen on refresh and
+  recorded the [screen guide](../cardo/docs/screens.md) with synthetic data.
+  The guide shows the existing card features. This work adds no new
   on-chain deployment.
 - **Cardao Build.** The [original scaffold](https://github.com/NachoEstevo/cardano-dao/commit/7591688a7c2d3015789864d103da8a0ce448c7f2),
   campaign, club, member treasury, React frontend, MeshJS builders, testnet

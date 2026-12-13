@@ -40,6 +40,12 @@ for (const mode of recipes?['preprod','present']:['preview','preprod']) {
     if (trial) {
       assert.deepEqual(await health.json(),{mode:'trial',funds:'simulated',network:'emulator'})
       assert.match(await app.text(),/<title>Cardo<\/title>/)
+      assert.equal((await fetch(url+'/routes.js')).status,200)
+      assert.match(await (await fetch(url+'/preview/')).text(),/id="personal-estimate"/)
+      assert.deepEqual(await (await fetch(url+'/preview/health')).json(),{
+        mode:'preview',preprod:true,home:'http://127.0.0.1:4301/',wallet:false
+      })
+      assert.equal((await fetch(url+'/preview/session',{method:'POST'})).status,403)
     } else {
       assert.deepEqual(await health.json(),{mode:'preview',preprod:mode==='preprod',
         home:'http://127.0.0.1:4301/',wallet:mode==='preprod'})

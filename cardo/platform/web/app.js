@@ -1,5 +1,6 @@
 import { call, resetScope, passkey } from './client.js'
 import { welcome, shell, navigation } from './screens.js'
+import { readRoute, screenHash, accountFor } from './routes.js'
 import { action } from './dialogs.js'
 import { tariff } from '/amounts.js'
 import { field } from './money.js'
@@ -7,7 +8,7 @@ import { avatar, row, btn, iconBtn, line, cash, e, ico, title } from './ui.js'
 
 const root=document.querySelector('#app'), panel=document.querySelector('#panel'), notice=document.querySelector('#notice')
 let me,d,space,view,submit,month,toastTimer,hideTimer,poll
-let busy=false, secret=false, filters={}, rendered=''
+let busy=false, secret=false, filters={}, rendered='', pendingRoute=null
 
 function clearNotice() {
   clearTimeout(toastTimer)
@@ -55,11 +56,11 @@ function home() {
   me=d=space=view=month=null
   filters={}
   resetScope()
-  root.innerHTML=welcome(location.hash)
+  const route=readRoute(location.hash)
+  root.innerHTML=welcome(route?.kind)
   // The welcome screen mounts after the browser has handled the initial fragment.
-  if(location.hash==='#personal'||location.hash==='#business') {
-    root.querySelector('.home-copy').scrollIntoView({block:'center'})
-  } else if(welcomeSections.includes(location.hash)) document.getElementById(location.hash.slice(1)).scrollIntoView()
+  if(route) window.scrollTo(0,0)
+  else if(welcomeSections.includes(location.hash)) document.getElementById(location.hash.slice(1)).scrollIntoView()
 }
 
 function initialView(data) {
@@ -67,27 +68,26 @@ function initialView(data) {
   if(data.space.status!=='eligible'||data.rights.manage||data.rights.reports) return 'Overview'
   return data.rights.holder?'Cards':'Requests'
 }
-async function enter(preferred,company=false) {
+async function enter(preferred,route=null) {
   clearNotice()
   closePanel()
   resetScope()
   me=await call('/v1/me')
-  if(['#business','#personal',...welcomeSections].includes(location.hash)) history.replaceState(null,'',location.pathname+location.search)
-  if(company) preferred=me.spaces.find(s=>s.kind==='company')?.id
   if(!preferred) {
     try {
       const [actor,workspace]=JSON.parse(sessionStorage.getItem('kado.space')??'[]')
       if(actor===me.profile.id) preferred=workspace
     } catch {}
   }
-  const next=me.spaces.find(s=>s.id===preferred) ?? me.spaces.find(s=>s.kind==='personal')
+  const next=accountFor(me.spaces,preferred,route)
   resetScope(me.profile.id,next.id)
   space=next.id
   try { sessionStorage.setItem('kado.space',JSON.stringify([me.profile.id,space])) } catch {}
   filters={}
   month=''
-  view=null
+  view=route?.kind===next.kind ? route.page : null
   await render(true)
+  if(route?.kind==='company' && next.kind!=='company') await click('spaces')
 }
 function waitForWork() {
   clearTimeout(poll)
@@ -101,7 +101,7 @@ function query() {
   params.set('month',d.month)
   return '?'+params
 }
-async function render(scroll=false) {
+async function render(scroll=false,push=false) {
   clearTimeout(poll)
   const latest=await call('overview?month='+month)
   d=latest
@@ -109,6 +109,11 @@ async function render(scroll=false) {
   if(view==='Transactions'&&Object.keys(filters).length) d.activity=await call('transactions'+query())
   // Polling a pending block should not restart animations or steal focus.
   const markup=shell(me,d,view,filters)
+  const hash=screenHash(d.space.kind,view)
+  if(!pendingRoute && location.hash!==hash) {
+    if(push) history.pushState(null,'',hash)
+    else history.replaceState(null,'',hash)
+  }
   if(scroll || rendered!==markup) {
     root.innerHTML=markup
     rendered=markup
@@ -165,6 +170,11 @@ async function run(task) {
     if(submitButton) submitButton.disabled=false
     document.body.removeAttribute('aria-busy')
     busy=false
+    if(pendingRoute) {
+      const route=pendingRoute
+      pendingRoute=null
+      run(()=>enter(null,route))
+    }
   }
 }
 
@@ -187,15 +197,18 @@ async function click(key,id) {
       '<small>This demo uses simulated money. You can review the full cost before each payment.</small>'+
       btn('trial','Try a personal card','pill primary wide','arrow'))
     case 'business-trial':
-    case 'trial':
+    case 'trial': {
+      const kind=key==='business-trial'?'company':'personal'
+      const route=readRoute(location.hash)
       await call('/v1/trial',{})
-      return enter(null,key==='business-trial')
+      return enter(null,route?.kind===kind ? route : {kind})
+    }
     case 'register': return show('Create a passkey',field('name','Name',48)+
       '<small>Use a demo name. The passkey stays on this device or your keychain.</small>',
-    'Continue',async f=>{await passkey('register',f.name);await enter()})
+    'Continue',async f=>{await passkey('register',f.name);await enter(null,readRoute(location.hash))})
     case 'login':
       await passkey('login')
-      return enter()
+      return enter(null,readRoute(location.hash))
     case 'logout':
     case 'logout-all':
       await call('/v1/logout',{all:key==='logout-all'})
@@ -251,14 +264,14 @@ async function click(key,id) {
       view='Transactions'
       filters={spend:{state:'settled',kind:'purchase'},pending:{state:'pending',kind:'purchase'},
         refunds:{state:'settled',kind:'refund'},'card-fees':{state:'settled',kind:'fee'},missing:{receipt:'missing'}}[id]
-      return render(true)
+      return render(true,true)
     }
     case 'page':
       closePanel()
       view=id
       filters={}
       if(!['Overview','Transactions'].includes(view)) month=''
-      return render(true)
+      return render(true,true)
     case 'next':
       filters.before=id
       return render(true)
@@ -307,4 +320,11 @@ document.addEventListener('change',event=>{
     cap.closest('label').hidden=cap.disabled
   }
 })
-run(()=>enter(null,location.hash==='#business'))
+window.addEventListener('hashchange',()=>{
+  const route=readRoute(location.hash)
+  if(!route) return
+  // Let an outstanding write finish before we reset its request scope.
+  if(busy) pendingRoute=route
+  else run(()=>enter(null,route))
+})
+run(()=>enter(null,readRoute(location.hash)))

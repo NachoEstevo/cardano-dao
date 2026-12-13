@@ -1,12 +1,25 @@
 import { amount,cash,e,ico,btn,iconBtn,quick,logo,testBadge,avatar,subhead,empty,row,line,tag,requestRow,transactionRow,title,when,processing,paymentProgress } from './ui.js'
 
 export function welcome(entry='') {
-  const business=entry==='#business'
-  const personal=entry==='#personal'
-  const heading=business?'Team cards,<br>clear limits.':personal?'Your first<br>Cardo card.':'Spending on<br>your terms.'
-  const description=business?'Set monthly budgets, approve funding requests and review purchases with a simulated company.':
-    personal?'Create a virtual card, load $20 in test funds and track your first purchase. No wallet needed.':
-    'Try a virtual card on Cardano with test funds, or set a monthly budget for each teammate.'
+  if(entry) {
+    const business=entry==='company'
+    return `<main class="cardo-home account-entry">
+      <div class="home-bar">
+        <span class="home-brand">CARDO</span>
+        ${btn('login','Sign in','')}${btn('register','Create account','home-primary')}
+      </div>
+      <section class="home-options">
+        <figure class="card-mount"><cardo-card angled></cardo-card></figure>
+        <article class="home-copy">
+          <h1>${business?'Team cards,<br>clear limits.':'Your first<br>Cardo card.'}</h1>
+          <p>${business?'Open Orbit Studio to review requests, set limits and track team purchases.':
+            'Create a card, add test funds and track your first purchase.'} This trial uses simulated funds. No wallet needed.</p>
+          <div class="home-actions">${business?btn('business-trial','Try business','home-primary')+btn('trial','For personal use',''):
+            btn('trial','Try Cardo','home-primary')+btn('business-trial','For business','')}</div>
+        </article>
+      </section>
+    </main>`
+  }
   return `<main class="cardo-home">
     <section class="home-hero">
       <cardo-ascent aria-hidden="true">
@@ -33,10 +46,9 @@ export function welcome(entry='') {
     <section class="home-options" id="card" aria-label="Virtual cards">
       <figure class="card-mount"><cardo-card angled></cardo-card></figure>
       <article class="home-copy">
-        <h1>${heading}</h1>
-        <p>${description}</p>
-        <div class="home-actions">${business?btn('business-trial','Try business','home-primary')+btn('trial','For personal use',''):
-          btn('trial','Try Cardo','home-primary')+btn('business-trial','For business','')}</div>
+        <h1>Spending on<br>your terms.</h1>
+        <p>Try a virtual card on Cardano with test funds, or set a monthly budget for each teammate.</p>
+        <div class="home-actions">${btn('trial','Try Cardo','home-primary')+btn('business-trial','For business','')}</div>
       </article>
       <div><h2>Personal</h2><p>Check fees, add money and track your purchases in a private account.</p>
         ${btn('fees','Preview fees','')}</div>

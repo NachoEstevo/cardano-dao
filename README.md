@@ -4,6 +4,10 @@ Cardo lets a cardholder estimate funding costs and track a purchase.
 Companies can set employee limits, require a second approval and match
 the funding order to a receipt. The product runs with test funds.
 
+**[View all 12 personal and business screens on GitHub](cardo/docs/screens.md)** ·
+[Run the interactive app](#try-the-complete-card-flow) ·
+[Set up the shared site](cardo/deploy/README.md)
+
 [NachoEstevo](https://github.com/NachoEstevo) and
 [MauroProto](https://github.com/MauroProto) built Cardo. See the
 [Cardo pitch (PDF)](cardo/docs/cardo-pitch.pdf), [monthly model](cardo/docs/pitch.md)
@@ -26,6 +30,8 @@ engine. Run this command from the repository root.
 
 On Windows with PowerShell 7, you can skip installing just. Run
 `pwsh -NoProfile -File cardo/cardo.ps1 present` from the same directory.
+With npm alone, use `npm --prefix cardo run launch:present` with the same
+Node, Aiken and Docker prerequisites.
 
 Open [Cardo](http://127.0.0.1:4301/) and choose **Open Cardo → Try Cardo**.
 Use **Get card**, add $20 at the fixed rate and spend $8.99. Reload to
@@ -34,6 +40,11 @@ Compare $700 and $701 against the same funding limit. Expand **Cardano**
 to inspect the validator result. The trial uses PostgreSQL, a local
 Cardano emulator and simulated funds. It needs no wallet or issuer account.
 Use fictional data. Type **stop** before switching modes.
+
+Choose **For teams → Try business** to start directly in the company dashboard.
+On a phone, **More** opens the rest of the workspace menu. If the main button
+says **View screens**, you opened the standalone site. It shows sample screens.
+Use the full trial above to create cards, approve requests or save changes.
 
 For a shared demo, use the [VPS setup](cardo/deploy/README.md). It serves
 the landing, both card flows and the API on one protected HTTPS site.

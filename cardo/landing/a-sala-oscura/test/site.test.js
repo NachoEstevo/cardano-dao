@@ -3,11 +3,25 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
+import { screens } from '../src/tour.js'
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url))
 const at = path => readFileSync(join(root, path), 'utf8')
 const files = readdirSync(root, { recursive: true })
   .filter(path => statSync(join(root, path)).isFile())
+
+test('all twelve sample screens ship in desktop and mobile sizes', () => {
+  assert.equal(screens.personal.length, 4)
+  assert.equal(screens.business.length, 8)
+  for (const [area, pages] of Object.entries(screens)) {
+    for (const page of pages) {
+      for (const suffix of ['', '-mobile']) {
+        const path = join(root, 'screens', area + '-' + page.toLowerCase() + suffix + '.jpg')
+        assert.equal(readFileSync(path).readUInt16BE(0), 0xffd8, path)
+      }
+    }
+  }
+})
 
 test('the public build resolves every asset from a repository subdirectory', () => {
   const base = new URL('https://example.org/cardano-dao/')

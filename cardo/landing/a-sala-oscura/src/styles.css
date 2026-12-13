@@ -38,6 +38,29 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .skip { position: absolute; left: var(--m); top: -60px; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; z-index: 20; }
 .skip:focus { top: 16px; }
 
+/* A read-only tour on hosts without the trial server. */
+body:has(.screen-tour[open]) { overflow: hidden; }
+.screen-tour {
+  background: var(--cardo-paper); color: var(--cardo-ink); color-scheme: light;
+  padding: clamp(12px, 2vw, 26px); width: min(97vw, 1120px); max-width: 100%;
+  max-height: 97dvh; border: 0; border-radius: 20px; overscroll-behavior: contain;
+}
+.screen-tour::backdrop { background: rgb(6 16 40 / .78); }
+.tour-head, .tour-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tour-head h2 { font: 400 clamp(27px, 3vw, 38px)/1 Newsreader, Georgia, serif; letter-spacing: -.04em; }
+.tour-pages { justify-content: center; margin: 6px 0; }
+.screen-tour :is(select, button) {
+  font: 500 16px/1.2 var(--font); color: var(--cardo-blue); border: 1px solid #d9dde3;
+  background: white; border-radius: 12px; min-height: 44px; padding: 0 12px; cursor: pointer;
+}
+.tour-pages select { min-width: 0; width: min(70%, 300px); }
+.tour-pages button { font-size: 20px; min-width: 44px; }
+.screen-tour :focus-visible { outline-color: var(--cardo-blue); }
+.screen-tour p { font-size: 14px; text-align: center; text-wrap: balance; margin: 10px 0 14px; }
+.screen-tour a { color: var(--cardo-blue); text-decoration: underline; }
+.screen-tour img { margin: auto; max-height: 72dvh; width: auto; height: auto; border: 1px solid #d9dde3; border-radius: 12px; }
+@media(max-width: 660px) { .screen-tour img { max-height: none; } }
+
 /* ---------- pie: la marca a todo el ancho ---------- */
 .foot { padding: clamp(16px, 3svh, 36px) var(--m) 0; overflow: hidden; container-type: inline-size; }
 .foot-top { border-top: 1px solid rgb(245 251 255 / .2); padding-top: clamp(22px, 4svh, 52px); display: grid; grid-template-columns: 1fr auto auto; gap: 12px clamp(24px, 4vw, 56px); align-items: center; font-size: var(--step-small); color: var(--muted); }

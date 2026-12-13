@@ -79,7 +79,7 @@ try {
   worker.send({start:config,network})
   const [status]=await ready
   if (closing || !status?.ready) throw Error('Worker unavailable')
-  app=server(db,{network,onWork:()=>worker.send({work:true}),
+  app=server(db,{network,landing,onWork:()=>worker.send({work:true}),
     hostedOrigin:hosted ? process.env.CARDO_ORIGIN : undefined})
   app.listen(port,hosted?'0.0.0.0':'127.0.0.1')
   await once(app,'listening')

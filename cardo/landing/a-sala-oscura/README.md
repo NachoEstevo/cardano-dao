@@ -1,16 +1,40 @@
 # Cardo landing
 
+## Open the interactive app
+
+From this directory run `npm --prefix ../.. run launch:present` with Node.js 22.13+,
+Aiken 1.1.24 and a running Docker Linux engine. Open the printed landing URL.
+Choose **Open Cardo → Try Cardo** or **For teams → Try business**.
+See [all 12 screens](../../docs/screens.md) and the [VPS setup](../../deploy/README.md).
+
+## Build the standalone site
+
 Use Node.js 22.13 or later in this folder. Run `npm ci --ignore-scripts` and then run
 
     npm run build
     npm run preview
 
 The standalone site serves its fonts, valley artwork and interactive titanium card locally.
-The standalone build uses relative assets and links to the repository for setup.
+**View screens** and **For teams** open a recorded tour with sample data.
+The static site has no database. The images use relative URLs and load on demand.
 Run `node --test test/site.test.js` after the build to check the site under a URL prefix.
 The local presenter connects to the card app on your computer. The [VPS image](../../deploy/README.md)
 runs `npm run build:hosted` for a dedicated origin with the app at `/app` and the read-only cost preview at `/preview/`.
 The secondary subscription example uses fictitious merchants. Choose two months and advance twice to see the second renewal declined.
+
+## Connect a separate landing
+
+If the public landing has its own host, set `VITE_CARDO_ORIGIN` when building it.
+Use the HTTPS origin of the running, access-controlled trial. Replace the example
+domain with the real one. Omit the trailing slash, path, query and credentials.
+
+    VITE_CARDO_ORIGIN=https://cards.example.org npm run build
+
+Publish the resulting static site through your usual process. Check that
+**Open Cardo** opens `/app#personal`, **For teams** opens `/app#business`
+and **Preview costs** opens `/preview/` on the trial host. The browser navigates
+to the trial before signing in. App requests and cookies stay on that host.
+The single-origin VPS setup already provides these links and needs no extra setting.
 
 The team created the three valley illustrations with ImageGen. The card uses a canvas texture and CSS transforms.
 Use the arrow keys to rotate the card. Reduced motion keeps it still.
