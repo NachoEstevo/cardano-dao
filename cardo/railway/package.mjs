@@ -54,6 +54,7 @@ if (service==='db') {
   for (const file of ['ascent.js','cardo-card.js','cardo.css','home.css',
     'media/valle.webp','media/valle-portrait.webp','media/valle-tablet.webp',
     'brand/cardo-symbol.svg','brand/butterfly-fill.svg','brand/PHOSPHOR-LICENSE.txt',
+    'brand/favicon.svg','brand/favicon.ico','brand/apple-touch-icon.png',
     'fonts/chivo-latin.woff2','fonts/newsreader-display.woff2','fonts/OFL-Chivo.txt','fonts/OFL-Newsreader.txt'
   ]) await add(landing+'public/'+file)
   await writeFile(join(dir,'revision.txt'),hash.digest('hex'))

@@ -19,6 +19,15 @@ async function check(path,status=200,body) {
 }
 
 assert.deepEqual(await check('/health'),{status:'ok',network:'Mainnet',issuing:'private',transfers:'wallet',revision})
+for(const site of process.argv.includes('--brand')?[origin,'https://cardo.cash']:[origin]){
+  for(const [file,mime] of [['favicon.svg','image/svg+xml'],['favicon.ico','image/x-icon'],['apple-touch-icon.png','image/png']]){
+    const res=await fetch(site+'/'+file,{redirect:'error',signal:AbortSignal.timeout(10000)})
+    assert.equal(res.status,200,file)
+    assert.equal(res.headers.get('content-type'),mime)
+    const expected=await readFile(join(process.argv[2],'landing/a-sala-oscura/public/brand',file))
+    assert.ok(expected.equals(Buffer.from(await res.arrayBuffer())),file)
+  }
+}
 if(process.argv.includes('--brand')){
   const landing='https://cardo.cash',www='https://www.cardo.cash'
   for(const [url,status,location] of [[landing+'/',200],[www+'/',302,landing+'/'],

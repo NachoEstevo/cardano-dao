@@ -17,10 +17,11 @@ const brand='cardo.cash'
 const landingHosts=new Set([brand,'www.'+brand])
 const landing='../../landing/a-sala-oscura/'
 const types={html:'text/html',css:'text/css',js:'text/javascript',cjs:'text/javascript',woff2:'font/woff2',
-  webp:'image/webp',jpg:'image/jpeg',svg:'image/svg+xml',txt:'text/plain'}
+  webp:'image/webp',jpg:'image/jpeg',svg:'image/svg+xml',ico:'image/x-icon',png:'image/png',txt:'text/plain'}
 const landingAssets=[
   ['/','web/home.html'],['/base.css',landing+'src/styles.css'],
   ['/tour.js',landing+'src/tour.js'],['/home-tour.js','web/home-tour.js'],
+  ...['favicon.ico','favicon.svg','apple-touch-icon.png'].map(file=>['/'+file,landing+'public/brand/'+file]),
   ...screenFiles.map(file=>['/'+file,landing+'public/'+file]),
   ...['ascent.js','cardo-card.js','cardo.css','home.css','media/valle.webp','media/valle-portrait.webp',
     'media/valle-tablet.webp','fonts/chivo-latin.woff2','fonts/newsreader-display.woff2',

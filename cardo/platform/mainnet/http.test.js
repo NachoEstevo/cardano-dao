@@ -105,6 +105,15 @@ test('Branded hosts serve landing resources only and keep the production passkey
     '/fonts/chivo-latin.woff2','/media/valle.webp','/screens/business-overview.jpg','/brand/cardo-symbol.svg'])
     assert.equal((await send(path,null,apex)).status,200,path)
   assert.equal((await send('/app',null,app)).status,200)
+  for(const [name,type] of [['favicon.svg','image/svg+xml'],['favicon.ico','image/x-icon'],['apple-touch-icon.png','image/png']]){
+    for(const headers of [apex,app]){
+      const icon=await send('/'+name,null,headers)
+      assert.equal(icon.status,200)
+      assert.equal(icon.headers['content-type'],type)
+      assert.ok(icon.body.length>100)
+      assert.ok((await send(headers===app?'/app':'/',null,headers)).body.includes('href="/'+name+'"'))
+    }
+  }
   const login=await send('/api/auth/start',{mode:'login'},{...app,'X-Forwarded-Host':apex.host})
   assert.equal(login.status,200)
   assert.equal(login.body.rpId,rp)
