@@ -1,0 +1,27 @@
+# Cardo credits and scope
+
+[NachoEstevo](https://github.com/NachoEstevo) and
+[MauroProto](https://github.com/MauroProto) build the project.
+
+- **Earlier work.** The team began its subscription controls, reserve and
+  shared-wallet labs, and the first landing before the event. These are
+  pre-existing components. The team reports permission from the organizers
+  to reuse its prior work. This does not establish eligibility for an earlier
+  project or make reused features new.
+- **Card features.** The team's December 12–13 work includes the card funding
+  policy, personal and company spending controls, and the valley design.
+  These already existed in the team's development tree before their inclusion
+  here. Only functionality developed during the event is offered for review.
+  The two additional [policy tests](../cardo/cardano/treasury/validators/treasury.test.ak)
+  cover paused rollover and resuming without resetting spend.
+- **Cardao Build.** The [original scaffold](https://github.com/NachoEstevo/cardano-dao/commit/7591688a7c2d3015789864d103da8a0ce448c7f2),
+  campaign, club, member treasury, React frontend, MeshJS builders, testnet
+  records and [pitch](../pitch.pdf) belong to Cardao Build. Its
+  [credits](credits.md) and public transaction history remain available.
+  None of its addresses represents a Cardo card deployment.
+
+The [card policy](../cardo/cardano/treasury/validators/treasury.ak) calls
+[ContractsLibrary](https://github.com/input-output-hk/contracts-library)
+authorization in its signer check. The separate campaign implementation
+reads ContractsLibrary Settings when a campaign opens. Both pin the Aiken
+library at v0.1.0. Keep their build products independent.

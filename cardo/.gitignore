@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+node_modules/
+coverage/
+*.log
+*.sqlite
+*.sqlite-*
+*.dpapi
+*.skey
+*.vkey
+kado-preprod-respaldo*.json
+testigo.hex
+firmado.hex
+/cierre.json
+/recupero.json

@@ -1,3 +1,19 @@
+# Cardo
+
+Cardo is a test environment for personal and company cards. A cardholder
+can inspect funding costs. A team can require approval and cap how much
+employees can load in a period.
+
+[Check the funding policy](cardo/cardano/treasury/README.md) · [Team and component credits](docs/cardo-credits.md) · [Cardao Build](#cardao-build)
+
+```sh
+aiken check -D cardo/cardano/treasury
+```
+
+Use Aiken 1.1.24. This test runs locally. The Preprod addresses, app and
+pitch below belong to Cardao Build. No Cardo release policy deployment is
+claimed.
+
 # Cardao Build
 
 [![CI](https://github.com/NachoEstevo/cardano-dao/actions/workflows/ci.yml/badge.svg)](https://github.com/NachoEstevo/cardano-dao/actions/workflows/ci.yml)
