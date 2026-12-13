@@ -1,8 +1,14 @@
 # Cardo
 
-Cardo lets a cardholder estimate funding costs and track a purchase.
+**[Watch Cardo on YouTube](https://youtu.be/4VYPp-2YJIU)** ·
+[Download the 30-second launch video](cardo/docs/cardo-launch.mp4) ·
+[Open Cards](https://cardo-web-production.up.railway.app/app#card)
+
+Cardo lets a cardholder estimate the cost of a card and a top-up in ADA.
 Companies can set employee limits, require a second approval and match
-the funding order to a receipt. The product runs with test funds.
+the funding order to a receipt. The [hosted app](cardo/railway/README.md)
+offers free estimates and a limited live checkout with real fees.
+The local walkthrough below uses simulated funds.
 
 **[View all 12 personal and business screens on GitHub](cardo/docs/screens.md)** ·
 [Run the interactive app](#try-the-complete-card-flow) ·

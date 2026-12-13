@@ -1,5 +1,7 @@
 # Cardo
 
+[Watch Cardo on YouTube](https://youtu.be/4VYPp-2YJIU) · [Launch video (MP4)](docs/cardo-launch.mp4) · [Hosted app and fees](railway/README.md)
+
 Use a personal card or manage an employee budget with a second approver. The trial runs on your computer with simulated money. The card issuer is a separate, optional sandbox.
 
 [Browse the 12 screens](docs/screens.md) or start the full trial below. **Open Cardo** opens the personal area. **For teams** opens the company area.
