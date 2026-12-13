@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ledger } from './test-ledger.js'
-import { floor } from './protocol.js'
+import { floor,open,transition } from './protocol.js'
 import { releaseTestFunds } from './release.js'
 import { commitment,matchesRelease } from './proof.js'
 
 const ada=1_000_000n
 const intent='18'.repeat(32)
 const rejected=/failed script execution (Spend|Mint)/i
+
+test('Cardo treasury builders refuse Mainnet before constructing a transaction',()=>{
+  const live={config:()=>({network:'Mainnet'})}
+  assert.throws(()=>open(live,{},floor+1n,[]),assert.AssertionError)
+  assert.throws(()=>transition(live,{},null,{},[]),assert.AssertionError)
+})
 
 test('K30 K31 K32 K36 | Two distinct keys, competing spends, allowance rollover, pause, resume and recovery',async()=>{
   const vault=await ledger({company:true})

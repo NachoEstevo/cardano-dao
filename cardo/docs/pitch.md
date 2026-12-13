@@ -8,7 +8,7 @@
 
 A second person approves a $60 employee request. In the trial, $58.40 reaches the card. The order, the approval, the release and the card entry are separate records. The employee submits the expense and a reviewer checks it. A personal card has its own history. A lost top-up reply goes back to the same order for reconciliation.
 
-The [funding validator](../cardano/treasury/validators/treasury.ak) calls ContractsLibrary to check signer authority. In the local emulator, $300 of a $1,000 budget has been used. The same state allows $700 and blocks $701. The [node rehearsal](../cardano/yaci/README.md) checks Cardano test payments against a disposable chain. A Preprod read and a separate issuer sandbox cannot demonstrate a live conversion or purchase. The card funding contract has no verified public Preprod deployment. The [earlier contracts](validator-proof.md) have separate evidence.
+The [funding validator](../cardano/treasury/validators/treasury.ak) calls ContractsLibrary to check signer authority. In the local emulator, $300 of a $1,000 budget has been used. The same state allows $700 and blocks $701. The [node rehearsal](../cardano/yaci/README.md) checks Cardano test payments against a disposable chain. On [public Preprod](../../README.md#cardo-on-preprod), a personal treasury locked 8 tADA and released 2 tADA to the test wallet. The proof covers the funding policy. It does not demonstrate live conversion or an issuer purchase. The [earlier contracts](validator-proof.md) have separate evidence.
 
 ## What we would charge
 

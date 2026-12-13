@@ -91,7 +91,7 @@ function aligned(lucid,t) {
   return t
 }
 export function open(lucid,p,principal,signers) {
-  assert.ok(principal>floor && lucid.config().network==='Custom')
+  assert.ok(principal>floor && ['Custom','Preprod'].includes(lucid.config().network))
   const tx=lucid.newTx().collectFrom([p.seed]).attach.MintingPolicy(p.validator)
     .mintAssets({[p.unit]:1n},action(0))
   return continuation(lucid,required(tx,signers),p,
@@ -99,7 +99,7 @@ export function open(lucid,p,principal,signers) {
 }
 
 export function transition(lucid,p,utxo,step,signers) {
-  assert.equal(lucid.config().network,'Custom')
+  assert.ok(['Custom','Preprod'].includes(lucid.config().network))
   const s=read(p,utxo)
   const next={...s,revision:s.revision+1n}
   const principal=utxo.assets.lovelace

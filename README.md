@@ -1,128 +1,89 @@
 # Cardo
 
-**[Watch Cardo on YouTube](https://youtu.be/4VYPp-2YJIU)** ·
-[Download the 30-second launch video](cardo/docs/cardo-launch.mp4) ·
-[Open Cards](https://cardo-web-production.up.railway.app/app#card)
+**Cardo brings virtual cards to Cardano.** See what a card costs in ADA, set funding limits for your team and trace each approved top-up to a receipt.
 
-Cardo lets a cardholder estimate the cost of a card and a top-up in ADA.
-Companies can set employee limits, require a second approval and match
-the funding order to a receipt. The [hosted app](cardo/railway/README.md)
-offers free estimates and a limited live checkout with real fees.
-The local walkthrough below uses simulated funds.
+[Visit Cardo](https://www.cardo.cash) · [Open Cards](https://www.cardo.cash/app#card) · [Business walkthrough](https://www.cardo.cash/#screens/business-overview) · [Pitch deck](cardo/docs/cardo-pitch.pdf) · [Project brief](cardo/docs/cardo-project-brief.pdf)
 
-**[View all 12 personal and business screens on GitHub](cardo/docs/screens.md)** ·
-[Read the three-page project brief (PDF)](cardo/docs/cardo-project-brief.pdf) ·
-[Run the interactive app](#try-the-complete-card-flow) ·
-[Set up the shared site](cardo/deploy/README.md)
+[![Watch the Cardo launch video on YouTube](https://i.ytimg.com/vi/4VYPp-2YJIU/maxresdefault.jpg)](https://youtu.be/4VYPp-2YJIU)
 
-[NachoEstevo](https://github.com/NachoEstevo) and
-[MauroProto](https://github.com/MauroProto) built Cardo. See the
-[Cardo pitch (PDF)](cardo/docs/cardo-pitch.pdf), [monthly model](cardo/docs/pitch.md)
-and [team credits](docs/cardo-credits.md). The model tests a $129 monthly
-subscription for ten active cardholders. Actual pricing and demand remain open.
+[Watch on YouTube](https://youtu.be/4VYPp-2YJIU) · [Download the 30-second video (MP4)](cardo/docs/cardo-launch.mp4?raw=true)
 
-The card policy, spending controls and receipt checks build on the team's
-earlier landing and payment experiments. Those experiments predate the event.
-The original [Cardao Build application](#cardao-build), [pitch](pitch.pdf)
-and deployment records remain available separately.
+## Try Cardo
 
-[![Cardo checks](https://github.com/NachoEstevo/cardano-dao/actions/workflows/cardo.yml/badge.svg)](https://github.com/NachoEstevo/cardano-dao/actions/workflows/cardo.yml)
+**Personal cards.** Open [Cards](https://www.cardo.cash/app#card), enter a first top-up and choose **Preview cost in ADA**. Compare the one-time issue fee with the amount you can spend after fees. The preview requests live quotes without creating an invoice or moving funds. Live orders require an eligible account and incur real costs.
 
-## Try the complete card flow
+**Business accounts.** In the [Orbit Studio walkthrough](https://www.cardo.cash/#screens/business-overview), follow a funding request from the employee's limit to a second approval and a receipt. The screenshots use fictional accounts. The [local app](#run-cardo-locally) lets you switch roles and make changes.
 
-Use Node.js 22.13 or newer, Aiken 1.1.24, just and a running Docker Linux
-engine. Run this command from the repository root.
+[![Orbit Studio dashboard with available budget, requests and spending](cardo/landing/a-sala-oscura/public/screens/business-overview.jpg)](https://www.cardo.cash/#screens/business-overview)
 
-    just -f cardo/justfile present
+| Personal card | Funding requests | Transactions |
+| :---: | :---: | :---: |
+| [![Personal card and available balance](cardo/landing/a-sala-oscura/public/screens/personal-cards-mobile.jpg)](https://www.cardo.cash/#screens/personal-cards) | [![Requests awaiting team approval](cardo/landing/a-sala-oscura/public/screens/business-requests-mobile.jpg)](https://www.cardo.cash/#screens/business-requests) | [![Team expenses and receipts](cardo/landing/a-sala-oscura/public/screens/business-transactions-mobile.jpg)](https://www.cardo.cash/#screens/business-transactions) |
 
-On Windows with PowerShell 7, you can skip installing just. Run
-`pwsh -NoProfile -File cardo/cardo.ps1 present` from the same directory.
-With npm alone, use `npm --prefix cardo run launch:present` with the same
-Node, Aiken and Docker prerequisites.
+[All 12 screens](cardo/docs/screens.md) · [90-second walkthrough](cardo/docs/rehearsal.md) · [Hosted app and access](cardo/railway/README.md)
 
-Open [Cardo](http://127.0.0.1:4301/) and choose **Open Cardo → Try Cardo**.
-Use **Get card**, add $20 at the fixed rate and spend $8.99. Reload to
-check the $11.01 balance. Switch to **Orbit Studio → Check amount**.
-Compare $700 and $701 against the same funding limit. Expand **Cardano**
-to inspect the validator result. The trial uses PostgreSQL, a local
-Cardano emulator and simulated funds. It needs no wallet or issuer account.
-Use fictional data. Type **stop** before switching modes.
+## How Cardano fits
 
-Choose **For teams → Try business** to start directly in the company dashboard.
-On a phone, **More** opens the rest of the workspace menu. If the main button
-says **View screens**, you opened the standalone site. It shows sample screens.
-Use the full trial above to create cards, approve requests or save changes.
+Why does a $700 request pass while $701 fails? The [Aiken funding policy](cardo/cardano/treasury/validators/treasury.ak) checks the signer, destination, spending limit and expiry before funds leave the treasury. It uses [ContractsLibrary](https://github.com/input-output-hk/contracts-library) for authorization. The card issuer handles merchant payments.
 
-For a shared demo, use the [VPS setup](cardo/deploy/README.md). It serves
-the landing, both card flows and the API on one protected HTTPS site.
-**Preview costs** reads a Preprod block, requests a dry price estimate
-and lets you inspect a sample issuer statement without a wallet.
+The local walkthrough runs the policy in a Cardano emulator. The hosted dashboard tracks team budgets and approvals. A budget approval alone does not transfer money or issue a card.
 
-[90-second guide](cardo/docs/rehearsal.md) · [Company approvals and receipts](cardo/platform/README.md) · [Local node](cardo/cardano/yaci/README.md)
+## Run Cardo locally
 
-## Run Cardo on Preprod
-
-From a clean clone with Node.js 22.13 or later, npm and just, run
-
-    just -f cardo/justfile preprod
-
-For PowerShell 7 without just, use `pwsh -NoProfile -File cardo/cardo.ps1 preprod`.
-
-Open [the landing](http://127.0.0.1:4301/), select **Preview costs** and
-look for **Cardano Preprod**. The server checks a recent block with Koios.
-With Lace on Preprod, **Estimate fee with Lace** checks selected inputs
-and estimates the fee for a 2 tADA self-payment. The preview cannot sign,
-submit or create an issuer order. A price is an estimate, never a transfer.
-
-Public Koios works without a key. Optionally copy [the example](cardo/.env.example)
-to `cardo/.env.local` and supply your own Koios token. Keep it on the server.
-For a reproducible review without IZIPAY or Lace, follow the
-[fixture walkthrough](cardo/docs/personal-card.md). Open **Inspect an
-IZIPAY sandbox example** to reconcile a dated test statement with
-fictional IDs. The statement stays separate from the current estimate.
-
-## Preview a personal card
-
-Use Node.js 22.13 or newer. From a clean checkout run
-
-    cd cardo
-    npm ci --prefix landing/a-sala-oscura --ignore-scripts
-    npm run personal
-
-Open [Cardo](http://127.0.0.1:4301/) and choose **Preview costs**. Enter a
-desired balance in USD and choose **Update estimate**. Cardo calculates the
-gross top-up from sample fees and requests a signed, dry NEAR 1Click price.
-If pricing fails, only the fee example remains. No wallet, issuer account or
-real funds are needed. Type **stop** in the terminal to quit.
-
-## Verify the card funding policy
-
-Run the checks from the repository root. The [Aiken validator](cardo/cardano/treasury/validators/treasury.ak)
-uses ContractsLibrary v0.1.0 to check who authorized the release. The
-[team's tests](cardo/cardano/treasury/validators/treasury.test.ak) cover
-signers, recipients, limits, expiry, pause and recovery.
+Run each command from the repository root. Use Node.js 22.13 or later, npm, Aiken 1.1.24 and Docker with Linux containers.
 
 ```sh
-aiken check -D cardo/cardano/treasury
+npm --prefix cardo run launch:present
 ```
 
-Use Aiken 1.1.24. With Docker running, use `just -f cardo/justfile proof-cards`
-to execute the compiled policy through Lucid and check the paired card
-and ledger results in the emulator. Cardo has no confirmed public
-deployment of its card funding policy. The earlier experiments and
-Cardao Build have separate Preprod records below.
+Open [the local site](http://127.0.0.1:4301/). The walkthrough uses PostgreSQL and simulated funds. You can try both paths without a wallet or issuer account.
 
-For the [full test suite](cardo/README.md#manual-setup-and-tests), run K51
-after the locked installs. The root `just build` and `just test` still cover
-Cardao Build, including its own Yaci integration. Run each local chain
-separately. Use `git rev-parse HEAD` to check the full commit under review
-and inspect both workflows on that commit.
+1. **Personal** — Choose **Open Cardo → Try Cardo**. Get a card, add $20 at the fixed rate and spend $8.99. Refresh to verify the $11.01 balance.
+2. **Business** — Switch to **Orbit Studio → Check amount**. Compare $700 with $701 and expand **Cardano** to inspect the validator result.
 
-## Earlier Preprod contracts
+Type `stop` in the terminal before switching modes. For a local Cardano node, see the [Yaci guide](cardo/cardano/yaci/README.md).
 
-The team used these scripts on Preprod before the event for subscription and shared-balance exercises. They are independent of the Cardo funding policy. The links open historical transactions. A spent output can still prove past execution. No test address here is a deposit destination.
+## Cardo on Preprod
 
-Run `just -f cardo/justfile proof` to build the earlier validators, read 22 public transactions through Koios and compare the derived addresses and policy IDs with the [registry](cardo/cardano/preprod-registry.json). This is read-only. A failed network check does not count as a verified result. [Evidence and limitations](cardo/docs/validator-proof.md).
+The personal treasury ran on public Cardano Preprod with one signer, a **2 tADA** limit per release and a **4 tADA** limit per 30-day window. The issuer handles live purchases separately.
+
+| Transaction | Block | Result |
+| --- | ---: | --- |
+| [Open treasury](https://preprod.cardanoscan.io/transaction/fc3050a78dc6a821a079adb0b38beb4769db8eda7bb7e108e48e2aedbed3dc41) | 5,525,205 | Locked 8 tADA and minted one `KadoTreasury` state token. |
+| [Release funds](https://preprod.cardanoscan.io/transaction/573345f66b26e2b25f31bf3c197ee09d2527dda80e5e60651c3abe3c27cbb386) | 5,525,208 | Returned 2 tADA to the test wallet. The same token and 6 tADA continued at the script. |
+
+**Script address** `addr_test1wzu4w4wjjpc68g2qz4t4u32x6uapk08lf40zg80qmtgs4jctjuvv3`
+
+**Minting policy ID** `b95755d29071a3a14015575e4546d73a1b3cff4d5e241de0dad10acb`
+
+### Verify both transactions
+
+From the repository root, build the validator and run the [read-only verifier](cardo/cardano/treasury/verify-preprod.mjs). It derives the policy from the compiled code and the opening parameters, then checks both transactions against Koios. No wallet, Docker or signing key is required.
+
+```sh
+npm ci --prefix cardo/cardano --ignore-scripts
+aiken build cardo/cardano/treasury
+node cardo/cardano/treasury/verify-preprod.mjs
+```
+
+[Validator evidence and limitations](cardo/docs/validator-proof.md)
+
+### Preview fees with Lace
+
+The read-only preview checks a recent Cardano Preprod block through Koios. With Lace on Preprod, you can estimate the network fee for a 2 tADA payment to your own wallet. The preview cannot sign, submit a transaction or place an issuer order.
+
+Run the preview with Node.js 22.13 or later and npm. Public Koios access works without a key. To use your own token, set `KOIOS_API_KEY` in `cardo/.env.local` as shown in [the example](cardo/.env.example). Keep the file private.
+
+```sh
+npm --prefix cardo run launch:preprod
+```
+
+Open [the local site](http://127.0.0.1:4301/), choose **Preview costs** and look for **Cardano Preprod**. Choose **Estimate fee with Lace** to check wallet inputs. The [personal card guide](cardo/docs/personal-card.md) also covers the sample issuer statement.
+
+<details>
+<summary>Earlier Preprod experiments · script addresses, policies and receipts</summary>
+
+These historical contracts cover subscription reserves and shared balances. They predate the event and are independent of the current card funding policy. Never send funds to these addresses.
 
 | Contract and receipt | Preprod script address | Minting policy ID |
 | --- | --- | --- |
@@ -135,193 +96,25 @@ Run `just -f cardo/justfile proof` to build the earlier validators, read 22 publ
 | [Shared pool](https://preprod.cardanoscan.io/transaction/b2ceaf4c75632c4f91cb4a819446514df0edd97f6dde99e028d224b300187915) | `addr_test1wzgtryqzr5n248fmx4rjpxtyac5unq5ela5t2yyyygnmgcgjhm050` | `90b190021d26aa9d3b3547209964ee29c98299ff68b510842227b461` |
 | [Payment hold](https://preprod.cardanoscan.io/transaction/a7dde42b6129bd2dae56980f8ea1cda55b11786ec2ce913cd170a4b2dc0d6b90) | `addr_test1wp83yjduqwtt8hpvx77lw9pacqajum7pl8t2ss7tvr7ftps0eluyd` | Spend only |
 
-# Cardao Build
+With `just` and Aiken installed, run `just -f cardo/justfile proof` to compare the earlier scripts with the [registry](cardo/cardano/preprod-registry.json) and read 22 historical transactions through Koios. [Evidence and limitations](cardo/docs/validator-proof.md)
 
-[![CI](https://github.com/NachoEstevo/cardano-dao/actions/workflows/ci.yml/badge.svg)](https://github.com/NachoEstevo/cardano-dao/actions/workflows/ci.yml)
+</details>
 
-Cardao Build lets a Cardano community fund software one milestone at a time.
-Contributors buy units in a campaign. Named approvers authorize payments to the
-developer as work is delivered. If the funding deadline passes before all
-units sell, or a funded milestone expires unpaid, anyone can return every
-contributor's unspent share in one transaction.
+## Verify the funding policy
 
-**[See where 1,000 tADA went](https://rally-cardano-preprod.vercel.app/#/campaign/27e0ee0b3a624aaf5e6fdda354f032205b0788a7f66220b127c8061fdc6cb258).**
-Two backers approved the first delivery. After the next deadline, a different
-wallet returned their remaining funds. Open the receipt without a wallet to
-check the payment, evidence, signatures and refund.
-
-[Replay the five transactions](docs/milestone-preprod.md) · [Full refund example](docs/four-wallet-preprod.md) · [Deployment registry](off-chain/src/deployments.ts)
-
-**[Did the developer agree to the job?](https://rally-cardano-preprod.vercel.app/#/campaign/e714c41bd7c33788d66633c3ba082d0c3f929aafee0cb85728f19dbdede1981d)**
-Four keys signed the launch before anyone contributed. Both buyers had to
-approve the delivery again for the developer to collect 98 tADA. A fifth
-wallet paid the network fee. [Check all five roles](docs/joint-launch-preprod.md).
-
-[Explore past projects and refunds](https://rally-cardano-preprod.vercel.app/#/history) to compare what each developer address received.
-The history includes an earlier test in which the team approved a broken
-evidence link and then returned the unpaid balance.
-
-**[Can a 75% backer spend alone?](https://rally-cardano-preprod.vercel.app/#/clubs)**
-Two teams paid for a reporting tool. The developer shared later sales with
-the backers. Compare [a vote by both members](https://rally-cardano-preprod.vercel.app/#/club/0e09be5afd76ad54a88395acebac5dd3b0d6d40868b73e9e4f5b749b75ec8908)
-with [a vote by the largest member alone](https://rally-cardano-preprod.vercel.app/#/club/52f7cff9626aa7d5c3a550a8f870a1ad68d585be52caf399dd3547528741ebfc).
-Both rounds settled on Preprod. Our team controlled the test wallets.
-[Follow the money and replay the two votes](docs/club-preprod.md).
-
-**[Run a service with the same team](https://rally-cardano-preprod.vercel.app/#/treasuries).**
-Two members deposited 100 tADA. A buyer paid 20 into the pool. A vote paid
-one reviewer 10. The larger member could not push through another 15 alone.
-[Check the final split](https://rally-cardano-preprod.vercel.app/#/treasury/d210499ab8f33bd766fb4c9d5509ba5f12aa99629add933b84ed415ec6ed73b6)
-or see [what happened when one member never joined](https://rally-cardano-preprod.vercel.app/#/treasury/91c2b8e40822ea0340118a79425d6479bacfecd636acec2d8a154bc1e945f638).
-The [five-wallet ledger](docs/treasury-preprod.md) accounts for every lovelace.
-
-**[What if a backer declines the delivery?](docs/venture-preprod.md)**
-In the new backer projects, only approving backers pay when the vote passes.
-They share later sales through the contract and may receive nothing.
-The Preprod checkpoint lists one confirmed refund and four open test projects.
-
-[Use the app](docs/using-the-app.md) · [Operate Preprod](docs/preprod.md) · [Campaign specification](spec/campaign.md) · [Project pitch (PDF)](pitch.pdf)
-
-[Release checklist, two-minute walkthrough and Mainnet gates](docs/release-plan.md)
-
-## Run the app locally
-
-Use Linux or WSL2 with Git, npm, Node.js 22.12 or later, Aiken v1.1.24 and
-`just` 1.37 or later. The CI workflow includes the pinned Linux toolchain.
-[Aiken download](https://github.com/aiken-lang/aiken/releases/tag/v1.1.24) · [Install just](https://just.systems/man/en/installation.html) · [CI setup](.github/workflows/ci.yml)
+Run the [validator tests](cardo/cardano/treasury/validators/treasury.test.ak) with Aiken. The second command also requires `just`, npm and Docker. It runs the compiled policy through Lucid and checks the card and ledger results together.
 
 ```sh
-git clone https://github.com/NachoEstevo/cardano-dao.git
-cd cardano-dao
-just -f frontend/Justfile preprod
+aiken check -D cardo/cardano/treasury
+just -f cardo/justfile proof-cards
 ```
 
-This command builds the validators and starts Vite on Preprod even if a local
-devnet is configured. Public Koios works without a key. To use another provider,
-copy [frontend/.env.example](frontend/.env.example) to `frontend/.env.local`
-and set either `DEMETER_API_KEY` or `BLOCKFROST_API_KEY` before starting Vite.
+[Full test suite](cardo/README.md#manual-setup-and-tests) · [Team approvals and receipts](cardo/platform/README.md) · [Cardo CI workflow](.github/workflows/cardo.yml)
 
-Open the local URL that Vite prints and select **See worked example**. Under
-**Follow the money**, switch between **Milestone 2 missed** and **All delivered**
-to see how the payments and refunds change. To connect Eternl or Lace, find your campaigns in
-**Dashboard** or follow a practice campaign, see the [wallet guide](docs/using-the-app.md).
+## Team and prior work
 
-## Cardano Preprod deployment
+Built by [NachoEstevo](https://github.com/NachoEstevo) and [MauroProto](https://github.com/MauroProto).
 
-Use test ada only. These contracts are unaudited. Compare the compiled hashes
-with the [deployment registry](off-chain/src/deployments.ts) before signing.
+The team began the landing page, subscription controls, reserve contracts and shared-wallet experiments before the hackathon. With permission to reuse that work, the team built the card funding policy, personal and business spending controls and integrated walkthrough during the event. Only work developed during the event is submitted for review.
 
-| Contract | Script address | Policy ID |
-| --- | --- | --- |
-| Campaign | `addr_test1wzfjw4lgk4z8yaths02k7yuady6pnvpc5zdkj3n4fnj8n7qss73e0` | `932757e8b54472757783d56f139d693419b038a09b6946754ce479f8` |
-| Backer club | `addr_test1wqvvlaumgdvdh3qc4a3wjulzje48sxafam9daf7ymna5spge8qkjx` | `18cff79b4358dbc418af62e973e2966a781ba9eecadea7c4dcfb4805` |
-| Member treasury | `addr_test1wrzjvfqaqlwvdm7h9k4y3nr0kkjmkny9znju4sux4ltfmegeazq08` | `c526241d07dcc6efd72daa48cc6fb5a5bb4c8514e5cac386afd69de5` |
-| Settings | `addr_test1wz2gvu0he06xw5xzsnujwu4hhang446es68d5j62yn9qfrsvl4z9l` | `948671f7cbf46750c284f92772b7bf668ad759868eda4b4a24ca048e` |
-
-The [campaign script](https://preprod.cardanoscan.io/transaction/78f039529fb5dc4ca56881fea9efc766f0cf45705745af77e2a00452c2f5fbe5),
-[club script](https://preprod.cardanoscan.io/transaction/88dba3f95da61f735111d57075de71b6435b88d89a8be7375fcb0ba169f43553),
-[treasury script](https://preprod.cardanoscan.io/transaction/8c03d5a1ad617f4d14ff7ed816db6114a32ba1d71a2cd598e4e54414cae0cf7a)
-and [original Settings output](https://preprod.cardanoscan.io/transaction/13b2e05fc00fc6dec3641f732f4704a1dc692408d3be92846ff682a74b173f02)
-are at output index 0. Each campaign, club or treasury has its own asset name. Never
-send funds directly to these addresses.
-
-## What happens after a team delivers
-
-The developer can open a [backer club](spec/club.md) between two milestone
-payments. The club reads the live campaign once. It copies the original funders
-and their weights without spending any project funds.
-
-Suppose a customer pays 100 tADA for a hosted installation. The developer
-receives 60 immediately. The club gets 40. Members can approve a single
-10 tADA expense. At least two keys representing more than half of all units
-must agree. After voting closes, anyone can distribute the balance to the
-original funders. No vote leaves all 40 for them. The expense is capped at
-25% of the treasury.
-
-Only purchases through the club count. A customer pays upfront and relies on
-the seller for delivery. The club grants no ownership or guaranteed income.
-The [transaction builders](off-chain/src/club-transactions.ts) are for Preprod
-and the local devnet. See the [limits and payout rules](spec/club.md).
-For an interactive test, open **Explore → Explore backer clubs**. To open a
-round, connect the developer wallet to a fully funded campaign with at
-least one paid and one pending milestone. [Wallet walkthrough](docs/using-the-app.md#backer-clubs)
-
-## Running a shared service
-
-Two to eight teams can open a separate [member treasury](spec/treasury.md).
-Each deposits an agreed amount. If anyone misses the funding deadline, any
-wallet can send the deposits back. Once everyone joins, the treasury can
-charge a fixed price for a service and pay invoices. Two keys representing
-more than half the units must approve each invoice. The group can spend at
-most a quarter of the original target per invoice and half in total. Each
-member can propose once. Members cannot exit early.
-
-After expiry any wallet can resolve the last invoice and distribute the
-balance. The founder gets a separate 15 tADA reserve back. The treasury
-uses ContractsLibrary Settings for admission, the DAO winner function for
-votes and the Smart Wallet spending limit predicate for payouts. It does
-not deploy the complete DAO or Smart Wallet validators. A key can represent
-the same person as another key. Delivery, identity and future sales depend
-on the participants. The group chooses its own end date. [Try a treasury](docs/using-the-app.md#member-treasuries)
-or [replay the two Preprod outcomes](docs/treasury-preprod.md).
-
-## How a campaign pays out
-
-Ana puts in 250 tADA and Bruno puts in 750 tADA. The first milestone pays
-300 tADA. At the campaign's 2% fee, the developer receives 294 tADA and the
-protocol receives 6 tADA. If the second milestone expires unpaid, the remaining
-700 tADA goes back to Ana and Bruno in proportion to their units.
-
-![The app shows the 1,000 tADA example after one paid milestone. Ana gets back 175 tADA and Bruno gets back 525 tADA.](docs/images/worked-example.png)
-
-| Stage | Who acts | What happens to the funds |
-| --- | --- | --- |
-| Creation | The sponsor sets the terms and supplies a reserve. | The contract fixes the goal, deadlines, developer, approvers and fee for the life of the campaign. |
-| Funding | Contributors buy units before the funding deadline. | Each position records its units and refund address. Contributions stay at the campaign address. |
-| Payment | Once all units sell, the required number of approvers sign for the next milestone before its deadline. | The contract pays the developer and any protocol fee. The final payment also returns the reserve to the sponsor. |
-| Refund | Anyone can submit a due refund. A quorum of approvers can authorize an early one. | One transaction returns each position's share of all unpaid milestones, returns the reserve to the sponsor and closes the campaign. |
-
-A campaign has one to four milestones and one to five approver keys. The
-developer's payment key cannot be an approver. Approvers judge the work.
-The contract enforces the payment terms. Every payout or refund needs someone
-to submit the transaction and cover its network fee.
-
-The default fee is 2% of approved milestone payments, with a contract maximum
-of 5%. A calculated fee below 2 ada is waived. Creation and refunds carry zero
-protocol fee. The [campaign specification](spec/campaign.md) covers the payout
-formula, time limits and trust assumptions. The [pitch](pitch.pdf) explains how
-the fee supports the project.
-
-## Build and test
-
-`just build` compiles the Aiken validator into `blueprint/plutus.json`, builds the
-MeshJS library and CLI, and bundles the React app. For the complete test run,
-install Yaci DevKit 0.12.0 using the [devnet guide](devnet/README.md), then run
-this from the repository root.
-
-```sh
-CARDANO_INIT_REQUIRE_DEVNET=1 just test
-```
-
-This runs the validator, off-chain and frontend tests, then exercises the
-protocol on a private Cardano chain. Requiring the devnet makes setup failures
-visible. A cold run may download node and indexer binaries.
-
-## Inside the repository
-
-| Component | Responsibility |
-| --- | --- |
-| [Aiken validator](on-chain/validators/campaign.ak) | Mints one token per campaign. That token identifies the output holding the reserve and contributions. The same validator enforces payments and refunds. |
-| [Club validator](on-chain/validators/club.ak) | Verifies the original campaign, splits each purchase, records votes and enforces the final distribution. |
-| [MeshJS library and CLI](off-chain/src/) | Read live campaign state, build transactions and verify the transaction body before co-signing. |
-| [React app](frontend/src/) | Connects to browser wallets, shows the proposed transfers and tracks a submitted transaction through confirmation. |
-| [Campaign specification](spec/campaign.md) | Defines the roles, fixed terms, transaction outputs and invariants shared by these components. |
-
-Cardao Build uses the `cardano-init` scaffold and ContractsLibrary Settings.
-The Settings owner can change the rules for future campaigns. Existing
-campaigns keep the terms recorded at creation.
-[Project origins, component versions and licenses](docs/credits.md)
-
-## Contributors
-
-[@NachoEstevo](https://github.com/NachoEstevo) and [@MauroProto](https://github.com/MauroProto).
+[Credits and scope](docs/cardo-credits.md) · [Business model and assumptions](cardo/docs/pitch.md)

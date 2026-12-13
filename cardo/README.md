@@ -60,6 +60,6 @@ These experiments predate the card product. Start them from `cardo/` after the i
 
 The first month counts toward subscription duration. A three-month term has two future renewals. These tools have their own storage keys, test merchants and settlement rules. A connected wallet on Preprod can sign test transactions in the individual reserve tools. Inspect only unless you have an authorized test wallet and intend to spend test funds. The default Cardo trial does not invoke these tools.
 
-[Team and scope](../docs/cardo-credits.md) · [Cardao Build](../README.md#cardao-build) · [Funding policy](cardano/treasury/README.md) · [Landing](landing/a-sala-oscura/README.md)
+[Team and scope](../docs/cardo-credits.md) · [Cardo on Preprod](../README.md#cardo-on-preprod) · [Funding policy](cardano/treasury/README.md) · [Landing](landing/a-sala-oscura/README.md)
 
 [Earlier module guide](cardano/README.md) · [Test boundaries](docs/seguridad-pruebas.md) · [Subscription walkthrough](docs/demo-90s.md)

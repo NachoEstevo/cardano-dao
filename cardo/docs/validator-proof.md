@@ -14,11 +14,11 @@ Look for the Aiken treasury result, the personal release and loading receipts, a
 
 For a local block producer and independent indexer use [Yaci](../cardano/yaci/README.md). The [observer](../cardano/treasury/yaci-proof.js) checks the opening, payment, deadline and recovery against the original order. The local chain is thrown away. A tADA self-payment with Lace proves control of the test wallet. A receipt from the simulated processor or IZIPAY sandbox is separate. Neither is evidence of a fiat conversion or live purchase.
 
-**Deployment status.** No Cardo funding policy ID or script address has been verified on public Preprod. Parameters include the seed and rules. A local build hash is insufficient. The [Cardao Build registry](../../off-chain/src/deployments.ts) only covers the earlier public application.
+**Public Preprod.** The [personal treasury](../../README.md#cardo-on-preprod) opened with 8 tADA in block 5,525,205 and released 2 tADA in block 5,525,208. The [verifier](../cardano/treasury/verify-preprod.mjs) derives the policy ID and address from the compiled validator, seed and rules. It checks the state token, script executions, recipient, amounts and updated allowance. This deployment uses one signer. Multi-party approvals are tested separately in the emulator.
 
 ## Read historical Preprod receipts
 
-The team used a separate set of contracts for subscription reserves and shared spending before the event. The addresses and policy IDs in the [README](../../README.md#earlier-preprod-contracts) are historical evidence. This reader cannot create a transaction. It requires Node, Aiken, just and internet access. It does not require Docker, a wallet or a card account.
+The team used a separate set of contracts for subscription reserves and shared spending before the event. The addresses and policy IDs in the [README](../../README.md#cardo-on-preprod) are historical evidence. This reader cannot create a transaction. It requires Node, Aiken, just and internet access. It does not require Docker, a wallet or a card account.
 
 ```sh
 just -f cardo/justfile proof

@@ -25,4 +25,4 @@ the same period cannot reset the amount already spent.
 This policy controls test ADA. It cannot verify a currency conversion,
 issuer credit or merchant payment. Its local blueprint stays here. The
 [member treasury](../../../spec/treasury.md) is a different contract.
-No Cardo funding address or policy ID has been verified on Preprod.
+The [public Preprod deployment](../../../README.md#cardo-on-preprod) includes the script address, policy ID and both receipts. Run [the verifier](verify-preprod.mjs) to check the opening and release without a wallet.
