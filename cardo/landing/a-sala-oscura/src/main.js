@@ -1,8 +1,9 @@
 import { initDemo } from './demo.js';
 
-if (import.meta.env.DEV && Number.isInteger(import.meta.env.KADO_APP_PORT)) {
-  const app = `http://localhost:${import.meta.env.KADO_APP_PORT}/`;
-  const personal = import.meta.env.CARDO_PREVIEW;
+const hosted = import.meta.env.MODE === 'hosted';
+if (hosted || (import.meta.env.DEV && Number.isInteger(import.meta.env.KADO_APP_PORT))) {
+  const app = hosted ? '/app' : `http://localhost:${import.meta.env.KADO_APP_PORT}/`;
+  const personal = !hosted && import.meta.env.CARDO_PREVIEW;
   for (const link of document.querySelectorAll('[data-open-app]')) {
     link.href = app + (personal ? '' : '#personal');
     link.textContent = personal ? 'Preview costs' : 'Open Cardo';

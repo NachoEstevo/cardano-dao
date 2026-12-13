@@ -44,7 +44,7 @@ export async function startPasskey(db, origin, { mode, name }) {
   const registering = mode === 'register'
   const identity = registering ? { id:randomUUID(), name:label(name,48) } : {}
   const options = registering
-    ? await generateRegistrationOptions({ rpID, rpName:'Cardo local', userName:identity.name + ' · ' + identity.id.slice(0,6),
+    ? await generateRegistrationOptions({ rpID, rpName:'Cardo', userName:identity.name + ' · ' + identity.id.slice(0,6),
       userID:Buffer.from(identity.id), userDisplayName:identity.name, attestationType:'none',
       authenticatorSelection:{ residentKey:'required', userVerification:'required' } })
     : await generateAuthenticationOptions({ rpID, userVerification:'required' })

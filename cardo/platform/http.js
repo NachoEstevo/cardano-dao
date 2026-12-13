@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { Problem, check, allowed } from './errors.js'
 import { logout, openSession, session, startPasskey, finishPasskey, changeTester } from './auth.js'
@@ -68,13 +69,34 @@ function limitCalls() {
   }
 }
 
-export function server(db, { onWork=()=>{}, network='emulator' }={}) {
+// A dedicated origin is operator configuration, never derived from proxy headers.
+function hostedFiles(origin) {
+  const site=new URL(origin)
+  if (site.protocol!=='https:' || site.origin!==origin || site.hostname.length>253 ||
+      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(site.hostname))
+    throw Error('Expected a canonical HTTPS site origin')
+
+  const dist='../landing/a-sala-oscura/dist/'
+  const index=readFileSync(new URL(dist+'index.html',import.meta.url),'utf8')
+  const routes=new Map(files)
+  routes.set('/app',files.get('/'))
+  routes.set('/',dist+'index.html')
+  routes.set('/brand/cardo-symbol.svg',files.get('/symbol.svg'))
+  for (const [,name] of index.matchAll(/(?:src|href)="\.\/(assets\/index-[\w-]+\.(?:js|css))"/g))
+    routes.set('/'+name,dist+name)
+  return routes
+}
+
+export function server(db, { onWork=()=>{}, network='emulator', hostedOrigin }={}) {
   if(!['emulator','yaci'].includes(network)) throw Error('Invalid test network')
+  const hosted=hostedOrigin!==undefined
+  if (hosted && network!=='emulator') throw Error('Hosted trials require simulated funds')
+  const routes=hosted ? hostedFiles(hostedOrigin) : files
   const limit=limitCalls()
   const app=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
     if(!app.listening) return res.writeHead(503,{Connection:'close'}).end()
     const trace=randomUUID()
-    const origin='http://localhost:'+app.address().port
+    const origin=hostedOrigin ?? 'http://localhost:'+app.address().port
     res.setHeader('Cache-Control','no-store')
     res.setHeader('X-Request-ID',trace)
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -87,11 +109,17 @@ export function server(db, { onWork=()=>{}, network='emulator' }={}) {
       const path=url.pathname
       const post=req.method==='POST'
       check(req.method==='GET'||post,'wrong_method',undefined,405)
-      if (!post && files.has(path)) {
-        const file=files.get(path)
+      if (!post && routes.has(path)) {
+        const file=routes.get(path)
         return reply(res,await readFile(new URL(file,import.meta.url)),200,types[file.split('.').pop()])
       }
-      if (path==='/health' && !post) return reply(res,{ mode:'trial',funds:'simulated',network })
+      if (path==='/health' && !post) {
+        if (hosted) {
+          try { await db.transaction({read:true},tx=>tx.one('SELECT 1')) }
+          catch { throw new Problem(503,'unavailable','Cardo is not ready.') }
+        }
+        return reply(res,{ mode:'trial',funds:'simulated',network })
+      }
       allowed(req.headers['x-kado-client']==='cards' && (!post || req.headers.origin===origin))
       const body=post ? await json(req,path.endsWith('/receipts') ? 2800000:65536) : {}
       const prior=cookie(req,sessionName)

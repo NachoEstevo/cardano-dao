@@ -1,0 +1,83 @@
+name: cardo-trial
+
+x-trial: &trial
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  network_mode: service:db
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+
+services:
+  db:
+    image: postgres:16.16-alpine@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297dac553ca1e5c299ebb3756b4857
+    restart: unless-stopped
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    environment:
+      POSTGRES_DB: kado_lab
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    secrets: [postgres]
+    volumes:
+      - data:/var/lib/postgresql/data
+    # The HTTP process shares this network namespace. Only HTTP reaches the host.
+    ports:
+      - target: 4192
+        host_ip: 127.0.0.1
+        published: "${CARDO_PORT:-4192}"
+        protocol: tcp
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres", "-d", "kado_lab"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *trial
+    depends_on:
+      db:
+        condition: service_healthy
+    # Read the host's private 0600 secret only in this one-shot job.
+    user: "0:0"
+    cap_add: [DAC_READ_SEARCH]
+    secrets: [postgres]
+    volumes:
+      - credentials:/run/cardo
+    command: ["node", "deploy/migrate.js"]
+
+  web:
+    <<: *trial
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    init: true
+    environment:
+      CARDO_ORIGIN: "${CARDO_ORIGIN:?Set the dedicated HTTPS origin for Cardo}"
+    volumes:
+      - credentials:/run/cardo:ro
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - |
+          require('node:http').get({host:'127.0.0.1',port:4192,path:'/health',
+            headers:{Host:new URL(process.env.CARDO_ORIGIN).host}},
+            res=>process.exit(res.statusCode===200?0:1)).on('error',()=>process.exit(1))
+      interval: 10s
+      start_period: 10s
+      retries: 5
+      timeout: 6s
+
+volumes:
+  data:
+  credentials:
+
+secrets:
+  postgres:
+    file: "${CARDO_SECRET_FILE:-./db.secret}"

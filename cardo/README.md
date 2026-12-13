@@ -2,6 +2,10 @@
 
 Use a personal card or manage an employee budget with a second approver. The trial runs on your computer with simulated money. The card issuer is a separate, optional sandbox.
 
+For a shared rehearsal, follow the [VPS guide](deploy/README.md).
+The hosted trial uses the same cards, worker, spending controls and simulated funds.
+It stores test accounts in a private PostgreSQL volume.
+
 ## Choose one entry point
 
 Run from the repository root. Use Node 22.13 or later and just. The app and contract tests use Aiken 1.1.24. The full trial needs a running Docker Linux engine. The launchers install dependencies from the component lockfiles using `npm ci --ignore-scripts`.

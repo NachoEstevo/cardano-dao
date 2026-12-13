@@ -182,12 +182,13 @@ export function initDemo(root) {
 
     monthTitle.textContent = MONTHS[s.month];
     const reason = (r) => why(r).replace(/\.$/, '');
-    months.innerHTML = s.history[s.month].map((r, i) => `
-      <li class="lg-row${!chosen && s.month > 0 ? ' is-new' : ''}" style="--i:${i}">
+    months.innerHTML = s.history[s.month].map(r => `
+      <li class="lg-row${!chosen && s.month > 0 ? ' is-new' : ''}">
         ${LOGO[r.logo]}<span class="lg-rn">${r.name}<small>${reason(r)}</small></span>
         <span class="lg-ra">${money(r.amt, false)}</span>
         <span class="lg-pill ${r.kind === 'blocked' ? 'is-blocked' : 'is-paid'}">${r.kind === 'blocked' ? 'Declined' : 'Paid'}</span>
       </li>`).join('');
+    Array.from(months.children).forEach((row, i) => row.style.setProperty('--i', i));
   }
 
   function backToStart() {

@@ -6,7 +6,10 @@ Use Node.js 22.13 or later in this folder. Run `npm ci --ignore-scripts` and the
     npm run preview
 
 The standalone site serves its fonts, valley artwork and interactive titanium card locally.
-The public build links to the repository for setup. Only the local presenter connects to a running card app.
+The standalone build uses relative assets and links to the repository for setup.
+Run `node --test test/site.test.js` after the build to check the site under a URL prefix.
+The local presenter connects to the card app on your computer. The [VPS image](../../deploy/README.md)
+runs `npm run build:hosted` for a dedicated origin with the app at `/app`.
 The secondary subscription example uses fictitious merchants. Choose two months and advance twice to see the second renewal declined.
 
 The team created the three valley illustrations with ImageGen. The card uses a canvas texture and CSS transforms.

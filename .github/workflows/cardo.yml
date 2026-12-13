@@ -56,3 +56,29 @@ jobs:
         working-directory: .
         run: just -f cardo/justfile proof-cards
       - run: npm run verify -- K51
+      - name: Verify the same-origin landing and HTTPS request checks
+        run: |
+          npm --prefix landing/a-sala-oscura run build:hosted
+          node --test landing/a-sala-oscura/test/site.test.js platform/dev/hosted.test.js
+
+  hosted-trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARDO_PROJECT: cardo-ci
+      CARDO_PORT: '4392'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.13.0'
+          package-manager-cache: false
+      - name: Build the trial containers on the runner and test two isolated sessions
+        run: |
+          bash deploy/trial.sh https://cards.test
+          node --test deploy/smoke.test.mjs
+      - name: Stop the runner's trial
+        if: always()
+        run: bash deploy/trial.sh https://cards.test stop

@@ -205,6 +205,7 @@ html:has(.demo[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .lg-pill { padding: 5px 10px; border-radius: 999px; font-size: 13px; background: var(--surface); }
 .lg-pill.is-blocked { background: var(--accent); color: var(--accent-ink); }
 .lg-row.is-new { animation: rowIn 520ms var(--ease) both; animation-delay: calc(var(--i) * 80ms); }
+.symbol-defs { position: absolute; }
 @keyframes rowIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 .nw { white-space: nowrap; }
 @media (max-width: 540px) {

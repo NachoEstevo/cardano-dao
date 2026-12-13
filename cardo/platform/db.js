@@ -6,7 +6,8 @@ import { check, found } from './errors.js'
 export const hash = value => createHash('sha256').update(value).digest('hex')
 export const token = () => randomBytes(32).toString('base64url')
 
-export async function migrate(config) {
+export async function migrate(config, password=randomBytes(32).toString('hex')) {
+  if (typeof password!=='string' || !/^[0-9a-f]{64}$/.test(password)) throw Error('Invalid app credential')
   if (config.host !== '127.0.0.1' || config.database !== 'kado_lab') throw Error('Expected isolated local database')
   const owner = new pg.Client(config)
   await owner.connect()
@@ -22,8 +23,7 @@ export async function migrate(config) {
         await owner.query('INSERT INTO migrations VALUES ($1,$2)', [name, hash(sql)])
       } else if (before.digest !== hash(sql)) throw Error('Migration checksum changed')
     }
-    const password = randomBytes(32).toString('hex')
-    // Local bootstrap only. The role name is fixed and the password is hex.
+    // The role name is fixed and the password is strictly 32 hex-encoded bytes.
     await owner.query(`ALTER ROLE kado_app LOGIN PASSWORD '${password}'`)
     await owner.query('COMMIT')
     return { ...config, user: 'kado_app', password }
