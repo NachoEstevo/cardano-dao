@@ -5,7 +5,8 @@ import { issuerRequest } from '../issuer-http.js'
 import { accountSummary, reference, topupBody, topupReceipt } from '../issuer-records.js'
 
 // Never silently apply a new tariff to an already confirmed purchase.
-const issue=1000,rateBps=250,polygon=10
+import { visa } from './rates.js'
+const {issue,rateBps,polygon}=visa
 const money=n=>usd(String(n),0)
 const onPolygon=n=>['polygon','matic'].includes(n)
 const live=data=>[undefined,false].includes(data?.sandbox)

@@ -100,7 +100,12 @@ test('Private HTTP gates checkout by method, path, service token and operator bi
     return JSON.parse(raw)
   }
   assert.deepEqual(await call('/health',200,'GET',{}),{status:'ok',revision:'local'})
+  await call('/capacity',403,'GET',{})
+  assert.deepEqual(await call('/capacity',200,'GET'),{accepting:false})
   await call('/view',403,'POST',{})
+  await call('/customer/view',403,'POST',headers)
+  await call('/customer/view',403,'POST',{...headers,'X-Cardo-Subject':secret()})
+  await call('/view',403,'POST',{...headers,'X-Cardo-Subject':secret()})
   await call('/issue',403,'POST',{...headers,Authorization:'Bearer '+secret()})
   await call('/load',403,'POST',{...headers,'X-Owner-Hash':secret()})
   await call('/view',404,'GET')

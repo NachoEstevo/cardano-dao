@@ -58,7 +58,7 @@ function runTests(image,options,files) {
 try {
   const db=build('db'),web=build('web'),issuer=build('issuer')
   runTests(issuer,['--network','none','--user','1000:1000','--read-only','--tmpfs','/tmp:mode=1777'],
-    ['issuer','rail','purchase','private'])
+    ['issuer','rail','purchase','private','customers'])
   const subnet=process.env.CARDO_QA_SUBNET
   network=docker('network','create','--internal',...labels,...(subnet?['--subnet',subnet]:[]),run)
   const database=['--network',run,'-e','CARDO_DB_PASSWORD']

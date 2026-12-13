@@ -10,27 +10,38 @@ import { cookie,json,limitCalls,reply,setCookie } from '../http-shared.js'
 import { attach,change,createTeam,dashboard,emptyBudget } from './plans.js'
 import { screenFiles } from './screens.js'
 
+// Existing passkeys are scoped to this RP. Railway may select any attached
+// domain for RAILWAY_PUBLIC_DOMAIN, including a landing-only alias.
+export const productionOrigin='https://cardo-web-production.up.railway.app'
+const brand='cardo.cash'
+const landingHosts=new Set([brand,'www.'+brand])
 const landing='../../landing/a-sala-oscura/'
 const types={html:'text/html',css:'text/css',js:'text/javascript',cjs:'text/javascript',woff2:'font/woff2',
   webp:'image/webp',jpg:'image/jpeg',svg:'image/svg+xml',txt:'text/plain'}
-const assets=new Map([
-  ['/','web/home.html'],['/app','web/index.html'],['/app.js','web/app.js'],['/account.js','web/account.js'],
-  ['/checkout.js','web/checkout.js'],['/checkout.css','web/checkout.css'],['/team.css','web/team.css'],
-  ['/details.js','web/details.js'],
+const landingAssets=[
+  ['/','web/home.html'],['/base.css',landing+'src/styles.css'],
   ['/tour.js',landing+'src/tour.js'],['/home-tour.js','web/home-tour.js'],
   ...screenFiles.map(file=>['/'+file,landing+'public/'+file]),
-  ['/app.css','web/style.css'],['/style.css','../web/style.css'],['/base.css',landing+'src/styles.css'],
+  ...['ascent.js','cardo-card.js','cardo.css','home.css','media/valle.webp','media/valle-portrait.webp',
+    'media/valle-tablet.webp','fonts/chivo-latin.woff2','fonts/newsreader-display.woff2',
+    'fonts/OFL-Chivo.txt','fonts/OFL-Newsreader.txt','brand/cardo-symbol.svg','brand/butterfly-fill.svg',
+    'brand/PHOSPHOR-LICENSE.txt'].map(f=>['/'+f,landing+'public/'+f])
+]
+const landingPaths=new Set(landingAssets.map(([path])=>path))
+const assets=new Map([
+  ...landingAssets,
+  ['/app','web/index.html'],['/app.js','web/app.js'],['/account.js','web/account.js'],
+  ['/checkout.js','web/checkout.js'],['/checkout.css','web/checkout.css'],['/team.css','web/team.css'],
+  ['/details.js','web/details.js'],['/explore.js','web/explore.js'],
+  ['/rates.js','rates.js'],
+  ['/app.css','web/style.css'],['/style.css','../web/style.css'],
   ['/wallet.js','../web/wallet.js'],['/amounts.js','../amounts.js'],['/errors.js','../errors.js'],
   ['/ui.js','../web/ui.js'],['/icons.js','../../web/icons.js'],
   ['/passkeys.js','../node_modules/@simplewebauthn/browser/dist/bundle/index.umd.min.js'],
   ['/decoder.js','../../cardano/node_modules/cbor-x/dist/decode-no-eval.cjs'],
   ['/receive.js','web/receive.js'],
   ['/bech32.js','../../cardano/node_modules/@scure/base/lib/esm/index.js'],
-  ['/bech32-license.txt','../../cardano/node_modules/@scure/base/LICENSE'],
-  ...['ascent.js','cardo-card.js','cardo.css','home.css','media/valle.webp','media/valle-portrait.webp',
-    'media/valle-tablet.webp','fonts/chivo-latin.woff2','fonts/newsreader-display.woff2',
-    'fonts/OFL-Chivo.txt','fonts/OFL-Newsreader.txt','brand/cardo-symbol.svg','brand/butterfly-fill.svg',
-    'brand/PHOSPHOR-LICENSE.txt'].map(f=>['/'+f,landing+'public/'+f])
+  ['/bech32-license.txt','../../cardano/node_modules/@scure/base/LICENSE']
 ].map(([path,file])=>[path,{bytes:readFileSync(new URL(file,import.meta.url)),type:types[file.split('.').pop()]??'text/plain'}]))
 
 const sid='__Host-cardo',nonce='__Host-cardo_challenge'
@@ -74,6 +85,7 @@ export function server({db,origin,revision,price=preview,chain=mainnet,cards}) {
   if(!/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}$/.test(origin) || new URL(origin).origin!==origin)
     throw Error('A canonical HTTPS origin is required')
   const host=new URL(origin).host,limit=limitCalls(),tip=tipReader(chain)
+  if(landingHosts.has(host))throw Error('Landing domains cannot host the app')
   const app=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
     const trace=randomUUID()
     const post=req.method==='POST'
@@ -93,10 +105,20 @@ export function server({db,origin,revision,price=preview,chain=mainnet,cards}) {
         return reply(res,{status:'ok',network:'Mainnet',issuing:enabled?'private':false,
           transfers:enabled?'wallet':false,revision})
       }
-      allowed(req.headers.host===host && req.url.startsWith('/') && !req.url.startsWith('//'))
+      const alias=origin===productionOrigin && landingHosts.has(req.headers.host)
+      allowed((req.headers.host===host || alias) && req.url.startsWith('/') && !req.url.startsWith('//'))
       const url=new URL(req.url,origin)
       allowed(url.origin===origin)
       const path=url.pathname
+      if(alias){
+        allowed(!post && (path==='/app'||landingPaths.has(path)))
+        // A fragment-free Location preserves #card and #teams in browsers.
+        // Never pass along a query string or derive a destination from headers.
+        if(path==='/app'||req.headers.host!==brand){
+          res.writeHead(302,{Location:path==='/app'?productionOrigin+'/app':'https://'+brand+path})
+          return res.end()
+        }
+      }
       if(!post && assets.has(path)) {
         const {bytes,type}=assets.get(path)
         if(type==='image/webp'||type==='font/woff2') res.setHeader('Cache-Control','public, max-age=86400')
@@ -107,6 +129,7 @@ export function server({db,origin,revision,price=preview,chain=mainnet,cards}) {
         (!req.headers['sec-fetch-site']||req.headers['sec-fetch-site']==='same-origin'))
       limit('requests',1200)
       if(!post && path==='/api/tip') return reply(res,await tip())
+      if(!post && path==='/api/card/access')return reply(res,{issuing:!!cards&&await cards.accepting()})
       const token=cookie(req,sid)
       const cardRoute=post && path.match(/^\/api\/card\/(view|challenge|issue|load|prepare|seal|reset|details)$/)
       if(cardRoute){

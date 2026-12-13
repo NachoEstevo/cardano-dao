@@ -22,19 +22,29 @@ function validRecipient(value){
   }catch{return false}
 }
 
+function needsProof(action,body,customer){
+  if(action==='details')return true
+  if(customer)return action==='issue'
+  return (action==='issue'||action==='load') && body?.route==='balance'
+}
+
 // Neither client headers nor extra JSON properties cross the private boundary.
-function validate(action,body) {
+function validate(action,body,customer) {
   const valid=condition=>check(condition,'invalid_card_request','Check the card request.',400)
-  valid(Object.hasOwn(schema,action) && body && typeof body==='object' && !Array.isArray(body))
-  valid(Object.keys(body).length===schema[action].length && schema[action].every(k=>Object.hasOwn(body,k)))
+  valid(typeof action==='string' && Object.hasOwn(schema,action) && body && typeof body==='object' && !Array.isArray(body))
+  if(customer && (action==='issue'||action==='load'))allowed(body.route!=='balance')
+  const fields=customer && action==='issue'?[...schema.issue,'termsAccepted']:schema[action]
+  valid(Object.keys(body).length===fields.length && fields.every(k=>Object.hasOwn(body,k)))
   if(action==='challenge'){
-    valid(body.action==='details'||(['issue','load'].includes(body.action) && body.body?.route==='balance'))
-    return validate(body.action,body.body)
+    valid(body.action==='details'||body.action==='issue'||body.action==='load')
+    validate(body.action,body.body,customer)
+    return valid(needsProof(body.action,body.body,customer))
   }
   if(action==='view')return
   valid(Number.isSafeInteger(body.revision) && body.revision>=0)
   if(action==='details')valid(validRecipient(body.publicKey))
   if(action==='issue'||action==='load')valid(['balance','direct','polygon'].includes(body.route))
+  if(customer && action==='issue')valid(body.termsAccepted===true)
   if(action==='issue')valid(typeof body.email==='string' && body.email.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email))
   if(action==='load')valid(usd(body.amount,500)<=10000)
   if(action==='prepare')valid(body.networkId===1 && typeof body.owner==='string' &&
@@ -44,9 +54,9 @@ function validate(action,body) {
     typeof body.witness==='string' && body.witness.length<=8192 && /^[0-9a-f]+$/i.test(body.witness))
 }
 
-async function authorize({db,actor,origin,token,action},body,proof){
-  const digest=(op,payload)=>fingerprint([actor,hash(token),op,payload])
-  const ceremony=(action==='challenge'?body.action:action)==='details'?'card_details':'card_debit'
+async function authorize({db,actor,origin,token,action},body,proof,customer){
+  const digest=(op,payload)=>fingerprint([actor,hash(token),customer,op,payload])
+  const ceremony=(action==='challenge'?body.action:action)==='details'?'card_details':customer?'card_issue':'card_debit'
   if(action==='challenge')return db.transaction({actor},async tx=>{
     const optionsJSON=await displayOptions(tx,origin)
     allowed(optionsJSON)
@@ -59,7 +69,7 @@ async function authorize({db,actor,origin,token,action},body,proof){
       [hash(nonce),ceremony,optionsJSON.challenge,{binding:digest(body.action,body.body)}])
     return {optionsJSON,nonce}
   })
-  if(action!=='details' && body.route!=='balance'){
+  if(!needsProof(action,body,customer)){
     allowed(proof===undefined)
     return
   }
@@ -77,9 +87,13 @@ function select(value,properties){
   return Object.fromEntries(properties.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]))
 }
 
-function publicOrder(data,action){
+function publicOrder(data,action,customer){
   const out=select(data,['phase','revision','kind','gross','net','block','polygonTx','canReset'])
   out.pricing=select(data.pricing,['available','issue','rateBps','polygon','canIssue'])
+  if(customer){
+    out.customer=true
+    out.pricing.available=0
+  }
   if(data.invoice)out.invoice=select(data.invoice,['units','recipient','expires','method'])
   if(data.card)out.card=select(data.card,['tail','available','frozen'])
   if(data.payment)out.payment=select(data.payment,['id','to','amount','fee','expires','signUntil',
@@ -89,16 +103,19 @@ function publicOrder(data,action){
   return out
 }
 
-export function cardAccess({ownerHash,internal},transport=fetch){
-  if(!ownerHash && !internal)return
+export function cardAccess({ownerHash,internal,publicLimit=0},transport=fetch){
+  if(!Number.isInteger(publicLimit)||publicLimit<0||publicLimit>5)throw Error('Invalid public card limit')
+  if(!ownerHash && !internal && !publicLimit)return
   if(![ownerHash,internal].every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)))
     throw Error('Invalid private card service settings')
-  async function request(action,body){
-    const r=await transport(service+action,{
+  async function request(action,body,subject){
+    const r=await transport(service+(subject?'customer/':'')+action,{
       method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(body?50000:1800),
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+internal,'X-Owner-Hash':ownerHash},
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+internal,'X-Owner-Hash':ownerHash,
+        ...(subject?{'X-Cardo-Subject':subject}:{})},
       body:body?JSON.stringify(body):undefined
     })
+    allowed(r.status!==401 && r.status!==403)
     const result=await r.json()
     if(!r.ok){
       const code=typeof result?.code==='string' && /^[a-z_]{1,48}$/.test(result.code)?result.code:'issuer_uncertain'
@@ -112,17 +129,25 @@ export function cardAccess({ownerHash,internal},transport=fetch){
     async available(){
       try{return (await request('health')).status==='ok'}catch{return false}
     },
+    async accepting(){
+      try{return publicLimit>0&&(await request('capacity')).accepting===true}catch{return false}
+    },
     async call(context){
       const {actor,action,db}=context
       const person=await db.transaction({actor,read:true},tx=>
         tx.one('SELECT handle FROM people WHERE id=$1 AND family IS NULL',[actor]))
-      allowed(person && hash(person.handle)===ownerHash)
+      allowed(person)
+      const customer=hash(person.handle)!==ownerHash
+      allowed(!customer || publicLimit>0)
+      // Only the session's database UUID selects a journal. Rotating service
+      // credentials must never strand an existing customer's card.
+      const subject=customer?hash('cardo-customer-v1:'+actor):undefined
       const {proof,...body}=context.body
-      validate(action,body)
-      const approval=await authorize(context,body,proof)
+      validate(action,body,customer)
+      const approval=await authorize(context,body,proof,customer)
       if(action==='challenge')return approval
       try{
-        const result=await request(action,body)
+        const result=await request(action,body,subject)
         if(action==='details'){
           const {ciphertext}=result
           // Exactly one RSA-3072 block. Never pass through provider metadata,
@@ -131,7 +156,7 @@ export function cardAccess({ownerHash,internal},transport=fetch){
             !/^[A-Za-z0-9+/]{512}$/.test(ciphertext))throw Error('Invalid encrypted response')
           return {ciphertext}
         }
-        return publicOrder(result,action)
+        return publicOrder(result,action,customer)
       }
       catch(error){
         if(action==='details')throw new Problem(503,'details_unavailable','Card details unavailable. Confirm again to retry.')

@@ -24,7 +24,8 @@ if (service==='db') {
     'package.json','cardano/package-lock.json','cardano/package.json','cardano/lace-payment.js',
     'platform/amounts.js','platform/errors.js','platform/near.js','platform/http-shared.js',
     'platform/personal/networks.js','platform/personal/journal.js','platform/issuer-http.js','platform/issuer-records.js',
-    'platform/mainnet/issuer.js','platform/mainnet/rail.js','platform/mainnet/purchase.js',
+    'platform/mainnet/issuer.js','platform/mainnet/rail.js','platform/mainnet/purchase.js','platform/mainnet/customers.js',
+    'platform/mainnet/rates.js',
     'platform/mainnet/private-start.js','platform/mainnet/private-store.js','platform/mainnet/private-http.js'
   ])await add(file)
   await writeFile(join(dir,'revision.txt'),hash.digest('hex'))
@@ -42,7 +43,8 @@ if (service==='db') {
     'platform/mainnet/card-access.js','platform/mainnet/web/checkout.js','platform/mainnet/web/checkout.css',
     'platform/mainnet/web/index.html','platform/mainnet/web/app.js','platform/mainnet/web/account.js',
     'platform/mainnet/web/style.css','platform/mainnet/web/receive.js','platform/mainnet/web/team.css',
-    'platform/mainnet/web/details.js','platform/mainnet/web/home-tour.js','platform/mainnet/screens.js'
+    'platform/mainnet/web/details.js','platform/mainnet/web/home-tour.js','platform/mainnet/screens.js',
+    'platform/mainnet/web/explore.js','platform/mainnet/rates.js'
   ]) await add(file)
   const landing='landing/a-sala-oscura/'
   await add('platform/mainnet/web/home.html')

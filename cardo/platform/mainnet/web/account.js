@@ -18,12 +18,14 @@ const roles={
 }
 
 function welcome(){
+  const gettingCard=location.hash==='#get-card'
+  const signup=form('register',text('Display name','name',48),'Create with passkey')+
+    '<small>Keep your passkey safe. There’s no password reset.</small>'
   return `<section class="tile intro">
     <span class="round">${ico('shield')}</span>
-    <h2>Your Cardo account</h2>
-    ${action('login','Sign in with passkey','','primary wide')}
-    ${section('Create an account',form('register',text('Display name','name',48),'Create with passkey')+
-      '<small>Keep your passkey safe. There’s no password reset.</small>')}
+    <h2>${gettingCard?'Get started':'Your Cardo account'}</h2>
+    ${gettingCard?signup+action('login','Sign in with existing passkey','','wide'):
+      action('login','Sign in with passkey','','primary wide')+section('Create an account',signup)}
     ${section('Your data','<p class="inset">Cardo stores your display name, passkey public key, budgets and expenses. Team members with reporting access can see your team expenses. Wallet balances stay in this browser. Keep card numbers and private keys out of notes.</p>')}
   </section>`
 }
@@ -192,6 +194,7 @@ export function budgets(api){
   async function refresh(ver){
     const me=await api('me')
     if(ver!==generation)return
+    if(location.hash==='#get-card'){location.replace('#card');return}
     if(profile && profile.id!==me.profile.id){space=month=null}
     profile=me.profile
     window.dispatchEvent(new CustomEvent('cardo:profile',{detail:me.profile}))

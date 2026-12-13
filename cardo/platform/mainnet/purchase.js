@@ -28,7 +28,7 @@ function display(s,pricing,rows) {
   return out
 }
 
-function validateEmail(email){
+export function validateEmail(email){
   check(typeof email==='string' && email.length<=254 && /^[a-z0-9_+.-]{1,64}@[a-z0-9.-]+\.[a-z]{2,63}$/i.test(email),
     'invalid_email','Use your own cardholder email.',422)
   return email.toLowerCase()
@@ -57,6 +57,7 @@ export function purchase({store,issuer,rail,clock=Date.now}){
     // Persist before sending a write. If interrupted, the original reference
     // remains locked for reconciliation, even after idempotency keys expire.
     const pending=save(s,{phase:'support',kind,email,gross,route,method,ref:issue?ref:s.ref,operation:ref,
+      ...(issue&&body.termsAccepted===true?{acceptedAt:new Date(clock()).toISOString()}:{}),
       invoice:null,prepared:null,net:issue?undefined:cardLoad(gross,pricing.polygon,pricing.rateBps).net,
       canReset:false,loadId:null,block:null,polygonTx:null,receipt:null,submitted:false})
     const result=issue?await issuer.issue({ref,email,route}):await issuer.load({ref,cardId:s.cardId,gross,route})

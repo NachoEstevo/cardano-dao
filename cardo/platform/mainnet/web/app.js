@@ -165,7 +165,8 @@ async function block(){
 
 const account=budgets(api)
 const card=checkout(async(path,body,headers)=>{
-  if(path==='card/details'||(['card/issue','card/load'].includes(path) && body?.route==='balance')){
+  if(path==='card/details'||(path==='card/issue'&&body?.termsAccepted===true)||
+    (['card/issue','card/load'].includes(path) && body?.route==='balance')){
     const action=path.split('/')[1]
     const {optionsJSON,nonce}=await api('card/challenge',{action,body},headers)
     const response=await window.SimpleWebAuthnBrowser.startAuthentication({optionsJSON})
@@ -190,6 +191,10 @@ function more(expand){
   $('more').setAttribute('aria-expanded',String(expand))
 }
 document.addEventListener('click',event=>{
+  if(card.signing&&event.target.closest('a,[data-route],#more')){
+    event.preventDefault()
+    return
+  }
   if(event.target.closest('#more'))return more($('extra').hidden)
   more(false)
   const nav=event.target.closest('[data-route]')
@@ -214,9 +219,14 @@ window.addEventListener('cardo:space',event=>{
 })
 let page=0
 function open(){
+  if(card.signing){
+    history.replaceState(history.state,'','#card')
+    return
+  }
   const ver=++page
-  const [route,label]=routes.find(r=>'#'+r[0]===location.hash)??routes.find(r=>r[0]==='wallet')
-  const active=route==='transactions'?'card':['people','requests','activity'].includes(route)?'teams':route
+  const joining=location.hash==='#get-card'
+  const [route,label]=joining?['card','Cards']:routes.find(r=>'#'+r[0]===location.hash)??routes.find(r=>r[0]==='wallet')
+  const active=route==='transactions'?'card':joining||['people','requests','activity'].includes(route)?'teams':route
   more(false)
   $('page-title').textContent=label
   document.title=label+' · Cardo'
@@ -238,6 +248,9 @@ function open(){
   window.scrollTo(0,0)
 }
 window.addEventListener('pagehide',()=>{page++;showProfile(null);hide();account.close();card.close()})
+window.addEventListener('beforeunload',event=>{
+  if(card.signing){event.preventDefault();event.returnValue=true}
+})
 window.addEventListener('pageshow',event=>{if(event.persisted)open()})
 window.addEventListener('hashchange',open)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderQuote()})

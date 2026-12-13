@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { request } from 'node:http'
-import { createHash,generateKeyPairSync,privateDecrypt,publicEncrypt,randomBytes,sign } from 'node:crypto'
+import { createHash,generateKeyPairSync,privateDecrypt,publicEncrypt,randomBytes,randomUUID,sign } from 'node:crypto'
 import { isoCBOR } from '@simplewebauthn/server/helpers'
 import { server } from './server.js'
 import { cardAccess } from './card-access.js'
@@ -10,16 +10,15 @@ import { planningDatabase } from '../db.js'
 
 const host='cardo.example.org',origin='https://'+host
 
-async function client(t,options={}) {
+async function client(t,options={},jar=new Map()) {
   const app=server({origin,...options})
   app.listen(0,'127.0.0.1')
   await once(app,'listening')
   t.after(()=>app.close())
-  const jar=new Map()
-  return (path,data,extra={})=>new Promise((resolve,reject)=>{
+  return (path,data,extra={},method=data?'POST':'GET')=>new Promise((resolve,reject)=>{
     const headers={host,origin,'Content-Type':'application/json','X-Cardo-Client':'web',
       Cookie:[...jar].map(([k,v])=>k+'='+v).join('; '),...extra}
-    const req=request({hostname:'127.0.0.1',port:app.address().port,path,headers,method:data?'POST':'GET'},res=>{
+    const req=request({hostname:'127.0.0.1',port:app.address().port,path,headers,method},res=>{
       let result=''
       for(const cookie of res.headers['set-cookie']??[]) {
         assert.match(cookie,/Path=\/; Max-Age=\d+; HttpOnly; Secure; SameSite=Strict/)
@@ -28,7 +27,7 @@ async function client(t,options={}) {
       }
       res.setEncoding('utf8').on('data',chunk=>result+=chunk)
       res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,
-        body:res.headers['content-type']?.includes('json')?JSON.parse(result):result}))
+        body:result && res.headers['content-type']?.includes('json')?JSON.parse(result):result}))
     })
     req.on('error',reject)
     req.end(data?JSON.stringify(data):undefined)
@@ -42,7 +41,7 @@ test('Mainnet only, explicit public assets and redacted quote results',async t=>
       maxAda:'45',minAda:'44',address:'must not escape'}
   }})
   for(const path of ['/','/app','/account.js','/app.js','/brand/cardo-symbol.svg','/media/valle.webp',
-    '/tour.js','/home-tour.js','/screens/business-overview.jpg','/screens/personal-cards-mobile.jpg',
+    '/tour.js','/home-tour.js','/explore.js','/rates.js','/screens/business-overview.jpg','/screens/personal-cards-mobile.jpg',
     '/passkeys.js','/decoder.js','/receive.js','/bech32.js','/bech32-license.txt','/checkout.css','/checkout.js','/team.css','/details.js']){
     const result=await send(path)
     assert.equal(result.status,200,path)
@@ -61,8 +60,54 @@ test('Mainnet only, explicit public assets and redacted quote results',async t=>
   assert.equal(q.body.address,undefined)
   assert.equal((await send('/api/team',{name:'Other'})).status,401)
   assert.equal((await send('/api/card/view',{})).status,401)
+  assert.deepEqual((await send('/api/card/access')).body,{issuing:false})
   assert.equal((await send('/api/card/details',{})).status,401)
   assert.throws(()=>server({origin:'http://'+host}))
+})
+
+test('Branded hosts serve landing resources only and keep the production passkey origin',async t=>{
+  const rp='cardo-web-production.up.railway.app'
+  const app={host:rp,origin:'https://'+rp}
+  const apex={host:'cardo.cash',origin:'https://cardo.cash'}
+  const www={host:'www.cardo.cash',origin:'https://www.cardo.cash'}
+  const send=await client(t,{origin:app.origin,db:{transaction:(_,fn)=>fn({run:async()=>[]})}})
+  const other=await client(t)
+  for(const alias of [apex,www]){
+    assert.throws(()=>server({origin:alias.origin}))
+    assert.equal((await other('/',null,alias)).status,403)
+    assert.equal((await send('/',{},alias)).status,403)
+    assert.equal((await send('/app',{},alias)).status,403)
+    assert.equal((await send('/api/auth/start',{mode:'login'},alias)).status,403)
+    for(const path of ['/api/me','/api/card/access','/health','/app.js','/checkout.js','/wallet.js','/passkeys.js']){
+      const denied=await send(path,null,{...alias,'X-Forwarded-Host':rp})
+      assert.equal(denied.status,403,path)
+      assert.equal(denied.headers.location,undefined)
+      assert.equal(denied.headers['set-cookie'],undefined)
+    }
+    const link=await send('/app?next=https://other.test/',null,{...alias,Forwarded:'host=other.test'})
+    assert.equal(link.status,302)
+    assert.equal(link.headers.location,app.origin+'/app')
+    assert.equal(link.headers['set-cookie'],undefined)
+    assert.equal((await send('/api/auth/start',{mode:'login'},{...app,origin:alias.origin})).status,403)
+  }
+  const redirect=await send('/?next=https://other.test/',null,www)
+  assert.equal(redirect.status,302)
+  assert.equal(redirect.headers.location,apex.origin+'/')
+  assert.equal((await send('/home.css',null,www,'HEAD')).headers.location,apex.origin+'/home.css')
+  assert.equal((await send('/',null,{host:'other.test','X-Forwarded-Host':apex.host})).status,403)
+  assert.equal((await send('/',null,apex,'HEAD')).status,200)
+  const page=await send('/',null,apex)
+  assert.equal(page.status,200)
+  assert.match(page.body,/href="\/app#card"/)
+  assert.match(page.body,/href="\/app#teams"/)
+  assert.equal(page.headers['set-cookie'],undefined)
+  for(const path of ['/home.css','/base.css','/cardo.css','/ascent.js','/cardo-card.js','/home-tour.js','/tour.js',
+    '/fonts/chivo-latin.woff2','/media/valle.webp','/screens/business-overview.jpg','/brand/cardo-symbol.svg'])
+    assert.equal((await send(path,null,apex)).status,200,path)
+  assert.equal((await send('/app',null,app)).status,200)
+  const login=await send('/api/auth/start',{mode:'login'},{...app,'X-Forwarded-Host':apex.host})
+  assert.equal(login.status,200)
+  assert.equal(login.body.rpId,rp)
 })
 
 const sha=bytes=>createHash('sha256').update(bytes).digest()
@@ -73,6 +118,9 @@ test('Only explicit owner access crosses the private card boundary',async t=>{
   const config={ownerHash:sha('owner').toString('hex'),internal:randomBytes(32).toString('hex')}
   assert.equal(cardAccess({}),undefined)
   assert.throws(()=>cardAccess({ownerHash:config.ownerHash}))
+  for(const publicLimit of [-1,0.5,6,'1',true,null,NaN])
+    assert.throws(()=>cardAccess({...config,publicLimit}))
+  assert.throws(()=>cardAccess({publicLimit:1}))
   const requests=[]
   let handle='stranger'
   const db={transaction:(_,fn)=>fn({one:async sql=>{
@@ -91,6 +139,7 @@ test('Only explicit owner access crosses the private card boundary',async t=>{
   const send=await client(t,{db,cards})
   const headers={'X-Cardo-Person':'person',Cookie:'__Host-cardo=sample'}
   assert.equal((await send('/api/card/view',{},headers)).status,403)
+  assert.equal((await send('/api/card/issue',{email:'x@example.org',route:'direct',revision:0,termsAccepted:true},headers)).status,403)
   const reveal={publicKey:spki(generateKeyPairSync('rsa',{modulusLength:3072}).publicKey),revision:1}
   assert.equal((await send('/api/card/details',reveal,headers)).status,403)
   handle='owner'
@@ -112,6 +161,7 @@ test('Only explicit owner access crosses the private card boundary',async t=>{
   assert.equal(options.redirect,'error')
   assert.equal(options.headers.Authorization,'Bearer '+config.internal)
   assert.equal(options.headers['X-Owner-Hash'],config.ownerHash)
+  assert.equal(options.headers['X-Cardo-Subject'],undefined)
   assert.equal(options.headers.Cookie,undefined)
   assert.equal(options.body,'{}')
   const hold=await send('/api/card/reset',{revision:0},headers)
@@ -123,6 +173,85 @@ test('Only explicit owner access crosses the private card boundary',async t=>{
   assert.equal((await offline('/api/card/view',{},headers)).status,503)
 })
 
+test('The public offer requires capacity in both services and never opens an order',async t=>{
+  const config={ownerHash:sha('owner').toString('hex'),internal:randomBytes(32).toString('hex'),publicLimit:5}
+  let requests=0,accepting=true
+  const transport=async(url,options)=>{
+    assert.equal(new URL(url).pathname,'/capacity')
+    assert.equal(options.method,'GET')
+    requests++
+    if(accepting===null)throw Error('offline')
+    return Response.json({accepting,privateAccount:'redacted'})
+  }
+  const off=await client(t,{cards:cardAccess({...config,publicLimit:0},transport)})
+  assert.deepEqual((await off('/api/card/access')).body,{issuing:false})
+  assert.equal(requests,0)
+  const send=await client(t,{cards:cardAccess(config,transport)})
+  for(accepting of [true,false,null])
+    assert.deepEqual((await send('/api/card/access')).body,{issuing:accepting===true})
+  assert.equal(requests,3)
+})
+
+test('Customer checkout derives its scope from the session and never offers business funds',async t=>{
+  const config={ownerHash:sha('owner').toString('hex'),internal:randomBytes(32).toString('hex'),publicLimit:5}
+  const [a,b,operator,trial]=Array.from({length:4},()=>randomUUID())
+  const subject=id=>sha('cardo-customer-v1:'+id).toString('hex')
+  const requests=[]
+  const db={transaction:({actor},fn)=>fn({one:async(sql,args)=>{
+    if(sql.includes('FROM sessions'))return {person:[a,b,operator,trial].find(id=>sha(id).toString('hex')===args[0])}
+    if(sql.includes('FROM people') && sql.includes('family IS NULL') && args[0]===actor)
+      return actor===trial?null:{handle:actor===operator?'owner':'customer'}
+    assert.fail(sql)
+  }})}
+  const transport=async(url,options)=>{
+    requests.push({path:new URL(url).pathname,headers:options.headers,body:JSON.parse(options.body)})
+    if(url.endsWith('/reset'))return Response.json({code:'private_scope',message:'private scope failure'},{status:403})
+    return Response.json({revision:0,phase:'active',customer:false,pricing:{available:998877,issue:1000},
+      card:{tail:'1234',available:300}})
+  }
+  const send=await client(t,{db,cards:cardAccess(config,transport)})
+  const headers=id=>({'X-Cardo-Person':id,Cookie:'__Host-cardo='+id})
+  const spoof={...headers(a),'X-Cardo-Subject':subject(b),'X-Owner-Hash':'spoof',Authorization:'Bearer spoof'}
+  assert.equal((await send('/api/card/view',{},headers(trial))).status,403)
+  assert.equal((await send('/api/card/view',{},{...spoof,'X-Cardo-Person':b})).status,403)
+  assert.equal((await send('/api/card/view',{subject:subject(b)},spoof)).status,400)
+  const issue={revision:0,email:'a@example.org',route:'direct',termsAccepted:true}
+  const load={revision:0,amount:'10',route:'polygon'}
+  for(const [action,payload] of [['issue',issue],['load',load]]){
+    const body={...payload,route:'balance'}
+    assert.equal((await send('/api/card/'+action,body,spoof)).status,403)
+    assert.equal((await send('/api/card/challenge',{action,body},spoof)).status,403)
+    assert.equal((await send('/api/card/'+action,{...payload,route:'other'},spoof)).status,400)
+  }
+  assert.equal((await send('/api/card/challenge',{action:'load',body:load},spoof)).status,400)
+  for(const termsAccepted of [undefined,false,'true'])
+    assert.equal((await send('/api/card/challenge',{action:'issue',body:{...issue,termsAccepted}},spoof)).status,400)
+  assert.equal((await send('/api/card/issue',issue,spoof)).status,403)
+  assert.equal((await send('/api/card/issue',issue,headers(operator))).status,400)
+  assert.equal(requests.length,0)
+  const view=await send('/api/card/view',{},spoof)
+  assert.equal(view.status,200)
+  assert.equal(view.body.customer,true)
+  assert.equal(view.body.pricing.available,0)
+  assert.equal(view.body.card.available,300)
+  assert.doesNotMatch(JSON.stringify(view.body),/998877/)
+  assert.equal((await send('/api/card/load',load,headers(b))).status,200)
+  const owner=await send('/api/card/view',{},{...headers(operator),'X-Cardo-Subject':subject(b)})
+  assert.equal(owner.body.customer,undefined)
+  assert.equal(owner.body.pricing.available,998877)
+  assert.deepEqual(requests.map(r=>[r.path,r.headers['X-Cardo-Subject'],r.body]),[
+    ['/customer/view',subject(a),{}],['/customer/load',subject(b),load],['/view',undefined,{}]
+  ])
+  assert.equal(requests[0].headers['X-Owner-Hash'],config.ownerHash)
+  assert.equal(requests[0].headers.Authorization,'Bearer '+config.internal)
+  const rotated=await client(t,{db,cards:cardAccess({...config,internal:randomBytes(32).toString('hex')},transport)})
+  const denied=await rotated('/api/card/reset',{revision:0},headers(a))
+  assert.equal(requests.at(-1).headers['X-Cardo-Subject'],subject(a))
+  assert.equal(denied.status,403)
+  assert.equal(denied.body.code,'forbidden')
+  assert.doesNotMatch(JSON.stringify(denied.body),/private/)
+})
+
 // A local software authenticator exercises actual WebAuthn signatures.
 // The private key exists only during this test and never leaves this process.
 if(process.env.CARDO_DISPOSABLE==='1' && !process.env.RAILWAY_PROJECT_ID)
@@ -132,7 +261,8 @@ test('Registration, logout and return with a signed passkey on isolated PostgreS
   const writes=[]
   let ownerAccess,detailsReply
   const cards={available:async()=>false,call:args=>ownerAccess.call(args)}
-  const send=await client(t,{db,revision:'qa',cards})
+  const jar=new Map()
+  const send=await client(t,{db,revision:'qa',cards},jar)
   assert.equal((await send('/health',null,{host:'healthcheck.railway.app'})).status,200)
   const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
   const {x,y}=publicKey.export({format:'jwk'})
@@ -178,8 +308,8 @@ test('Registration, logout and return with a signed passkey on isolated PostgreS
       return Response.json({phase:'processing',revision:4,pricing:{available:0}})
     })
   const body={revision:3,route:'balance',amount:'10.00'}
-  async function approval(counter,action='load',payload=body){
-    const challenge=await send('/api/card/challenge',{action,body:payload},headers)
+  async function approval(counter,action='load',payload=body,request=send){
+    const challenge=await request('/api/card/challenge',{action,body:payload},headers)
     assert.equal(challenge.status,200)
     const {nonce,optionsJSON}=challenge.body
     assert.equal(optionsJSON.userVerification,'required')
@@ -229,4 +359,32 @@ test('Registration, logout and return with a signed passkey on isolated PostgreS
     assert.equal(rejected.body.code,'details_unavailable')
     assert.doesNotMatch(JSON.stringify(rejected.body),/private-fixture|ciphertext/)
   }
+
+  // Reuse the signed-in person against a separate, customer-enabled checkout.
+  const personalWrites=[]
+  const personal=await client(t,{db,cards:cardAccess({ownerHash:sha('other').toString('hex'),
+    internal:randomBytes(32).toString('hex'),publicLimit:1},async(url,options)=>{
+    personalWrites.push([new URL(url).pathname,options.headers['X-Cardo-Subject'],JSON.parse(options.body)])
+    if(url.endsWith('/details'))return Response.json({ciphertext})
+    return Response.json({phase:'invoice',revision:1,pricing:{available:8139}})
+  })},jar)
+  const issue={revision:0,route:'direct',email:'j@example.org',termsAccepted:true}
+  const create=payload=>personal('/api/card/issue',payload,headers)
+  let counter=8
+  for(const changed of [{email:'other@example.org'},{route:'polygon'},{revision:1}]){
+    const receipt=await approval(counter++,'issue',issue,personal)
+    assert.equal((await create({...issue,...changed,proof:receipt})).status,403)
+  }
+  const signed={...issue,proof:await approval(counter++,'issue',issue,personal)}
+  assert.equal((await create({...signed,termsAccepted:false})).status,400)
+  assert.equal(personalWrites.length,0)
+  const race=await Promise.all([create(signed),create(signed)])
+  assert.deepEqual(race.map(r=>r.status).sort(),[200,403])
+  assert.equal(race.find(r=>r.status===200).body.pricing.available,0)
+  assert.equal((await personal('/api/card/details',reveal,headers)).status,403)
+  const unlock={...reveal,proof:await approval(counter,'details',reveal,personal)}
+  assert.deepEqual((await personal('/api/card/details',unlock,headers)).body,{ciphertext})
+  assert.equal((await personal('/api/card/details',unlock,headers)).status,403)
+  const subject=sha('cardo-customer-v1:'+me.profile.id).toString('hex')
+  assert.deepEqual(personalWrites,[['/customer/issue',subject,issue],['/customer/details',subject,reveal]])
 })

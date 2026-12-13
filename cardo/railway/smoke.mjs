@@ -19,15 +19,28 @@ async function check(path,status=200,body) {
 }
 
 assert.deepEqual(await check('/health'),{status:'ok',network:'Mainnet',issuing:'private',transfers:'wallet',revision})
+if(process.argv.includes('--brand')){
+  const landing='https://cardo.cash',www='https://www.cardo.cash'
+  for(const [url,status,location] of [[landing+'/',200],[www+'/',302,landing+'/'],
+    [landing+'/app?extra=drop',302,origin+'/app'],[www+'/app',302,origin+'/app'],
+    [landing+'/api/me',403],[landing+'/app.js',403]]){
+    const res=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(15000)})
+    assert.equal(res.status,status,url)
+    assert.equal(res.headers.get('set-cookie'),null,url)
+    assert.equal(res.headers.get('location'),location??null,url)
+    if(status===200)assert.ok(await res.text()===await readFile(join(process.argv[2],'platform/mainnet/web/home.html'),'utf8'))
+  }
+  console.log('Verified HTTPS landing, www, passkey redirects and API separation')
+}
 for(const [path,file] of [['/','home.html'],['/app','index.html'],['/app.js','app.js'],
     ['/account.js','account.js'],['/app.css','style.css'],['/receive.js','receive.js'],
     ['/checkout.js','checkout.js'],['/checkout.css','checkout.css'],['/team.css','team.css'],['/details.js','details.js'],
-    ['/home-tour.js','home-tour.js']]){
+    ['/home-tour.js','home-tour.js'],['/explore.js','explore.js']]){
   const source=await check(path)
   assert.equal(source===await readFile(join(process.argv[2],'platform/mainnet/web',file),'utf8'),true,path)
   assert.doesNotMatch(source,/preprod|testnet|sandbox|localhost/i)
 }
-for(const url of ['/tour.js','/decoder.js','/wallet.js','/ui.js','/icons.js','/passkeys.js','/bech32.js','/bech32-license.txt']){
+for(const url of ['/rates.js','/tour.js','/decoder.js','/wallet.js','/ui.js','/icons.js','/passkeys.js','/bech32.js','/bech32-license.txt']){
   assert.ok((await check(url)).length>100,url)
 }
 assert.equal(screenFiles.length,24)
@@ -38,6 +51,8 @@ for(let i=0;i<screenFiles.length;i+=6)await Promise.all(screenFiles.slice(i,i+6)
   assert.ok(local.equals(Buffer.from(await res.arrayBuffer())),file)
 }))
 await check('/api/me',401)
+assert.deepEqual(await check('/api/card/access'),{issuing:process.argv.includes('--public-issuing')})
+await check('/api/card/issue',401,{})
 await check('/api/card/view',401,{})
 await check('/api/card/details',401,{})
 await check('/v1/trial',404)

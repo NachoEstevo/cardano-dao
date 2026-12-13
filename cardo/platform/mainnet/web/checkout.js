@@ -1,6 +1,7 @@
 import { e,cash,line,tag,ico,merchantMark } from '/ui.js'
 import { openWallet,shortfall } from '/wallet.js'
 import { cardDetails,readDetails } from './details.js'
+import { explore } from './explore.js'
 import { decimal,usd,cardLoad } from '/amounts.js'
 
 const button=(action,label,style='primary')=>
@@ -18,21 +19,24 @@ class Notice extends Error {}
 
 function orderForm(s,values={}){
   const issue=s.phase==='start',p=s.pricing
-  if(issue&&!p.canIssue)return '<h2>Issuing paused</h2><p>Check your account limits with IZIPAY.</p>'+refresh()
+  const route=values.route??(s.customer?'polygon':'direct')
+  if(issue&&!p.canIssue)return '<h2>Issuing paused</h2><p>No new cards are available right now.</p>'+refresh()
   if(s.card?.frozen)return '<h2>Card frozen</h2><p>Check your card in IZIPAY before adding money.</p>'+refresh()
   return `<h2>${issue?'Online Visa':'Add money'}</h2>
     <form autocomplete="off">
       ${issue?line('One-time issue fee',cash(p.issue))+
         '<small>The fee covers issuance only. Add money separately.</small>'+
         '<label>Cardholder email<input type="email" required name="email" maxlength="254" autocomplete="email" aria-describedby="mail-help" value="'+e(values.email)+'"></label>'+
-        '<small id="mail-help">Use your own email for purchase verification codes.</small>':
+        '<small id="mail-help">Use your own email for purchase verification codes.</small>'+
+        (s.customer?'<label>Confirm email<input type="email" required name="confirmEmail" maxlength="254" autocomplete="off"></label>':''):
         '<label>Amount · USD<input name="amount" inputmode="decimal" required maxlength="6" value="'+e(values.amount??'10.00')+'" aria-describedby="range"></label>'+
         '<small id="range">$5 to $100 per top-up</small>'}
       <label>Pay with<select name="route">
-        <option value="direct">Lace · ADA</option>
-        <option value="polygon" ${values.route==='polygon'?'selected':''}>Polygon · USDT</option>
+        <option value="direct" ${route==='direct'?'selected':''}>Lace · ADA</option>
+        <option value="polygon" ${route==='polygon'?'selected':''}>Polygon · USDT</option>
         ${p.available>0?'<option value="balance" '+(values.route==='balance'?'selected':'')+'>Business balance · '+cash(p.available)+'</option>':''}
       </select></label>
+      <small data-lace-warning ${route==='direct'?'':'hidden'}>NEAR pays from a third-party address. IZIPAY may delay or reject the deposit.</small>
       <button class="pill primary wide" type="submit">Review ${issue?'card':'top-up'}</button>
     </form>`
 }
@@ -52,6 +56,9 @@ function orderSummary(s,values,estimate){
     (direct?'<small>IZIPAY creates one invoice. You can’t switch payment methods after this step.</small>':
       line('Remaining balance',cash(p.available-gross))+'<small>This immediately charges your business balance.</small>')+
     (issue?'<small>The issue fee is non-refundable. Top-ups are separate.</small>':'')+
+    (issue&&s.customer?'<small>Rely operates this limited release through IZIPAY Business. Both can access your card and payments. Keep your passkey. There is no account recovery.</small>'+
+      '<small>Bank fees may apply to purchases and declines. <a class="link" href="https://izipay.me/api-docs/" target="_blank" rel="noopener noreferrer">Fees ↗</a></small>'+
+      '<label class="checkout-consent"><input type="checkbox" data-terms><span>I control this email, accept the <a class="link" href="https://izipay.me/terms-conditions" target="_blank" rel="noopener noreferrer">IZIPAY terms</a> and meet the <a class="link" href="https://izipay.me/aml-kyc-policy" target="_blank" rel="noopener noreferrer">eligibility rules</a>. I agree to share my email with Rely and IZIPAY for my own card and verification codes.</span></label>':'')+
     button('confirm',(direct?'Create invoice':issue?'Buy card':'Top up')+' · '+cash(gross))+
     button('edit','Edit','')
 }
@@ -73,7 +80,7 @@ function paymentScreen(s){
         line('Amount to receive',usdt(inv))+line('Expires',date(inv.expires))+
         address('Single-use IZIPAY address',inv.recipient)+
         '<button type="button" class="link" data-copy-invoice>'+ico('copy')+'Copy address</button>'+
-        '<small>Send the exact amount after fees. Compare the full address before confirming. Never reuse it. If you already sent this payment, check status only.</small>'+refresh()
+        '<small>Send the exact amount after fees. Verify the full address and never reuse it. After paying, select Check status. Do not send again.</small>'+refresh()
     }
     return '<h2>Payment</h2>'+order+line('Invoice',usdt(inv))+line('Expires',date(inv.expires))+
       '<small>Transfers are irreversible.</small>'+
@@ -120,7 +127,7 @@ function layout(s,body){
       <cardo-card class="account-card" tail="${e(card?.tail)}"></cardo-card>
       ${card&&!card.frozen&&s.phase==='active'?button('details','View card details','')+
         '<small class="privacy-note">Passkey required · Pause screen sharing first</small>':''}
-      ${card?'<div class="pair"><b>Visa · '+e(card.tail)+'</b>'+issuer+'</div>':''}
+      ${card?'<div class="pair"><b>Visa · '+e(card.tail)+'</b>'+(s.customer?'':issuer)+'</div>':''}
       ${paymentReceipt(s)}
       ${s.pricing.available?line('Business balance',cash(s.pricing.available)):''}
       <button type="button" class="link" data-checkout="view">Refresh</button>
@@ -136,10 +143,45 @@ async function connect(){
   return wallet
 }
 
+// A balance can include tokens and funds split between different keys.
+// Screen out unsupported wallets locally before opening a fixed-route invoice.
+// The server still selects and verifies the exact inputs at payment time.
+async function checkLaceInputs(wallet,minimum){
+  const owner=(await wallet.getChangeAddress()).toLowerCase()
+  const rows=await wallet.getUtxos()
+  if(await wallet.getNetworkId()!==1||owner!==(await wallet.getChangeAddress()).toLowerCase())
+    throw new Notice('Reconnect your Lace Mainnet account. No invoice was created.')
+  if(!/^(?:(?:01|21)[a-f0-9]{112}|61[a-f0-9]{56})$/.test(owner)||!Array.isArray(rows)||
+     rows.length>128||JSON.stringify(rows).length>1048000)
+    throw new Notice('This wallet is unsupported. Choose Polygon USDT. No invoice was created.')
+  const decoder=new globalThis.CBOR.Decoder({mapsAsObjects:false,useRecords:false,structuredClone:false})
+  const groups=new Map()
+  for(const row of rows){
+    if(typeof row!=='string'||row.length>16384||row.length%2||!/^[a-f0-9]+$/i.test(row))
+      throw new Notice('Choose a simpler Lace account or Polygon USDT. No invoice was created.')
+    const [,output]=decoder.decode(Uint8Array.from(row.match(/../g),s=>parseInt(s,16)))
+    const field=n=>output instanceof Map?output.get(n):output[n]
+    const address=field(0),coin=field(1)
+    if(field(2)!=null||field(3)!=null||!(address instanceof Uint8Array)||
+      !(Number.isSafeInteger(coin)||typeof coin==='bigint')||coin<=0)continue
+    const hex=Array.from(address,b=>b.toString(16).padStart(2,'0')).join('')
+    if(!/^(?:(?:01|21)[a-f0-9]{112}|61[a-f0-9]{56})$/.test(hex))continue
+    const key=hex.slice(2,58)
+    if(key!==owner.slice(2,58)&&!(owner.startsWith('01')&&hex.startsWith('01')&&hex.slice(58)===owner.slice(58)))continue
+    if(!groups.has(key))groups.set(key,[])
+    groups.get(key).push(BigInt(coin))
+  }
+  for(const amounts of groups.values()){
+    const total=amounts.sort((a,b)=>Number(b-a)).slice(0,12).reduce((a,b)=>a+b,0n)
+    if(total>=minimum)return
+  }
+  throw new Notice('Lace needs '+decimal(minimum)+' ADA in ADA-only inputs from one address. Choose Polygon USDT or another account. No invoice was created.')
+}
+
 export function checkout(api){
   const root=document.getElementById('card')
   const details=cardDetails()
-  let profile,state,values,timer,epoch=0,busy=false
+  let profile,state,values,timer,stopPreview,estimateExpiry,epoch=0,busy=false,signing=false
   const current=ver=>ver===epoch&&!root.hidden
   const call=(action,body={})=>api('card/'+action,body,{'X-Cardo-Person':profile.id})
   function display(html){
@@ -201,6 +243,7 @@ export function checkout(api){
     if(busy||root.hidden)return
     const ver=epoch
     busy=true
+    signing=action==='sign'
     clearTimeout(timer)
     root.setAttribute('aria-busy','true')
     root.inert=true
@@ -222,6 +265,14 @@ export function checkout(api){
         display(layout(state,orderForm(state,values)))
         values=null
       }else if(action==='confirm'&&values){
+        if(values.route==='direct'&&!(estimateExpiry>Date.now())){
+          message='ADA estimate expired. Select Edit to refresh the quote. No invoice was created.'
+          return
+        }
+        if(state.customer&&state.phase==='start'){
+          if(!root.querySelector('[data-terms]')?.checked){message='Review the terms and confirm your email first.';return}
+          values.termsAccepted=true
+        }
         const next=await call(state.phase==='start'?'issue':'load',{...values,revision:state.revision})
         if(current(ver))render(next)
       }else if(action==='reset'&&state?.phase==='support'&&state.canReset){
@@ -240,14 +291,27 @@ export function checkout(api){
       }else if(action==='sign')await pay(ver,state.payment)
     }catch(error){
       if(!current(ver))return
-      if(error.status===401){
-        profile=null
-        display(gate('Virtual card','Sign in to see your card and payments.',teams('Go to sign in')))
+      if(action==='view'&&(error.status===401||error.status===403)){
+        const signedIn=!!profile&&error.status===403
+        if(!signedIn)profile=null
+        state=values=null
+        if(location.hash==='#transactions'){
+          display(gate('Card transactions','Purchase history is available to the cardholder.',teams(signedIn?'Open overview':'Sign in')))
+        }else{
+          const access=await api('card/access').catch(()=>({issuing:false}))
+          if(!current(ver))return
+          stopPreview=explore(root,api,{signedIn,issuing:access.issuing})
+          if(signedIn&&access.issuing)root.querySelector('.checkout-hero').insertAdjacentHTML('beforeend',
+            '<small>Card access is currently unavailable.</small><a class="pill wide" href="#get-card">Check access again</a>')
+        }
+      }else if(error.status===401){
+        profile=state=values=null
+        display(gate('Sign in again','Check your existing order before paying.',teams('Sign in')))
+      }else if(action==='confirm'&&error.name==='NotAllowedError'){
+        message='Passkey cancelled. No order submitted.'
       }else if(action==='details'){
         message=error.name==='NotAllowedError'?'Passkey cancelled. Your card is still hidden.':
-          'Couldn’t verify card details. Refresh or open IZIPAY.'
-      }else if(error.status===403&&action==='view'){
-        display(gate('Private access',profile?'Card issuing is invite-only. Signed in as '+profile.name+'.':'Sign in with the invited account.',teams('Open overview')))
+          'Couldn’t verify card details. Refresh and try again.'
       }else{
         message=error instanceof Notice||Number.isInteger(error.status)?error.message:
           action==='prepare'?'Check your Lace connection and Mainnet balance.':
@@ -256,6 +320,7 @@ export function checkout(api){
       }
     }finally{
       busy=false
+      signing=false
       root.inert=false
       root.removeAttribute('aria-busy')
       if(!current(ver)){
@@ -277,10 +342,11 @@ export function checkout(api){
   })
   root.addEventListener('change',event=>{
     if(event.target.matches('[data-risk]'))root.querySelector('[data-checkout="prepare"]').disabled=!event.target.checked
+    if(event.target.name==='route')root.querySelector('[data-lace-warning]').hidden=event.target.value!=='direct'
   })
   root.addEventListener('submit',async event=>{
     event.preventDefault()
-    if(busy)return
+    if(busy||stopPreview||!state)return
     const draft=Object.fromEntries(new FormData(event.target))
     if(draft.amount)draft.amount=draft.amount.trim().replace(',','.')
     if(draft.email)draft.email=draft.email.trim()
@@ -289,19 +355,28 @@ export function checkout(api){
     form.inert=true
     form.setAttribute('aria-busy','true')
     try{
+      if(state.customer&&state.phase==='start'){
+        if(draft.confirmEmail?.trim().toLowerCase()!==draft.email.toLowerCase())
+          throw new Notice('Email addresses must match.')
+        delete draft.confirmEmail
+      }
       let summary=orderSummary(state,draft)
       if(draft.route==='direct'){
         // Read balances and get an estimate before opening a single-method
         // invoice. No wallet address or payment details leave the browser here.
-        const {balance}=await openWallet('lace')
+        const {wallet,balance}=await openWallet('lace')
         if(!current(ver))return
         if(balance.network!==1)throw new Notice('Select Mainnet in Lace. No invoice was created.')
         const estimate=await api('price',{amount:draft.amount??(state.pricing.issue/100).toFixed(2)})
         if(!current(ver))return
         const [whole,part='']=estimate.maxAda.split('.')
-        const required=decimal(BigInt(whole+part.padEnd(6,'0'))+1500000n)
+        const minimum=BigInt(whole+part.padEnd(6,'0'))+1500000n
+        const required=decimal(minimum)
         const missing=shortfall(balance,{asset:'0',ada:required,expiry:estimate.expiresAt})
         if(missing.length)throw new Notice('Keep at least '+required+' ADA in Lace, including 1.5 ADA for change and fees. No invoice was created.')
+        await checkLaceInputs(wallet,minimum)
+        if(!current(ver))return
+        estimateExpiry=Date.parse(estimate.expiresAt)
         summary=orderSummary(state,draft,estimate.maxAda)
       }
       display(layout(state,summary))
@@ -318,6 +393,8 @@ export function checkout(api){
   })
   function close(){
     epoch++
+    stopPreview?.()
+    stopPreview=null
     details.hide()
     clearTimeout(timer)
     profile=state=values=null
@@ -331,5 +408,5 @@ export function checkout(api){
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden&&!root.hidden&&['processing','submitted'].includes(state?.phase))run('view',true)
   })
-  return {open,close}
+  return {open,close,get signing(){return signing}}
 }

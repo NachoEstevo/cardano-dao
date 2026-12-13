@@ -12,6 +12,11 @@
 #card .checkout-hero cardo-card{display:block;margin:0 auto 24px}
 #card .checkout-hero cardo-card[tail=""] .cardo-digits{display:none}
 #card .checkout-hero .link{display:inline-flex;align-items:center;font-weight:550}
+#card .checkout-hero>small{margin-top:8px}
+#card [data-estimate]:not(:empty){margin-top:20px;padding-top:12px;border-top:1px solid var(--edge)}
+#card [data-estimate] .display{font-size:clamp(26px,3vw,36px)}
+#card #cost-error{color:var(--red)}
+#card #cost-error:empty{display:none}
 #card [data-checkout="details"]{color:var(--blue);background:var(--cardo-soft)}
 #card [data-checkout="details"]:hover{background:#dce6ff}
 #card .privacy-note{text-align:center;margin:8px 0 16px}
