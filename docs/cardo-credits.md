@@ -28,7 +28,7 @@ library at v0.1.0. Keep their build products independent.
 
 ## Visual assets
 
-The team created the valley views with ImageGen. See the [landing credits](../cardo/landing/a-sala-oscura/README.md) for Chivo, Newsreader and the Phosphor butterfly. [Manrope](../cardo/web/OFL.txt) is also distributed under the SIL Open Font License. The Cardo card illustration is a demonstration, without a bank or network endorsement.
+The team created the valley views with ImageGen. The studio includes procedural textures and an earlier close-up of the team’s own card symbol. See the [landing credits](../cardo/landing/a-sala-oscura/README.md) for Chivo, Newsreader and the Phosphor butterfly. [Manrope](../cardo/web/OFL.txt) is also distributed under the SIL Open Font License. The Cardo card illustration is a demonstration, without a bank or network endorsement.
 
 ## Additional Cardo work
 

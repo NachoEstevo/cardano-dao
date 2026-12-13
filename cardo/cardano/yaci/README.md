@@ -25,3 +25,9 @@ just -f justfile yaci-present
 ```
 
 Follow the [walkthrough](../../docs/rehearsal.md). Open the card top-up, expand **Cardano · Yaci** and select **Verify payment**. The observer reads the order, deadline and outputs. It cannot credit the card. Monthly company previews still run on the emulator. Type **stop** to shut down the app and wait for Docker to release the ports.
+
+## Earlier local examples
+
+From `cardo/` run `just -f justfile yaci` after the Cardano install. The script builds the earlier contracts, starts a disposable chain and verifies the offer and renewal, shared balance, competing authorizations and unified account. Only one of the two competing transactions may consume the original input.
+
+When that chain exits, `just -f justfile yaci-ui` opens the interactive lab on [port 4185](http://127.0.0.1:4185/lab). Keep provider credentials out of the lab environment. Wait for node time and confirmation. Stop the server before switching tests. The root Cardao Build suite, earlier examples and card node checks must run one at a time.

@@ -5,3 +5,6 @@ blender/test-*.png
 blender/renders/
 blender/clip/
 *.blend1
+blender/*.blend
+blender/tex/card_*
+__pycache__/

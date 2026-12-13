@@ -81,5 +81,4 @@ app never opens a tunnel or registers a webhook.
 On December 12 the team reported a Preprod self-payment of 2 tADA with a
 0.172893 tADA fee. The separate IZIPAY test balance covered $10.00 issuance
 and a $10.42 gross load. The card received $10.01. An $8.99 simulated
-purchase left $1.02. This is a dated example, not a current tariff or proof
-of settlement. No live purchase or Mainnet funding is enabled by the launcher.
+purchase left $1.02. These figures describe that test only. Confirm current tariffs separately. No live purchase or Mainnet funding is enabled by the launcher.
