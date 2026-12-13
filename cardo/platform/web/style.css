@@ -129,21 +129,11 @@ form:has(#payment-result)>button[type=submit]{display:none}
 #payment-result .pair{margin:0}
 .glass{background:#ffffff21;color:white;border:1px solid #ffffff55}
 .glass:hover{background:#ffffff36}
-.stats{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);padding:12px}
-.stats button{position:relative;flex-direction:column;align-items:flex-start;gap:0;padding:12px 16px;text-align:left;border-radius:10px}
-.stats button:hover{background:var(--soft);color:var(--blue)}
-.stats button+button:before{content:"";position:absolute;left:-1px;top:16%;bottom:16%;width:1px;background:var(--edge)}
-.stats button:hover:before,.stats button:hover+button:before{display:none}
-.stats span{font-size:14px}
-.attention{display:flex;justify-content:flex-start;min-height:44px;width:100%;padding:8px 12px;margin:4px 0 6px;
-  font-size:14px;color:#80480a;background:#fff4df;border-radius:10px}
-.attention:hover{background:#ffebc3}
 .segments{display:inline-flex;background:var(--soft);padding:4px;gap:2px;border-radius:12px;margin-bottom:16px;max-width:100%}
 .segments button{min-height:38px;border-radius:9px;font-size:14px;padding:4px 16px;color:var(--muted)}
 .segments button:hover{color:var(--blue)}
 .segments button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #11142515}
-.stats strong{display:block;margin-top:4px;font-size:clamp(20px,2vw,28px);letter-spacing:-.04em}
-.stats span,.line>span,.main-card>.pair>span:first-child{color:var(--muted);font-weight:480}
+.line>span,.main-card>.pair>span:first-child{color:var(--muted);font-weight:480}
 .row{display:flex;width:100%;min-height:72px;gap:12px;align-items:center;padding:12px 0;font-weight:600}
 .row+.row,.line+.line{border-top:1px solid var(--edge)}
 .row:hover .text b,.row:hover>.icon:last-child{color:var(--blue)}
@@ -343,11 +333,6 @@ summary{cursor:pointer;padding:13px 0;font-weight:680}
   .account-card{max-width:280px;width:90%;margin:21px auto 29px}
   .quick{min-height:44px;font-size:12px;white-space:nowrap}
   .display{font-size:40px}
-  .stats{grid-template-columns:1fr 1fr;gap:6px;padding:10px}
-  .stats button{padding:8px}
-  .stats button:nth-child(3):before{display:none}
-  .stats span{font-size:13px}
-  .stats strong{font-size:22px}
   .segments{display:flex}
   .segments button{padding-inline:6px;flex:auto;min-height:40px;font-size:13px}
   .subhead{margin:0 0 4px}
@@ -371,10 +356,142 @@ summary{cursor:pointer;padding:13px 0;font-weight:680}
   .row{gap:8px}
   .row small{font-size:11px}
   .row .round,.row .mark,.row .avatar,.row .gpt,.row .merchant{width:32px;height:32px;font-size:12px}
-  .stats{column-gap:4px}
-  .stats span{font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after,dialog::backdrop{transition:none!important;animation:none!important}
   button:active,.row:hover>.icon:last-child{transform:none}
+}
+
+/* Workspace hierarchy. The same meter represents trial funding or a manual
+   budget. Each surface labels the amount it counts and what it can do. */
+.workspace{--edge:#e1e6ee;--muted:#546078;--soft:#f1f4f8;--radius:20px;background:#f6f8fb}
+.workspace .page-heading h1{font-weight:590;letter-spacing:-.055em}
+.workspace .tile,.workspace .get-card{box-shadow:0 3px 7px #29345904}
+.workspace aside nav button:not([aria-current]){color:#46526a}
+.workspace aside nav button:is([data-id=Help],[data-route=help]){margin-top:16px}
+.workspace .switch-user{font-size:14px;color:var(--muted)}
+.workspace .guidance{color:var(--muted);margin:-12px 0 24px;max-width:65ch}
+.command-center,.card-home{display:grid;gap:20px;align-items:start;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+:is(.command-center,.card-home)>.tile{margin:0}
+.command-center>.tile:nth-child(-n+2){align-self:stretch}
+.command-center:not(:has(.spotlight))>.tasks{grid-column:1/-1}
+.spotlight,.workspace .product-img{
+  background:linear-gradient(106deg,#062575 5%,#003abdcc 85%),url(/media/valle.webp) center 53%/cover;
+  color:white;border:0
+}
+.spotlight{padding:28px;gap:10px}
+.spotlight>.pair>span,.spotlight>span{font-size:16px;font-weight:540}
+.spotlight .display{font-weight:560;letter-spacing:-.06em;font-size:clamp(40px,3.8vw,60px);margin:0 0 12px}
+.spotlight :is(.pill:not(.glass),.pill.primary){background:white;color:var(--blue);font-weight:600}
+.spotlight .pill:hover{background:#ddecff;color:var(--blue)}
+.spotlight :focus-visible{outline-color:#fff}
+.spotlight small{color:#f2f6ff;font-size:14px}
+.spotlight small:last-child:not(.pair small){margin-top:4px;color:#dbeaff;font-size:13px}
+.spotlight progress{background:#ffffff42;height:9px}
+.spotlight progress::-webkit-progress-bar{background:transparent}
+.spotlight progress::-webkit-progress-value{background:#91eddb}
+.spotlight progress::-moz-progress-bar{background:#91eddb}
+.tasks .round{background:#eaf0ff;color:var(--blue)}
+.tasks .row .text small,.row[data-act=request] .text small{white-space:normal;overflow-wrap:anywhere}
+.tasks .row[data-id=missing] .round{background:#fff1db;color:#9c5200}
+.tasks .row,.ledger-list .row{min-height:70px}
+.tasks .subhead,.reserve .subhead{min-height:44px}
+.reserve strong{display:block;font-size:34px;line-height:1.2;letter-spacing:-.05em;font-weight:570}
+.reserve small,.sources>.subhead+small{font-size:14px;margin:6px 0 20px;max-width:40ch}
+.reserve .pill{padding-inline:16px}
+.report{margin:10px 0 -8px;border-top:1px solid var(--edge);background:none;border-radius:0;padding:0}
+.report summary{color:var(--blue);font-weight:530;min-height:46px}
+.report[open]{padding-bottom:12px}
+.report h3{font-size:16px;margin:14px 0 0}
+.report .link{width:100%;justify-content:flex-start;gap:6px}
+.report .link .icon{width:15px}
+.report .actions{margin-top:14px}
+.receipt-task{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.receipt-task .link{flex:none;font-size:13px;gap:6px}
+.receipt-task .link .icon{width:17px}
+.receipt-task .row{min-width:0}
+.receipt-task+.row,.row+.receipt-task,.receipt-task+.receipt-task{border-top:1px solid var(--edge)}
+.card-home{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);grid-template-rows:auto 1fr}
+.card-home .card-side{grid-column:2;grid-row:1/3;gap:16px}
+.card-home .main-card{overflow:hidden;display:grid;grid-template-columns:1fr minmax(110px,33%);gap:18px 24px;align-items:center;
+  background:linear-gradient(146deg,white 40%,#eaf1ff);padding-bottom:22px}
+.card-art{grid-column:2;grid-row:1/3;align-self:center}
+.card-home .main-card .actions:empty{display:none}
+.card-art .account-card{margin:0 auto;max-width:248px;transform:rotate(-5deg)}
+.card-tools .pair{justify-content:start;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:14px}
+.card-tools .display{font-weight:570;letter-spacing:-.06em;margin-block:8px 4px}
+.card-home .main-card .actions{grid-column:1}
+.card-home .main-card .pill{padding-inline:13px;gap:5px}
+.card-home .quick-row{grid-column:1/-1;border-top:1px solid var(--edge);margin:0;padding-top:12px}
+.card-home .quick{border:0;color:var(--ink);background:transparent;min-height:44px}
+.card-home .quick:hover{background:white}
+.card-home .quick span{color:var(--blue)}
+.onboarding{grid-template-columns:1fr 1.05fr}
+.onboarding .intro-copy{padding:clamp(26px,3.2vw,54px)}
+.onboarding h2{margin:0 0 12px}
+.onboarding p{font-size:15px;color:var(--muted);line-height:1.5;margin-bottom:16px}
+.onboarding .pill{margin-top:16px}
+.onboarding+.sources{margin-top:20px}
+.sources .slim{padding:0;border:0;box-shadow:none}
+.sources .round{width:40px;height:40px;color:var(--blue);background:var(--cardo-soft)}
+.sources .wallet{min-height:60px;flex-wrap:wrap;text-align:left}
+.sources .wallet .end{margin-left:auto}
+.sources .wallet .text{flex:1 0 auto}
+.sources .wallet>.icon{display:none}
+.sources>.subhead{margin-bottom:0}
+.sources>.subhead+small{max-width:none;margin:2px 0 14px}
+@media(max-width:1180px){
+  .command-center,.card-home{gap:16px}
+  .card-home{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+  .card-home .main-card{grid-template-columns:minmax(0,1fr) minmax(105px,30%);gap:14px}
+  .card-home .main-card .actions{grid-column:1/-1;flex-wrap:nowrap}
+  .card-home .main-card .actions .pill{flex:1 0 auto}
+  .card-art{grid-row:1}
+  .card-art{align-self:start;margin-top:8px}
+  .card-home .main-card .pill{padding-inline:11px;font-size:13px}
+  .card-tools .display{font-size:38px}
+}
+@media(max-width:740px){
+  .command-center,.card-home{display:flex;flex-direction:column;align-items:stretch;gap:14px}
+  .workspace .content{padding-top:16px}
+  .workspace .page-heading{margin:0 0 14px}
+  .workspace .page-heading h1{font-size:28px;width:auto}
+  .workspace .page-heading .actions{width:auto;margin:0 0 0 auto}
+  .workspace .page-heading .period{flex:auto}
+  .workspace .page-heading .period span{padding-inline:10px;font-size:13px;gap:6px}
+  .workspace .guidance{margin:-4px 0 18px;font-size:14px}
+  .spotlight{gap:8px}
+  .spotlight .display{font-size:42px;margin-bottom:6px}
+  .spotlight>.pair>span{font-size:14px}
+  .spotlight .pill .icon{display:none}
+  .workspace .page-heading:has(.month) .period{max-width:153px}
+  .workspace .page-heading:has(.month) .period span{justify-content:center}
+  .workspace .page-heading:has(.month) .actions{gap:2px}
+  .spotlight .pill{font-size:13px;padding-inline:11px;gap:4px}
+  .spotlight small{font-size:13px}
+  .tasks .row{min-height:64px}
+  .tasks .subhead{min-height:32px}
+  .card-home .main-card{padding-bottom:12px}
+  .card-home .card-side:has(.sources){order:2}
+  .card-home .quick-row{padding-top:6px}
+  .card-home .account-card{width:100%}
+  .card-tools .pair{gap:5px}
+  .card-tools .display{margin-block:4px 0}
+  .onboarding{grid-template-columns:1fr}
+  .onboarding .product-img{height:min(52vw,200px);aspect-ratio:auto}
+  .onboarding .product-img cardo-card{width:min(54%,206px)}
+  .onboarding .intro-copy{padding:20px}
+  .onboarding h2{font-size:26px}
+  .onboarding p{margin-bottom:8px;font-size:14px}
+  .onboarding .line{padding-block:8px;min-height:40px}
+}
+@media(max-width:1179px){
+  .receipt-task{display:block}
+  .receipt-task .link{margin:-6px 0 4px 48px}
+}
+@media(max-width:369px){
+  .spotlight .pill .icon,.card-home .main-card .pill .icon{display:none}
+  .card-home .main-card .pill{padding-inline:8px}
+  .workspace .page-heading .actions .circle{width:38px}
+  .workspace .page-heading:has(.month) .actions{margin-left:0}
 }

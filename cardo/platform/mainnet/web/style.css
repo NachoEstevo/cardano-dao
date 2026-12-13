@@ -11,9 +11,8 @@ header a{text-decoration:none}
 #providers button{flex:auto;margin:0}
 #block,#wallet small{margin-top:8px}
 #wallet a.link,.proof{display:inline-block;font-weight:550;color:var(--blue);padding:12px 0}
-#wallet .intro-copy{padding-block:36px}
 #help p{margin-top:12px;max-width:72ch;line-height:1.6}
-.estimate{display:grid;align-items:center;grid-template-columns:1fr minmax(336px,1fr);gap:20px}
+
 #price{display:grid;grid-template-columns:1fr auto;align-items:end;gap:12px}
 #price label{margin:0}
 #price .pill{min-height:48px}
@@ -35,11 +34,53 @@ header a{text-decoration:none}
   #mobile button{padding:0;min-width:0}
 }
 @media(max-width:740px){
-  #wallet .intro-copy{padding-block:24px}
-  .estimate{grid-template-columns:1fr;gap:16px}
+
   #price{gap:8px}
   #price .pill,#profile.pill{padding:0 14px}
   #workspace{padding:0 6px}
   #mobile button{font-size:11px}
   .content input,.content select{font-size:16px}
+}
+
+/* Wallet first. The conversion estimate and the network tip are opt-in. */
+.wallet-panel{padding:0;overflow:hidden;background:white url(/media/valle.webp) right center/auto 100% no-repeat}
+.wallet-copy{padding:clamp(32px,4vw,64px);background:linear-gradient(90deg,white 0%,white 44%,#ffffffed 52%,#ffffff00 72%)}
+.wallet-copy>*{max-width:min(46%,430px)}
+.network{display:inline-flex;align-items:center;gap:8px;color:var(--blue);font-size:14px;font-weight:560}
+.network::before{content:"";width:8px;height:8px;background:currentColor;border-radius:50%}
+.wallet-copy h2{font-size:clamp(28px,2.7vw,42px);font-weight:590;letter-spacing:-.05em;margin:18px 0 14px}
+.wallet-copy p{color:var(--muted);font-size:16px;line-height:1.55}
+.wallet-copy .actions{margin:26px 0 10px}
+.wallet-copy .pill{min-height:48px}
+.wallet-copy:has(#holdings) :is(.connect-copy,.privacy){display:none}
+.wallet-copy:has(#destination code){background:linear-gradient(90deg,white 50%,#ffffffed 68%,#ffffff00 91%)}
+.wallet-copy:has(#destination code)>*{max-width:min(62%,560px)}
+#balances:not(:empty){margin-top:16px}
+#holdings .display{font-size:clamp(35px,3.5vw,56px);margin:4px 0 12px}
+#holdings .line{margin-bottom:12px;border-top:1px solid var(--edge)}
+#balances #destination:not(:empty){margin:12px 0}
+#balances #destination code{margin:10px 0 2px}
+#balances #hide{min-height:44px}
+#balances .link{color:var(--blue)}
+.wallet-support .pair{gap:24px;flex-wrap:wrap;margin-bottom:20px}
+.wallet-support .pair>div{max-width:64ch;flex:1 1 280px}
+.wallet-support small{font-size:14px}
+.wallet-support .report{margin:4px 0 -4px}
+.wallet-support .report small{margin:0 0 12px}
+.wallet-support .link{min-height:44px}
+#price{max-width:520px}
+@media(max-width:1100px){
+  .wallet-copy>*{max-width:54%}
+  .wallet-copy{background:linear-gradient(90deg,white 52%,#ffffffef 56%,#ffffff00 78%)}
+  #providers .pill{padding-inline:13px}
+}
+@media(max-width:740px){
+  .wallet-panel{background-size:100% auto;background-position:top center;padding:0}
+  .wallet-copy,.wallet-copy:has(#destination code){background:linear-gradient(180deg,transparent 0,white 130px);padding:128px 22px 24px}
+  .wallet-copy>*,.wallet-copy:has(#destination code)>*{max-width:none}
+  .wallet-copy h2{margin:12px 0 8px}
+  .wallet-copy p,.wallet-support small{font-size:14px}
+  #providers{margin:16px 0 8px}
+  #providers .pill{padding-inline:10px;font-size:13px}
+  .wallet-support .pair{gap:0;margin-bottom:0}
 }

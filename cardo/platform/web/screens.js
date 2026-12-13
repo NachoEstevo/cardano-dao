@@ -1,4 +1,4 @@
-import { amount,cash,e,ico,btn,iconBtn,quick,logo,testBadge,avatar,subhead,empty,row,line,tag,requestRow,transactionRow,title,when,processing,paymentProgress } from './ui.js'
+import { amount,cash,e,ico,btn,iconBtn,quick,logo,testBadge,avatar,subhead,empty,row,line,tag,requestRow,transactionRow,title,when,processing,paymentProgress,recent,budgetMeter,fundingOverview,toDo,breakdown } from './ui.js'
 
 export function welcome(entry='') {
   if(entry) {
@@ -79,16 +79,35 @@ export function welcome(entry='') {
 export function navigation(d) {
   const {rights:r,space}=d
   const company=space.kind==='company'
+  const management=company && (r.manage || r.reports)
   const entries=[]
-  if(company && (r.manage || r.reports || space.status!=='eligible')) entries.push(['Overview','home'])
-  if(r.holder) entries.push(['Cards','card'])
-  if(company && (r.manage || r.finance)) entries.push(['People','people'])
-  if(company && !r.reports || r.finance || r.holder) entries.push([company?'Requests':'Funding','requests'])
+  if(company && (management || space.status!=='eligible')) entries.push(['Overview','home'])
+  if(r.holder && !management) entries.push(['Cards','card'])
+  if(company && (!r.reports || r.finance || r.holder)) entries.push(['Requests','requests'])
   if(r.reports || r.holder) entries.push(['Transactions','activity'])
+  if(!company && (r.finance || r.holder)) entries.push(['Funding','requests'])
+  if(management && r.holder) entries.push(['Cards','card'])
+  if(company && (r.manage || r.finance)) entries.push(['People','people'])
   if(company && r.finance) entries.push(['Treasury','wallet'])
   if(company && r.reports) entries.push(['Activity','clock'])
   entries.push(['Help','help'])
   return entries
+}
+
+function guidance(d,view) {
+  const personal=d.space.kind==='personal'
+  const hints={
+    People:'Choose a teammate to see their card and monthly limit.',
+    Funding:'Open a payment to check the fee, credit and confirmation.',
+    Requests:d.rights.approver?'Open a request to check the amount and fee before you decide.':
+      'Open a request to see its approval and funding status.',
+    Activity:'See who changed a setting or took action in this workspace.',
+    Treasury:'Money available here can fund team cards. Each top-up also counts toward the monthly limit.',
+    Transactions:personal?'Select a purchase to check the payment or add a receipt.':
+      'Filter purchases by receipt status to follow up on expenses.',
+    Help:'Open a case about a card or payment and follow its progress here.'
+  }
+  return hints[view]?`<p class="guidance">${hints[view]}</p>`:''
 }
 
 function monthPicker(month) {
@@ -104,12 +123,12 @@ export function shell(me,d,view,filters) {
   const company=space.kind==='company'
   const main=({Overview:overview,Cards:cards,People:people,Requests:requests,Funding:requests,
     Transactions:transactions,Treasury:treasury,Activity:activity,Help:help})[view]
-  const nav=navigation(d).map(([name,symbol])=>`<button data-act="page" data-id="${name}" ${view===name?'aria-current="page"':''}>
+  const pages=navigation(d)
+  const nav=pages.map(([name,symbol])=>`<button data-act="page" data-id="${name}" ${view===name?'aria-current="page"':''}>
     ${ico(symbol)}${name}</button>`)
   const role=company ? me.spaces.find(s=>s.id===space.id)?.roles.map(title).join(' · ') : 'Personal'
   const unread=d.notices.some(n=>!n.seen)||me.invites.length>0
-  const pending=d.requests.filter(q=>q.state==='pending').length
-  return `<div class="layout"><header><div class="brand">${logo}<span></span>
+  return `<div class="layout workspace"><header><div class="brand">${logo}<span></span>
     <button data-act="spaces" class="switch">${ico(company?'bank':'wallet')}<span>${e(space.name)}</span>${ico('chevron')}</button></div>
     <div class="user">${testBadge}<div class="bell ${unread?'unread':''}">${iconBtn('notifications','Notifications','bell')}</div>
     <button class="profile" data-act="profile" aria-label="Account menu">${avatar(me.profile.name)}<b>${e(me.profile.name)}<small>${e(role)}</small></b>${ico('chevron')}</button></div></header>
@@ -120,32 +139,19 @@ export function shell(me,d,view,filters) {
       <div class="page-heading"><h1>${view}</h1><div class="actions">
       ${view==='People' && r.manage ? btn('invite','Invite','pill primary','plus') : ''}
       ${view==='Cards' ? '<small>Virtual · USD</small>':''}
-      ${['Overview','Transactions'].includes(view)?monthPicker(d.month):''}
+      ${(view==='Overview' && r.reports || view==='Transactions')?monthPicker(d.month):''}
       ${view==='Transactions' && r.finance ? iconBtn('export','Export CSV','download') : ''}
-      ${view==='Requests' && pending ? tag(pending+' pending'):''}
       ${iconBtn('reload','Refresh','reset')}</div></div>
       ${space.paused?'<div class="alert">Funding paused</div>':''}
+      ${guidance(d,view)}
       ${main(d,filters)}
     </main>
-    <nav class="mobile-nav" aria-label="Mobile">${nav.slice(0,3).join('')}<button data-act="menu" aria-label="More pages">${ico('more')}More</button></nav>
+    <nav class="mobile-nav" aria-label="Mobile">${nav.slice(0,3).join('')}<button data-act="menu" ${pages.slice(3).some(([name])=>view===name)?'aria-current="page"':''} aria-label="More pages">${ico('more')}More</button></nav>
   </div>`
 }
 
-function allowance(d) {
-  const b=d.budget
-  if(!b) return d.rights.finance ? `<section class="tile">${subhead('Monthly budget')}
-    ${d.rights.manage?btn('open-budget','Open budget','pill primary','plus'):empty('Waiting for the owner')}</section>`:''
-  const month=new Date(b.period+'T00:00:00Z').toLocaleDateString('en-US',{month:'long',timeZone:'UTC'})
-  return `<section class="tile budget">
-    <div class="pair"><span>${e(month)} funding limit</span>${d.rights.finance?btn('preview-budget','Check amount','pill','shield'):''}</div>
-    <strong>${cash(b.remaining)} left</strong>
-    <progress aria-label="Funding used and reserved" max="${b.limit}" value="${b.used+b.committed}"></progress>
-    <div class="pair"><small>${cash(b.used)} used${b.committed?' · '+cash(b.committed)+' reserved':''}</small>
-    <small>${cash(b.limit)}</small></div></section>`
-}
-
 function overview(d) {
-  const {summary:s,money:m,space}=d
+  const {money:m,space}=d
   if(space.status!=='eligible') return `<section class="tile">
     ${subhead(space.name,tag(space.status))}
     ${line('Owner',d.members.find(m=>m.roles.includes('owner'))?.name ?? 'Assigned')}
@@ -155,27 +161,25 @@ function overview(d) {
     ${space.status==='review'&&d.rights.approver?btn('approve-company','Approve test company','pill primary'):''}</div>
   </section>`
   if(!m) return `<section class="tile">${subhead('Requests')}${d.requests.map(requestRow).join('')||empty('All caught up')}</section>`
-  const pending=d.requests.filter(t=>t.state==='pending')
-  const stat=(name,value,id)=>`<button type="button" data-act="metric" data-id="${id}">
-    <span>${name}</span><strong>${cash(value)}</strong></button>`
-  return `<div class="grid company">
-    <section class="tile dark"><span>Available in treasury</span><div class="display">${cash(m.free)}</div>
-      <div class="actions">${d.rights.finance?btn('deposit','Add money','pill primary','plus'):''}
-      ${d.rights.manage?btn('invite','Invite','pill glass','people'):''}</div></section>
-    ${allowance(d)}
-    ${d.rights.reports?`<section class="tile stats">
-      ${stat('Settled spend',s.spend,'spend')}${stat('Pending purchases',s.pending,'pending')}
-      ${stat('Refunds',s.refunds,'refunds')}${stat('Fees',s.fees,'fees')}</section>
-    <section class="tile">
+  if(!d.rights.reports) return `<div class="grid">
+    <section class="tile spotlight"><span>Active teammates</span><div class="display">${d.members.filter(v=>v.status==='active').length}</div>
+      <div class="actions">${btn('invite','Invite','pill primary','plus')}${btn('page','Manage people','pill glass','people','People')}</div></section>
+    ${toDo(d)}</div>`
+  return `<div class="command-center">
+    ${fundingOverview(d)}
+    ${toDo(d)}
+    <section class="tile ledger-list">
       ${subhead('Transactions',btn('page','See all','link','','Transactions'))}
-      ${s.missing?btn('metric',s.missing+' missing receipt'+(s.missing===1?'':'s'),'attention','receipt','missing'):''}
-      ${d.activity.rows.slice(0,5).map(t=>transactionRow(t,false)).join('')||empty('No activity this month')}</section>`:''}
-    <div class="stack">
-      ${!d.rights.holder && !d.rights.manage && !d.rights.finance?'':`<section class="tile">
-        ${subhead('Pending requests',btn('page','See all','link','','Requests'))}
-        ${pending.slice(0,3).map(requestRow).join('') || empty('All caught up')}</section>`}
-      <section class="tile">${subhead('Balances')}${line('On cards',cash(m.cards))}${line('Reserved',cash(m.reserved))}
-      ${line('Under review',cash(m.restricted))}</section></div>
+      ${d.activity.rows.slice(0,3).map(t=>transactionRow(t,false)).join('')||empty('No activity this month')}
+      ${breakdown(d)}
+    </section>
+    <section class="tile reserve">
+      ${subhead('Treasury',d.rights.finance?btn('page','Manage','link','','Treasury'):'')}
+      <strong>${cash(m.free)}</strong>
+      <small>Available to fund cards before monthly limits apply.</small>
+      <div class="actions">${d.rights.finance?btn('deposit','Add money','pill primary','plus'):''}
+      ${d.rights.manage?btn('invite','Invite','pill','people'):''}</div>
+    </section>
   </div>`
 }
 
@@ -186,63 +190,73 @@ function cards(d) {
   const pending=d.requests.find(q=>q.holder===d.actor && q.kind==='issue' &&
     (q.state==='pending'||['queued','sent','review'].includes(q.outcome)))
   const deposit=personal && d.requests.find(q=>q.kind==='fund' && (processing(q)||q.outcome==='review'))
-  const funded=personal && d.money.free>=d.tariff.issue
-  if(!card) return `<section class="get-card">
+  if(!card) return `<section class="get-card onboarding">
     <div class="product-img"><cardo-card angled></cardo-card></div>
     <div class="intro-copy">
-      ${personal?`<small class="balance-label">Cardo balance</small><div class="display">${cash(d.money.free)}</div>`:'<h2>Virtual card</h2>'+line('Currency','USD')}
-      ${line(personal?'Virtual card':'One-time fee',cash(d.tariff.issue))}${line('Monthly fee','$0.00')}
+      <h2>${personal?'Your first card':'Your team card'}</h2>
+      <p>${personal?'Pay once to create your card. Add spending money separately from your Cardano wallet.':
+        'Your team approves the card first. Request spending money once it’s active.'}</p>
+      ${line('One-time fee',cash(d.tariff.issue))}${line('Monthly fee','$0.00')}
       ${pending?(processing(pending)?paymentProgress(pending):requestRow(pending)):
         deposit?(processing(deposit)?paymentProgress(deposit):btn('request','Payment under review','pill wide','clock',deposit.id)):
-        personal?`<div class="start-actions">${funded?'':btn('deposit','Add money','pill primary wide','plus')}
-          ${btn('issue','Get card',funded?'pill primary wide':'pill wide','card')}
-          ${funded?btn('deposit','Add money','pill wide','plus'):''}</div>`:btn('issue','Request card','pill primary wide','plus')}
-      </div></section>
-      ${personal? personalBalances(d,true) : ''}`
+        btn('issue',personal?'Get card':'Request card','pill primary wide','card')}
+    </div></section>
+    ${personal?personalBalances(d):''}`
   const active = !card.blocked && card.state==='active' && card.desired==='active'
   const status = card.blocked?'Review':card.state!==card.desired?(card.desired==='frozen'?'Freezing':'Updating'):title(card.state)
   const rows=d.activity.rows.filter(t=>t.card===card.id)
   const funds=d.requests.filter(q=>q.holder===d.actor && (q.outcome || q.state==='pending')).slice(0,3)
   const review=d.requests.find(q=>q.card===card.id && q.outcome==='review')
   const adding=d.requests.find(q=>q.card===card.id && q.kind==='load' && processing(q))
-  return `<div class="grid">
+  return `<div class="card-home">
     <section class="tile main-card">
-      <div class="pair"><span>Card available</span>${tag(status.toLowerCase())}</div>
-      <div class="display">${cash(card.available)}</div>
-      ${adding?paymentProgress(adding):''}
-      ${review?btn('request','Payment under review','pill wide','clock',review.id):''}
-      <cardo-card class="account-card" data-act="${active?'details':'manage-card'}" data-id="${e(card.id)}" tail="${e(card.tail)}"></cardo-card>
-      ${active && !review && !adding && !d.space.paused?btn('add',personal?'Add money':'Request funds','pill primary wide','plus',card.id):''}
-      ${!active && !card.blocked && !d.space.paused && card.state==='frozen' && card.desired==='frozen' && (personal || d.rights.manage)
-        ?btn('unfreeze','Unfreeze card','pill primary wide','play',card.id):''}
+      <div class="card-tools">
+        <div class="pair"><span>Available to spend</span>${tag(status.toLowerCase())}</div>
+        <div class="display">${cash(card.available)}</div>
+        ${card.held?`<small>${cash(card.held)} in pending purchases already deducted.</small>`:''}
+        ${adding?paymentProgress(adding):''}
+        ${review?btn('request','Payment under review','pill wide','clock',review.id):''}
+      </div>
+      <div class="actions">
+        ${active && !review && !adding && !d.space.paused?btn('add',personal?'Add money':'Request funds','pill primary','plus',card.id):''}
+        ${active?btn('purchase','Test purchase','pill','shop',card.id):''}
+        ${!active && !card.blocked && !d.space.paused && card.state==='frozen' && card.desired==='frozen' && (personal || d.rights.manage)
+          ?btn('unfreeze','Unfreeze card','pill primary','play',card.id):''}
+      </div>
+      <div class="card-art"><cardo-card class="account-card" data-act="${active?'details':'manage-card'}" data-id="${e(card.id)}" tail="${e(card.tail)}"></cardo-card></div>
       <div class="quick-row">
         ${active?quick('details','Details','eye',card.id)+quick('freeze','Freeze','snow',card.id):''}
         ${quick('manage-card','More','more',card.id)}</div>
-      ${active?btn('purchase','Make a purchase','link wide','shop',card.id):''}
     </section>
-    <div class="stack">
+    <div class="stack card-side">
       ${personal?personalBalances(d):`<section class="tile budget">
-        <span>Monthly funding remaining</span><strong>${cash(p.remaining)}</strong>
-        <progress aria-label="Personal funding used" max="${p.cap||1}" value="${Math.min(p.used,p.cap)}"></progress>
-        <div class="pair"><small>${cash(p.used)} used</small><small>${cash(p.cap)} limit</small></div>
-        ${p.remaining<Math.max(0,p.cap-p.used)?'<small>Limited by the remaining company budget.</small>':''}</section>`}
-      ${card.held? `<section class="tile slim">${line('Pending purchases',cash(card.held))}<small>Already deducted from available funds.</small></section>`:''}
-      <section class="tile">${subhead('Transactions',btn('page','See all','link','','Transactions'))}
-        ${rows.slice(0,5).map(t=>transactionRow(t,personal,true)).join('')||empty('No purchases yet')}</section>
-      <section class="tile">${subhead(personal?'Funding':'Requests',btn('page','See all','link','',personal?'Funding':'Requests'))}
-        ${funds.map(r=>requestRow(r,personal)).join('')||empty('No requests yet')}</section>
-    </div></div>`
+        <span>Available to request this month</span><strong>${cash(p.remaining)}</strong>
+        ${budgetMeter(p.cap,p.used,'Personal funding used')}
+        <small>${cash(p.used)} used of ${cash(p.cap)}. Your team’s remaining budget also applies.</small></section>`}
+      ${!personal && funds.some(q=>q.state==='pending')?`<section class="tile">${subhead('Pending requests')}
+        ${funds.filter(q=>q.state==='pending').map(r=>requestRow(r)).join('')}</section>`:''}
+    </div>
+    <section class="tile ledger-list">
+      ${subhead('Transactions',btn('page','See all','link','','Transactions'))}
+      ${recent(d,rows.slice(0,4),true)||empty('Your purchases will appear here.')}
+    </section>
+  </div>`
 }
 
-function personalBalances(d,beforeIssue=false) {
+function personalBalances(d) {
   const m=d.money
   const retired=m.cards-d.cards.reduce((sum,c)=>sum+c.balance,0)
-  const free=m.free>0 && !beforeIssue?`<section class="tile slim"><div class="pair"><div class="text"><small>Cardo balance</small>
-    <b>${cash(m.free)}</b></div>${btn('withdraw','Withdraw','pill','up')}</div></section>`:''
-  const held=retired?`<section class="tile slim">${line('Retired card',cash(retired))}
-    <small>Under review · See Help</small></section>`:''
-  const exit=beforeIssue && m.free>0?btn('withdraw','Withdraw balance','link wide','up'):''
-  return free+walletStrip(m)+held+exit
+  return `<section class="tile sources">${subhead('Funding sources')}
+    <small>These balances are separate from the money on your card.</small>
+    ${walletStrip(m)}
+    <details class="report">
+      <summary>Cardo balance${m.free?' · '+cash(m.free):''}</summary>
+      <small>You can set money aside here before moving it to a card.</small>
+      <div class="actions">${btn('deposit','Add to balance','pill','plus')}
+      ${m.free?btn('withdraw','Withdraw','pill','up'):''}</div>
+    </details>
+    ${retired?line('Retired card',cash(retired))+'<small>Under review · See Help</small>':''}
+  </section>`
 }
 
 function walletStrip(m) {
@@ -287,7 +301,7 @@ function transactions(d, filters) {
     <select name="receipt" aria-label="Receipt"><option value="">All receipts</option>
       ${opts([['missing','Missing receipt'],['submitted','Submitted'],['changes','Changes requested'],['reviewed','Reviewed']],filters.receipt)}</select>
     <button class="pill primary">Filter</button>${Object.values(filters).some(Boolean)?btn('page','Clear','link','','Transactions'):''}</form>
-    ${rows.map(t=>transactionRow(t,d.space.kind==='personal')).join('')||empty('No matching transactions')}
+    ${recent(d,rows)||empty('No matching transactions')}
     ${before?btn('next','More transactions','link','',before):''}
     ${filters.before?btn('first','First page','link'):''}</section>`
 }

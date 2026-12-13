@@ -1,4 +1,4 @@
-import { cash, btn, line, avatar, row, when, title, tag, e, empty } from './ui.js'
+import { cash, btn, line, avatar, row, when, title, tag, e, empty, receiptAction } from './ui.js'
 import { call, receiptFile } from './client.js'
 import { walletBalance,shortfall } from './wallet.js'
 import { funding, requestInfo, verifyPayment, field, select, dollars, money, previewBudget, previewPayment } from './money.js'
@@ -66,9 +66,10 @@ function transaction({show,d},t) {
     if(own && d.space.kind==='personal' && ['settled','declined'].includes(t.state) && d.cards.some(c=>c.id===t.card))
       text+=option('preview-payment','Check next payment','wallet')
     if(t.state==='settled') {
-      if(t.receipt) text+=option('receipt-view',!own && t.receipt==='submitted'?'Review expense':'Receipt · '+title(t.receipt),'receipt')
-      if(own && (!t.receipt || t.receipt==='changes'))
-        text+=btn('expense',t.receipt?'Update receipt':'Add receipt','pill primary wide','receipt',t.id)
+      const task=receiptAction(d,t)
+      if(t.receipt) text+=option('receipt-view',task?.[0]==='receipt-view'?task[1]:'Receipt · '+title(t.receipt),'receipt')
+      if(task?.[0]==='expense')
+        text+=btn('expense',task[1],'pill primary wide','receipt',t.id)
       else if(!own && !t.receipt) text+=line('Receipt','Missing')
       if(t.refunded<t.amount) text+=option('refund','Test refund','back')
     }

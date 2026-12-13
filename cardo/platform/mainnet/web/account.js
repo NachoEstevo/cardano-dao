@@ -1,4 +1,4 @@
-import { e, cash, day, line, tag, avatar, ico, subhead, title } from '/ui.js'
+import { e, cash, day, line, tag, avatar, ico, subhead, title, budgetMeter } from '/ui.js'
 
 const money=(label,name='amount',value='')=>`<label>${e(label)}<input name="${name}" value="${e(value)}" inputmode="decimal" required maxlength="8" autocomplete="off"></label>`
 const text=(label,name,max=100)=>`<label>${e(label)}<input name="${name}" maxlength="${max}" required autocomplete="off"></label>`
@@ -23,7 +23,9 @@ function welcome(){
     '<small>Keep your passkey safe. There’s no password reset.</small>'
   return `<section class="tile intro">
     <span class="round">${ico('shield')}</span>
-    <h2>${gettingCard?'Get started':'Your Cardo account'}</h2>
+    <h2>${gettingCard?'Get started':'Manage your budget'}</h2>
+    <p>${gettingCard?'Create a Cardo account to continue to Cards. You can review the costs before you order.':
+      'Sign in to record expenses, request funds or review team spending. You can use the wallet without an account.'}</p>
     ${gettingCard?signup+action('login','Sign in with existing passkey','','wide'):
       action('login','Sign in with passkey','','primary wide')+section('Create an account',signup)}
     ${section('Your data','<p class="inset">Cardo stores your display name, passkey public key, budgets and expenses. Team members with reporting access can see your team expenses. Wallet balances stay in this browser. Keep card numbers and private keys out of notes.</p>')}
@@ -103,44 +105,56 @@ function people(data,create){
     </div></div>`
 }
 
+function needsAction(data,row){
+  return data.current && !row.spent &&
+    (data.rights.review && row.state==='pending' || data.rights.request && row.state==='approved')
+}
+
 function activity(data,id,view){
   const requests=view==='#requests'
   const recent=view==='#teams'
-  const items=requests?data.requests.filter(r=>!r.spent):data.requests
-  if(requests)items.sort((a,b)=>Number(b.state==='pending')-Number(a.state==='pending'))
-  const name=requests?'Spending requests':recent?'Recent activity':'Expenses and requests'
+  const items=data.requests.filter(r=>!requests || !r.spent)
+  if(recent || requests)items.sort((a,b)=>Number(needsAction(data,b))-Number(needsAction(data,a))||
+    Number(b.state==='pending')-Number(a.state==='pending'))
+  const action=recent && items.some(row=>needsAction(data,row))
+  const name=data.role==='approver'?'Pending review':action?'Needs attention':
+    requests?'Spending requests':recent?'Recent activity':'Expenses and requests'
   if(data.role==='admin')return `<section class="tile">${empty('shield','Admins manage employees and limits.')}${go('people','Manage employees','people')}</section>`
-  return `<section class="tile">${subhead(data.role==='approver'?'Pending review':name,recent?go(data.role==='approver'?'requests':'activity','View all'):'')}
-    ${items.length?entries(data,id,recent?items.slice(0,4):items):empty(requests?'requests':'receipt',requests?'No open requests':'No activity this month')}
+  const emptyText=requests?'No open requests':data.role==='approver'?'No pending requests':'No activity this month'
+  return `<section class="tile plan-feed">${subhead(name,recent?go(data.role==='approver'?'requests':'activity','View all'):'')}
+    ${items.length?entries(data,id,recent?items.slice(0,3):items):empty(requests?'requests':'receipt',emptyText)}
     ${items.some(r=>r.spent)?'<small>Expenses are self-reported.</small>':''}</section>`
 }
 
 function summary(data){
   const {rights,cap,current,used,spent}=data
-  if(cap===null)return `<section class="tile dark"><span>Employees</span><div class="display">${data.members.length}</div>
-    <div class="actions">${go('people','Manage employees','people','pill primary')}</div></section>
-    <section class="tile budget"><h2>Invitations</h2>${line('Pending',data.invites.length)}</section>`
-  const edit=current && rights.owner ? form('limit',money('Monthly budget · USD','limit',cap?(cap/100).toFixed(2):''),'Save budget'):''
-  const metric=current?'Budget remaining':'Recorded expenses'
-  const unset=current && cap===0
-  return `<section class="tile dark">
-    <span>${data.team?(rights.request?'Your limit':'Team budget'):'Personal budget'} · USD</span>
-    <div class="display">${unset?'Not set':cash(current?cap-used:spent)}</div>
-    ${unset?'':'<span>'+metric+'</span>'}
-    <div class="actions">
-      ${rights.manage?go('people','People','people','pill primary'):''}
-      ${data.team?go('requests','Requests','requests','pill '+(rights.manage?'glass':'primary')):go('card','Open card','card','pill primary')}
-      ${go('activity','Activity','activity','pill glass')}
-    </div>
-  </section>
-  <section class="tile budget">
-    ${current&&!cap&&edit?'<h2>Set a monthly budget</h2>'+edit:
-      `${current?`<div class="pair"><h2>Monthly budget</h2><b>${cash(cap)}</b></div>
-          <progress aria-label="Budget used" value="${used}" max="${cap}"></progress>
-          ${line('Approved, unspent',cash(used-spent))}`:'<h2>Monthly spending</h2>'}
-        ${line('Recorded',cash(spent))}${edit?section('Edit budget',edit):''}`}
-    <small>Budgets reset monthly in UTC. Approvals don’t move funds.</small>
-  </section>`
+  if(cap===null)return `<section class="tile spotlight"><span>Employees</span><div class="display">${data.members.length}</div>
+    <div class="actions">${go('people','Manage employees','people','pill primary')}</div></section>`
+  if(current && !cap && rights.owner)return `<section class="tile plan-setup">
+    <h2>Set a monthly budget</h2>
+    <p class="inset">Track your own spending here. Create a separate team budget to work with others.</p>
+    ${form('limit',money('Monthly budget · USD','limit'),'Save budget')}
+    <small>Each month starts fresh at midnight UTC.</small>
+    </section>`
+  const name=current?data.team?(rights.request?'Your limit remaining':'Team budget remaining'):'Personal budget remaining':'Recorded expenses'
+  return `<section class="tile budget spotlight">
+    <span>${name}</span><strong class="display">${cash(current?Math.max(0,cap-used):spent)}</strong>
+    ${current && cap?budgetMeter(cap,used,'Budget used')+
+      `<div class="pair"><small>${cash(used)} used</small><small>${cash(cap)} limit</small></div>`:''}
+    <small>${!current?'Past month · Final recorded amounts.':!cap?'Ask your manager to set a spending limit.':
+      data.team?'Approvals reserve budget. They do not transfer money.':'Expenses are entered manually. This budget resets monthly in UTC.'}</small>
+    </section>`
+}
+
+function budgetDetails(data) {
+  if(!data.current || !data.cap)return ''
+  const edit=data.rights.owner ? section('Edit monthly budget',form('limit',
+    money('Monthly budget · USD','limit',(data.cap/100).toFixed(2)),'Save budget')):''
+  return `<section class="tile plan-details"><h2>Budget details</h2>
+    ${data.team?line('Approved, unspent',cash(data.used-data.spent)):''}
+    ${line('Recorded expenses',cash(data.spent))}
+    ${data.team?'<small>When someone records a lower expense, the difference returns to the budget.</small>':''}
+    ${edit}</section>`
 }
 
 function panel(me,space,data){
@@ -162,22 +176,33 @@ function panel(me,space,data){
   if(view==='#people')return bar+join+people(data,create)
   const overview=view==='#teams'
   const {expense,request}=data.rights
-  const editor=data.current && data.cap && (expense&&overview||request&&view!=='#activity')?
-    `<section class="tile"><h2>${expense?'New expense':'New request'}</h2>
+  const canWrite=data.current && data.cap && (expense&&overview||request&&view!=='#activity')
+  const pending=data.requests.some(row=>needsAction(data,row))
+  const editor=canWrite?`<section class="tile composer">
+    <details ${request && !pending?'open':''}>
+      <summary>${ico('plus')}${expense?'Record expense':'New request'}</summary>
       ${expense?form('expense',text('Merchant','merchant')+text('Purpose','purpose')+money('Spent · USD'),'Record expense'):
-        form('request',text('Purpose','purpose')+money('Request · USD'),'Request approval')}</section>`:''
-  const profile=`<section class="tile">
-    <div class="budget-row">${avatar(me.profile.name)}
-      <div><b>${e(me.profile.name)}</b><small>Cardo ID · <span class="id">${e(me.profile.handle)}</span></small></div>
-      <button type="button" class="circle" data-copy-id aria-label="Copy Cardo ID" title="Copy Cardo ID">${ico('copy')}</button>
-    </div>${create}</section>`
-  const side=editor+(overview?profile:'')
+        form('request',text('Purpose','purpose')+money('Request · USD'),'Request approval')}</details></section>`:''
+  const profile=`<section class="tile plan-profile">
+    ${!data.team?create:''}
+    <details id="account-tools"><summary>Cardo ID &amp; account</summary>
+      <div class="budget-row">${avatar(me.profile.name)}
+        <div><b>${e(me.profile.name)}</b><small>Cardo ID · <span class="id">${e(me.profile.handle)}</span></small></div>
+        <button type="button" class="circle" data-copy-id aria-label="Copy Cardo ID" title="Copy Cardo ID">${ico('copy')}</button>
+      </div>${data.team?create:''}
+    </details></section>`
   const feed=view==='#requests'&&!data.team?
     `<section class="tile">${empty('requests','Requests are available in team workspaces.')}${create}</section>`:
     activity(data,me.profile.id,view)
-  return bar+join+`<div class="grid company">
-    ${overview?summary(data):''}
-    ${side?feed+'<div class="stack">'+side+'</div>':'<div class="budget-full">'+feed+'</div>'}
+  if(!overview)return bar+join+(editor?`<div class="grid company">${editor}${feed}</div>`:feed)
+  const admin=data.role==='admin'
+  const context=admin?`<section class="tile">${subhead('Invitations',tag(String(data.invites.length)))}
+    <small>Invite employees and adjust their monthly limits in People.</small></section>`:feed
+  const setup=data.current && !data.cap && data.rights.owner
+  return bar+join+`<div class="plan-home${request && !pending?' start-request':''}">
+    ${summary(data)}
+    ${setup?profile:context}
+    <div class="stack plan-tools">${editor}${budgetDetails(data)}${setup?'':profile}</div>
   </div>`
 }
 
@@ -203,7 +228,7 @@ export function budgets(api){
     if(ver!==generation)return
     month=data.month
     content.innerHTML=panel(me,space,data)
-    window.dispatchEvent(new CustomEvent('cardo:space',{detail:me.spaces.find(s=>s.id===space)}))
+    window.dispatchEvent(new CustomEvent('cardo:space',{detail:{...me.spaces.find(s=>s.id===space),role:data.role}}))
   }
   async function run(work){
     if(working)return

@@ -19,11 +19,10 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-<div class="layout">
+<div class="layout workspace">
   <header>
     <div class="brand">
-      <a class="logo" href="/" aria-label="Cardo home">CARDO</a><span></span>
-      <button type="button" class="switch" id="workspace" data-route="teams">Overview</button>
+      <a class="logo" href="/" aria-label="Cardo home">CARDO</a>
     </div>
     <div class="user">
       <button type="button" id="profile" class="pill" data-route="teams">Sign in</button>
@@ -33,27 +32,37 @@
   <main class="content" tabindex="-1">
     <div class="page-heading"><h1 id="page-title">Wallet</h1></div>
     <section id="wallet" hidden>
-      <div class="get-card">
-        <div class="product-img"><cardo-card angled tail=""></cardo-card></div>
-        <div class="intro-copy">
-          <h2>Cardano wallet</h2>
-          <div id="balances" aria-live="polite"></div>
-          <div class="pair" id="providers">
-            <button class="pill primary" data-wallet="lace">Connect Lace</button>
-            <button class="pill" data-wallet="eternl">Eternl</button>
+      <section class="tile wallet-panel">
+        <div class="wallet-copy">
+          <span class="network">Cardano Mainnet</span>
+          <div class="connect-copy">
+            <h2>See your wallet balance</h2>
+            <p>Choose your wallet to view ADA and USDCx or get a receiving address. Connecting doesn’t move any funds.</p>
           </div>
-          <small id="block" role="status"></small>
-          <a class="link" href="#card">Add money to a card →</a>
+          <div id="balances" aria-live="polite"></div>
+          <div class="actions" id="providers">
+            <button class="pill primary" data-wallet="lace">Connect Lace</button>
+            <button class="pill" data-wallet="eternl">Connect Eternl</button>
+          </div>
+          <small class="privacy">Your balance stays in this browser.</small>
         </div>
-      </div>
-      <section class="tile estimate">
-        <div><h2>ADA to USDT</h2><small>NEAR 1Click · Estimate before Cardano fees</small></div>
-        <form id="price">
-          <label>USDT on Polygon<input name="amount" required inputmode="decimal" value="10" maxlength="8" autocomplete="off"></label>
-          <button class="pill primary" type="submit">Get quote</button>
-          <div id="quote" aria-live="polite"></div>
-        </form>
       </section>
+      <div class="tile wallet-support">
+        <div class="pair">
+          <div><h2>Funding a card?</h2><small>Receiving ADA keeps it in your wallet. Go to Cards to check availability, see fees or add money to a card.</small></div>
+          <a class="link" href="#card">Open Cards →</a>
+        </div>
+        <details class="report">
+          <summary>Estimate ADA to USDT</summary>
+          <small>NEAR 1Click gives an estimate before Cardano fees. Getting a quote doesn’t start a swap.</small>
+          <form id="price">
+            <label>USDT on Polygon<input name="amount" required inputmode="decimal" value="10" maxlength="8" autocomplete="off"></label>
+            <button class="pill primary" type="submit">Get quote</button>
+            <div id="quote" aria-live="polite"></div>
+          </form>
+        </details>
+        <details class="report"><summary>Network status</summary><small id="block" role="status"></small></details>
+      </div>
     </section>
     <section id="card" hidden></section>
     <section id="teams" hidden>

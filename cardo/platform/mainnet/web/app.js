@@ -86,7 +86,7 @@ function showWallet(wallet,ver){
       </form>
     </details>`
   const updateHoldings=()=>{
-    $('holdings').innerHTML=line('ADA',snapshot.ada)+line('USDCx',snapshot.usdcx)
+    $('holdings').innerHTML=`<div class="display">${e(snapshot.ada)} ADA</div>`+line('USDCx',snapshot.usdcx)
     renderQuote()
   }
   updateHoldings()
@@ -176,16 +176,35 @@ const card=checkout(async(path,body,headers)=>{
   return api(path,body,headers)
 })
 const routes=[
-  ['teams','Overview','home'],['card','Cards','card'],['people','People','people'],
-  ['requests','Requests','requests'],['transactions','Transactions','activity'],
-  ['wallet','Wallet','wallet'],['activity','Activity','clock'],['help','Help','help']
+  ['teams','Overview','home'],['requests','Requests','requests'],['people','People','people'],
+  ['activity','Activity','clock'],['wallet','Wallet','wallet'],['card','Cards','card'],
+  ['transactions','Card history','activity'],['help','Help','help']
 ]
-const primary=['teams','card','wallet','requests']
 const menu=([id,label,icon])=>'<button type="button" data-route="'+id+'">'+ico(icon)+label+'</button>'
-$('desktop').innerHTML=routes.map(menu).join('')
-$('mobile').innerHTML=primary.map(id=>menu(routes.find(r=>r[0]===id))).join('')+
-  '<button type="button" id="more" aria-expanded="false" aria-controls="extra">'+ico('more')+'More</button>'
-$('extra').innerHTML=routes.filter(r=>!primary.includes(r[0])).map(menu).join('')
+function navigation(role){
+  const current=location.hash==='#get-card'?'card':routes.find(r=>'#'+r[0]===location.hash)?.[0]??'wallet'
+  const team=role && role!=='personal'
+  const manager=role==='owner'||role==='admin'
+  const visible=routes.filter(([id])=>{
+    if(id===current)return true
+    if(id==='requests')return team && role!=='admin'
+    if(id==='people')return manager
+    if(id==='activity')return role && role!=='admin' && role!=='approver'
+    if(id==='transactions')return current==='card'
+    return true
+  })
+  const priority=team?['teams','requests','people','activity','wallet']:['wallet','teams','card']
+  const primary=priority.map(id=>visible.find(r=>r[0]===id)).filter(Boolean).slice(0,3)
+  $('desktop').innerHTML=visible.map(menu).join('')
+  $('mobile').innerHTML=primary.map(menu).join('')+
+    '<button type="button" id="more" aria-expanded="false" aria-controls="extra">'+ico('more')+'More</button>'
+  $('extra').innerHTML=visible.filter(r=>!primary.includes(r)).map(menu).join('')
+  more(false)
+  for(const link of document.querySelectorAll('nav button')){
+    if(link.dataset.route===current || link.id==='more'&&!primary.some(r=>r[0]===current))
+      link.setAttribute('aria-current','page')
+  }
+}
 function more(expand){
   $('extra').hidden=!expand
   $('more').setAttribute('aria-expanded',String(expand))
@@ -199,8 +218,13 @@ document.addEventListener('click',event=>{
   more(false)
   const nav=event.target.closest('[data-route]')
   if(nav){
-    if(nav.id==='workspace' && location.hash==='#teams' && $('space'))$('space').focus()
-    else location.hash=nav.dataset.route
+    const tools=$('account-tools')
+    if(nav.id==='profile' && tools){
+      tools.open=true
+      tools.querySelector('summary').focus()
+      return
+    }
+    location.hash=nav.dataset.route
   }
 })
 document.addEventListener('keydown',event=>{
@@ -210,12 +234,12 @@ function showProfile(person){
   $('profile').className=person?'profile':'pill'
   $('profile').innerHTML=person?avatar(person.name)+'<b>'+e(person.name)+'</b>'+ico('chevron'):'Sign in'
   $('profile').setAttribute('aria-label',person?'Account · '+person.name:'Sign in')
-  if(!person)$('workspace').innerHTML=ico('home')+'<span>Overview</span>'
+  if(!person)navigation()
 }
 window.addEventListener('cardo:profile',event=>showProfile(event.detail))
 window.addEventListener('cardo:space',event=>{
-  const {kind,name}=event.detail
-  $('workspace').innerHTML=ico(kind==='company'?'bank':'wallet')+'<span>'+e(name)+'</span>'+ico('chevron')
+  const {kind,role}=event.detail
+  navigation(kind==='company'?role:'personal')
 })
 let page=0
 function open(){
@@ -227,20 +251,15 @@ function open(){
   const joining=location.hash==='#get-card'
   const [route,label]=joining?['card','Cards']:routes.find(r=>'#'+r[0]===location.hash)??routes.find(r=>r[0]==='wallet')
   const active=route==='transactions'?'card':joining||['people','requests','activity'].includes(route)?'teams':route
-  more(false)
   $('page-title').textContent=label
   document.title=label+' · Cardo'
   for(const section of ['wallet','card','teams','help'])$(section).hidden=active!==section
-  for(const link of document.querySelectorAll('nav button')){
-    if(link.dataset.route===route || (link.id==='more'&&!primary.includes(route)))link.setAttribute('aria-current','page')
-    else link.removeAttribute('aria-current')
-  }
+  navigation()
   if(active==='wallet')block()
   else hide()
   if(active==='teams')account.open()
   else {
     account.close()
-    $('workspace').innerHTML=ico('home')+'<span>Overview</span>'
     if(active!=='card')api('me').then(me=>{if(page===ver)showProfile(me.profile)}).catch(()=>{if(page===ver)showProfile(null)})
   }
   if(active==='card')card.open()

@@ -74,3 +74,65 @@ export function requestRow(r,personal=false) {
   return row('request',r.id,`<span class="round">${ico(r.kind==='issue'?'card':r.kind==='fund'?'wallet':'activity')}</span>`,
     r.kind==='fund' && personal===true?'Deposit':label[r.kind],text,r.amount ? cash(direct?r.amount-r.fee:r.amount):'',state)
 }
+
+// The list shortcut and the transaction drawer offer the same receipt action.
+export function receiptAction(d,t) {
+  if(t.kind!=='purchase' || t.state!=='settled') return
+  if(t.holder===d.actor && (!t.receipt || t.receipt==='changes'))
+    return ['expense',t.receipt?'Update receipt':'Add receipt']
+  if(d.rights.finance && t.holder!==d.actor && t.receipt==='submitted')
+    return ['receipt-view','Review expense']
+}
+
+export function recent(d,rows,ownCard=false) {
+  const personal=d.space.kind==='personal'
+  return rows.map(t=>{
+    const item=transactionRow(t,personal,ownCard)
+    const task=!personal && receiptAction(d,t)
+    if(!task) return item
+    return `<div class="receipt-task">${item}${btn(task[0],task[1],'link','receipt',t.id)}</div>`
+  }).join('')
+}
+
+export function budgetMeter(max,used,description) {
+  return `<progress aria-label="${e(description)}" max="${max||1}" value="${Math.min(used,max)}"></progress>`
+}
+
+export function fundingOverview(d) {
+  const b=d.budget
+  if(!b) return d.rights.finance ? `<section class="tile">${subhead('Monthly budget')}
+    ${d.rights.manage?btn('open-budget','Open budget','pill primary','plus'):empty('Waiting for the owner')}</section>`:''
+  const month=new Date(b.period+'T00:00:00Z').toLocaleDateString('en-US',{month:'long',timeZone:'UTC'})
+  return `<section class="tile budget spotlight">
+    <div class="pair"><span>${e(month)} limit left</span>${d.rights.finance?btn('preview-budget','Check amount','pill','shield'):''}</div>
+    <strong class="display">${cash(b.remaining)}</strong>
+    ${budgetMeter(b.limit,b.used+b.committed,'Funding used and reserved')}
+    <div class="pair"><small>${cash(b.used)} used${b.committed?' · '+cash(b.committed)+' reserved':''}</small>
+      <small>${cash(b.limit)} limit</small></div>
+    <small>Top-ups and fees count toward the limit.</small>
+  </section>`
+}
+
+export function toDo(d) {
+  const pending=d.requests.filter(r=>r.state==='pending')
+  const task=d.rights.finance && d.activity.rows.find(t=>t.holder!==d.actor && receiptAction(d,t))
+  const n=d.summary.missing
+  const link=(act,id,icon,name,hint)=>row(act,id,`<span class="round">${ico(icon)}</span>`,name,hint)
+  const work=(task?link('receipt-view',task.id,'check','Review expense',task.merchant+' · '+cash(task.amount)):'')+
+    (pending.length===1?link('request',pending[0].id,'requests','1 pending request',
+      pending[0].beneficiary+' · '+label[pending[0].kind]+' · '+cash(pending[0].amount)):
+      pending.length?link('page','Requests','requests',pending.length+' pending requests','Check amounts and approval status'):'')+
+    (n?link('metric','missing','receipt',n+' missing receipt'+(n===1?'':'s'),'Find purchases without a receipt'):'')
+  return `<section class="tile tasks">${subhead(d.rights.finance?'Needs attention':'Receipt tracking')}
+    ${work||empty('No outstanding items here.')}</section>`
+}
+
+export function breakdown(d) {
+  const {summary:s,money:m}=d
+  const stat=(name,value,id)=>btn('metric',name+' · '+cash(value),'link','right',id)
+  return `<details class="report"><summary>Spending details</summary>
+    <div>${stat('Settled spend',s.spend,'spend')}${stat('Pending purchases',s.pending,'pending')}
+    ${stat('Refunds',s.refunds,'refunds')}${stat('Fees',s.fees,'fees')}</div>
+    <h3>Current balances</h3>${line('On cards',cash(m.cards))}${line('Reserved',cash(m.reserved))}
+    ${line('Under review',cash(m.restricted))}</details>`
+}
