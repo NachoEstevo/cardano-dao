@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Test a shared Cardano balance with separate payment permissions for two merchants.">
+  <link rel="icon" href="/symbol.svg">
+  <title>Cardo · Cardano payment lab</title>
+  <link rel="stylesheet" href="/shared.css">
+  <script type="module" src="/shared.js"></script>
+</head>
+<body>
+  <header class="shell site-header">
+    <a class="brand" href="/shared" aria-label="Cardo Cardano payment lab">
+      <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <path d="M39 50H13A7 7 0 0 1 6 43V21A7 7 0 0 1 13 14H51A7 7 0 0 1 58 21V43A7 7 0 0 1 51 50H50M44 43v14" stroke="currentColor" stroke-width="5"/>
+      </svg>
+      Cardo
+    </a>
+    <span class="network"><span></span><span id="network">Cardano · Demo</span></span>
+  </header>
+  <main class="shell">
+    <div class="intro">
+      <div>
+        <h1>Cardano payment lab</h1>
+        <p>Fund one balance for two merchants. Withdraw available funds or stop future payments at any time.</p>
+      </div>
+      <div class="utility">
+        <button class="quiet" id="reload" type="button" hidden>Refresh status</button>
+        <button class="quiet" id="copy-session" type="button" hidden>Copy private link</button>
+        <button class="quiet" id="backup" type="button" hidden>Download backup</button>
+        <button class="quiet" id="restart" type="button" hidden>Reset demo</button>
+      </div>
+    </div>
+
+    <section id="notice" class="notice" hidden aria-labelledby="notice-title">
+      <div>
+        <strong id="notice-title"></strong>
+        <p id="notice-text" role="status" aria-live="polite"></p>
+      </div>
+      <button type="button" class="button button-light" id="recover" hidden>Check status</button>
+    </section>
+
+    <div class="workspace">
+      <section class="balance panel" aria-labelledby="balance-title">
+        <div class="balance-art">
+          <div class="balance-heading">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 9V6.5A1.5 1.5 0 0 0 18.5 5h-13A1.5 1.5 0 0 0 4 6.5v11A1.5 1.5 0 0 0 5.5 19h13a1.5 1.5 0 0 0 1.5-1.5V15m-4.5-6h5v6h-5a3 3 0 1 1 0-6Zm.5 3h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <h2 id="balance-title">Available balance</h2>
+          </div>
+          <p class="balance-number"><span id="free">—</span> <small>tADA</small></p>
+          <p class="balance-detail" id="balance-detail" aria-live="polite">Available to withdraw or authorize a payment.</p>
+        </div>
+        <dl class="totals">
+          <div><dt>Pending</dt><dd id="pending">—</dd></div>
+          <div><dt>Paid</dt><dd id="paid">—</dd></div>
+          <div><dt>Withdrawn</dt><dd id="withdrawn">—</dd></div>
+        </dl>
+        <p id="floor-detail" hidden></p>
+      </section>
+
+      <section class="operations panel" aria-labelledby="actions-title">
+        <div class="section-heading">
+          <h2 id="actions-title">Choose a role</h2>
+          <span id="period" class="badge" hidden></span>
+        </div>
+        <div id="roles" class="roles" role="group" aria-label="Demo role"></div>
+        <details class="guide" id="guide">
+          <summary>Try the full payment flow</summary>
+          <ol>
+            <li><b>Account holder.</b> Open the account and withdraw 2 tADA. This leaves 6 tADA available.</li>
+            <li><b>Studio Pro.</b> Authorize a payment of 3 tADA. The payment stays pending.</li>
+            <li><b>Account holder.</b> Stop future payments to Studio Pro.</li>
+            <li><b>Studio Pro.</b> Collect the 3 tADA you already authorized before the period ends.</li>
+            <li><b>Music.</b> Authorize the remaining 3 tADA and leave the payment pending.</li>
+            <li><b>Account holder.</b> Close the account to recover the minimum deposit. After the Music payment expires, refresh and reclaim the 3 tADA.</li>
+          </ol>
+          <p id="guide-time"></p>
+        </details>
+        <div class="operation-copy"><h3 id="operation-title" tabindex="-1">Starting the session…</h3><p id="operation-hint"></p></div>
+        <div id="actions" class="actions"></div>
+      </section>
+
+      <section class="permissions panel" aria-labelledby="permissions-title">
+        <h2 id="permissions-title">Merchant permissions</h2>
+        <ul id="permissions"></ul>
+        <section id="hold-panel" class="hold-panel" aria-labelledby="hold-title" hidden>
+          <h3 id="hold-title">Authorized payments</h3>
+          <ul id="holds"></ul>
+        </section>
+      </section>
+
+      <section class="activity panel" aria-labelledby="activity-title">
+        <h2 id="activity-title">Transaction history</h2>
+        <p id="empty-receipts" class="subtext">Transactions from this session will appear here.</p>
+        <ol id="receipts"></ol>
+      </section>
+    </div>
+  </main>
+  <footer class="shell site-footer">
+    <div class="footer-links">
+      <a href="/lab" id="lab-link">Back to the lab</a>
+      <a href="/tarjeta" id="card-link" hidden>Card payment demo</a>
+      <a href="https://preprod.cardanoscan.io/transaction/a127a508b62bec96887c6d36c985b724bd501d024d121440372816e9faef775d" target="_blank" rel="noreferrer">Example reclaim on Preprod</a>
+    </div>
+    <span>All amounts use test tADA.</span>
+  </footer>
+  <dialog id="approval" aria-labelledby="approval-title">
+    <form method="dialog">
+      <h2 id="approval-title">Review before signing</h2>
+      <p id="approval-action"></p>
+      <dl id="approval-details"></dl>
+      <div class="actions">
+        <button class="button" value="cancel" autofocus>Cancel</button>
+        <button class="button button-primary" value="sign">Continue to Lace</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

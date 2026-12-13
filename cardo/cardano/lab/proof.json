@@ -1,0 +1,14 @@
+{
+  "vault": "addr_test1wzzjfv46hll685fk8n9gu9694c3rgrqav5f84pwjhmkhr6cahznxe",
+  "seed": {
+    "txHash": "a8afae22ff309b4365faea325310cdc37fbc594730ed225bcc1090874d52f420",
+    "outputIndex": 1
+  },
+  "policy": "a2ddb83c2d76a330f0af2c28801f3676f42425331c3fe8b4adfa1069",
+  "start": 1796569712000,
+  "publish": "3542d1329491ed35b057c548c0d7c96bc28e27ea868bb75126ed2933f74a0b18",
+  "fund": "ddbfce24bdfb61a1b79b8c7b1ced2205c2016340e76cb1102fd012c01de3005f",
+  "cancel": "73cc34ffc39d92a599add352c9dcf519e071c6090d07ce359f77f8d425f8de1d",
+  "collect": "919d6b3471cbed036ac595bbd9463096122d71087eaf7fe06f6acc9e04a49f51",
+  "close": "f1ccc8dfd42216840d88d031c0aa6eb1ef183a8a339a52b55f04607f0c1f778c"
+}

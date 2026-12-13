@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#eff0f3">
+  <link rel="icon" href="/symbol.svg">
+  <title>Cardo · Renewals</title>
+  <link rel="stylesheet" href="/lace.css">
+  <link rel="preload" href="/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <script type="module" src="/lace.js"></script>
+</head>
+<body>
+  <header>
+    <a id="brand" href="/lab" aria-label="Cardo lab">Cardo</a>
+    <button id="refresh" aria-label="Refresh status" title="Refresh status">↻</button>
+  </header>
+  <main>
+    <section class="account" aria-labelledby="balance-label">
+      <div class="metal">
+        <svg class="grain" width="100%" height="100%" aria-hidden="true">
+          <filter id="brushed" color-interpolation-filters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency=".009 .76" numOctaves="3" stitchTiles="stitch"/>
+            <feColorMatrix type="saturate" values="0"/>
+          </filter>
+          <rect width="100%" height="100%" filter="url(#brushed)"/>
+        </svg>
+        <div class="engraving" aria-hidden="true">
+          <svg viewBox="0 0 58 44" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linejoin="round">
+            <path d="M32 34H8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5h42a5 5 0 0 1 5 5v21a5 5 0 0 1-5 5h-4M39 28v15"/>
+          </svg>
+          CARDO
+        </div>
+        <div class="card-bottom">
+          <div>
+            <h1 id="balance-label">To reserve</h1>
+            <div class="amount"><strong id="balance">6</strong> <span>tADA</span></div>
+          </div>
+          <div id="service"></div>
+        </div>
+      </div>
+      <p id="hint"></p>
+      <div id="lace-actions">
+        <button id="connect" hidden>Connect Lace</button>
+        <button id="publish" hidden></button>
+        <button id="fund" hidden>Reserve 6 tADA + fee</button>
+        <button id="resend" hidden>Resend signature</button>
+        <button id="restart" hidden>New reserve</button>
+        <a id="receipt-link" target="_blank" rel="noreferrer" hidden></a>
+      </div>
+      <p id="message" role="status" aria-live="polite"></p>
+      <noscript>Enable JavaScript to connect Lace.</noscript>
+    </section>
+    <section id="examples" hidden>
+      <h2>Demo subscriptions</h2>
+      <div class="brands" role="group" aria-label="Subscription example">
+        <button id="chatgpt" aria-pressed="true">ChatGPT Plus</button>
+        <button id="spotify" aria-pressed="false">Spotify</button>
+      </div>
+    </section>
+    <section class="schedule">
+      <h2>Renewals <small id="duration">15 min each</small></h2>
+      <div id="cycles"></div>
+    </section>
+    <section class="tools">
+      <details id="details">
+        <summary>Details</summary>
+        <dl>
+          <div><dt>Wallet</dt><dd id="wallet-state"></dd></div>
+          <div><dt>Network</dt><dd>Preprod</dd></div>
+          <div><dt>Merchant</dt><dd>Cardo test merchant</dd></div>
+          <div><dt>Offer</dt><dd id="offer-state"></dd></div>
+          <div id="funding-row" hidden><dt>Funding</dt><dd id="funding-ref"></dd></div>
+          <div id="previous-row" hidden><dt>Previous</dt><dd id="previous-ref"></dd></div>
+        </dl>
+        <p id="last-ref" hidden></p>
+        <button id="disconnect" hidden>Disconnect Lace</button>
+      </details>
+      <details id="restore" hidden>
+        <summary>Resume a reserve</summary>
+        <form id="lookup">
+          <label for="lookup-hash">Preprod funding hash</label>
+          <input id="lookup-hash" required pattern="[a-fA-F0-9]{64}" maxlength="64" spellcheck="false" autocomplete="off">
+          <button type="submit">Look up</button>
+        </form>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f6f3">
+  <link rel="icon" href="/symbol.svg">
+  <title>Checkout · Studio Pro · Cardo</title>
+  <link rel="stylesheet" href="/checkout.css">
+  <script type="module" src="/merchant-checkout.js"></script>
+</head>
+<body>
+  <header class="site-header shell">
+    <a class="brand" href="/lab" aria-label="Cardo, go to the lab">
+      <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M39 50H13A7 7 0 0 1 6 43V21A7 7 0 0 1 13 14H51A7 7 0 0 1 58 21V43A7 7 0 0 1 51 50H50M44 43v14" stroke="currentColor" stroke-width="5"/></svg>
+      Cardo
+    </a>
+    <a class="back" href="/lab">Lab <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main class="shell">
+    <div class="page-meta">
+      <p class="kicker">Merchant checkout</p>
+      <p id="network" class="network">Local Cardano</p>
+    </div>
+
+    <div class="checkout-grid">
+      <section class="merchant" aria-labelledby="merchant-title">
+        <div class="merchant-title">
+          <div class="monogram" aria-hidden="true">S</div>
+          <h1 id="merchant-title">Studio Pro</h1>
+          <p>Subscription with two renewals</p>
+        </div>
+        <div class="merchant-price" id="merchant-price" hidden>
+          <p>Current merchant price</p>
+          <p><strong id="price"></strong><span>ADA / cycle</span></p>
+        </div>
+      </section>
+
+      <section class="checkout" aria-labelledby="order-title">
+        <div class="checkout-header">
+          <h2 id="order-title">Payment summary</h2>
+          <button id="refresh" class="quiet" type="button" hidden>Refresh</button>
+        </div>
+        <p id="notice" class="notice" role="status">Opening the demo session…</p>
+        <button id="retry" class="button" type="button" hidden>Check status</button>
+
+        <div id="order" hidden>
+          <ol id="cycles" class="cycles" aria-label="Renewals"></ol>
+          <dl id="totals" class="totals"></dl>
+        </div>
+
+        <section id="operation" class="operation" aria-labelledby="operation-title" hidden>
+          <div id="roles" class="roles" role="group" aria-label="Test account role" hidden>
+            <button type="button" data-role="owner" aria-pressed="true">Account holder</button>
+            <button type="button" data-role="merchant" aria-pressed="false">Merchant</button>
+          </div>
+          <h3 id="operation-title" tabindex="-1"></h3>
+          <p id="operation-hint" class="hint"></p>
+          <div id="actions" class="actions"></div>
+          <details id="extras" class="extras" hidden>
+            <summary>Emulator options</summary>
+            <div id="extra-actions" class="actions"></div>
+          </details>
+        </section>
+
+        <div id="verdict" class="verdict" hidden>
+          <span class="verdict-mark" aria-hidden="true">✓</span>
+          <div><strong>Payment rejected</strong><p id="verdict-reason"></p></div>
+        </div>
+        <p id="announcement" class="sr-only" role="status"></p>
+      </section>
+    </div>
+
+    <section id="receipt" class="receipt" aria-labelledby="receipt-title" hidden>
+      <div class="receipt-header">
+        <h2 id="receipt-title">Reserve activity</h2>
+        <button id="reset" class="quiet" type="button">Reset demo</button>
+      </div>
+      <ol id="events" class="events"></ol>
+    </section>
+  </main>
+
+  <footer class="site-footer shell"><span>Cardo · Payments on Cardano</span><span>Test accounts and test ADA</span></footer>
+</body>
+</html>

@@ -1,0 +1,99 @@
+@font-face{font-family:Manrope;src:url('/manrope.woff2') format('woff2');font-weight:200 900;font-display:swap}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{font:16px Manrope,Arial,sans-serif;color:#181916;background:#f6f6f3;--muted:#62655f;--line:#dedfd9;--green:#155f49;font-variant-numeric:tabular-nums}
+body,h1,h2,p,ol,dd,dl{margin:0}
+header,main,footer{width:min(1056px,92%);margin:auto}
+header,nav,.brand,footer,.intro,.service,.row,.cycle,dl div,.network,.group{display:flex;align-items:center}
+header,.intro,footer,.row,.cycle,dl div{justify-content:space-between}
+header{height:83px;border-bottom:1px solid var(--line)}
+a{color:inherit;text-decoration:none}
+nav{gap:26px;color:var(--muted)}
+nav a{padding:11px 0;border-bottom:2px solid transparent}
+nav [aria-current]{border-color:currentColor;color:#111}
+.brand{font:23px Manrope,Arial,sans-serif;gap:6px;letter-spacing:-1.5px}
+.brand svg{width:34px}
+button,nav,.checkout{font:14px Manrope,Arial,sans-serif}
+button{cursor:pointer;color:inherit;border:0;background:none;padding:0}
+button:disabled{opacity:.55;cursor:wait}
+button:focus-visible,a:focus-visible{outline:3px solid #268765;outline-offset:4px}
+.link,.checkout{color:#4c514b;text-underline-offset:4px}
+.link:hover,.checkout:hover,li a:hover{text-decoration:underline}
+.intro{margin:37px 0 26px;align-items:end;gap:12px}
+.intro button{padding:8px 0}
+.network{gap:7px;color:var(--green);font-size:14px}
+.network:before{content:'';background:#298961;width:7px;height:7px;border-radius:50%}
+h1{font-size:clamp(34px,4vw,49px);letter-spacing:-.055em;line-height:1.08;margin-top:8px;font-weight:500}
+#workspace{display:grid;grid-template-columns:1.06fr 1fr;gap:24px}
+.balance,.controls,#proof-data:not(:empty){border:1px solid var(--line);border-radius:22px;overflow:hidden;background:white}
+.balance{display:flex;flex-direction:column}
+.art{display:flex;flex-direction:column;justify-content:space-between;gap:30px;flex:1;min-height:252px;padding:28px 32px;color:white;background:linear-gradient(95deg,#080a09ee,#0e100f77 54%,#0e100f05),url('/lab-art.webp') center/cover,#141512}
+.service{font-size:18px;gap:11px}
+.logo{display:grid;place-items:center;width:31px;height:31px;border-radius:9px;background:#d7f3bb;color:#202b1d;font:20px Manrope}
+.art small,.art p{font-size:14px;color:#e2e2de}
+#balance{font-size:68px;letter-spacing:-.06em;font-weight:500;line-height:1.1}
+.unit{font-size:27px;margin-left:5px}
+.cycles{padding:0 30px}
+.cycle{padding:21px 0;gap:12px}
+.cycle+.cycle,.row+.row{border-top:1px solid var(--line)}
+.number{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:#f1f2ee;color:#62665d;font-size:13px}
+.cycle div,.row div{flex:1}
+.cycle small,.row small{display:block;margin-top:3px;color:var(--muted);font-size:14px}
+.cycle .good,.positive{color:var(--green)}
+.controls{padding:clamp(24px,3.3vw,40px);display:flex;flex-direction:column;justify-content:center}
+.eyebrow,.role{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+h2{font-size:30px;font-weight:500;letter-spacing:-.04em;line-height:1.13;margin:10px 0 12px;text-wrap:balance}
+#hint,.explain,#notice,#result{line-height:1.5;color:var(--muted)}
+dl{margin:20px 0}
+dl div{padding:8px 0;gap:10px;font-size:15px}
+dt{color:var(--muted)}
+dd{text-align:right}
+.group{gap:8px;flex-wrap:wrap}
+.group+.group{margin-top:16px}
+.role{width:100%;font-size:11px}
+.group button,#retry{flex:1 0 auto;padding:12px 15px;background:#eeefeb;border-radius:12px;font-size:15px}
+.group button.primary,#retry{background:#171915;color:white;padding:15px 20px}
+.group button:hover:not(:disabled),#retry:hover{background:#dde6db;color:#162d23}
+.group button.primary:hover:not(:disabled){background:var(--green);color:white}
+#result:not(:empty),#notice:not(:empty){margin-top:16px}
+#result{font-size:14px;color:var(--green)}
+#notice.error,#result.error,.row .negative{color:#933b1e}
+#history{margin-top:32px}
+#history h2{font-size:24px}
+ol{list-style:none;padding:0}
+.row{padding:17px 0;gap:14px}
+.row a,.hash{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.row a{color:var(--green)}
+.explain{max-width:680px}
+.setup{gap:16px;align-items:flex-start}
+.setup code{white-space:nowrap}
+.setup .link{background:#172719;color:white;padding:14px 20px;border-radius:12px}
+#proof-data:not(:empty){margin-top:26px;padding:10px 30px}
+#proof-data h2{font-size:23px}
+.timestamp{font-size:13px;color:var(--muted);padding:8px 0 14px}
+#retry{margin-top:12px}
+footer{margin-top:42px;padding:22px 0;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+@media(min-width:761px) and (max-height:820px){
+  header{height:64px}.intro{margin:22px 0 18px}h1{font-size:39px}
+  .controls{padding:24px 30px}dl{margin:10px 0}dl div{padding:5px 0}
+  .group+.group{margin-top:11px}.group button{padding:10px 12px}
+  .group button.primary{padding:13px 16px}
+  .cycle{padding:16px 0}
+}
+@media(max-width:760px){
+  header,main,footer{width:91%}
+  header{height:auto;flex-wrap:wrap;padding-top:16px;row-gap:10px}
+  nav{order:3;width:100%;gap:8px;justify-content:space-between;flex-wrap:wrap}
+  .intro{margin:24px 0 18px}
+  #workspace{grid-template-columns:1fr;gap:14px}
+  .art{padding:16px 20px;min-height:135px;gap:9px}
+  #balance{font-size:48px}
+  .cycles{padding:0 20px}.cycle{padding:10px 0}
+  .controls{padding:20px}h2{font-size:25px}
+  dl{margin:12px 0}dl div{padding:5px 0}
+  #hint{font-size:15px}.art small{font-size:12px}
+  .intro button{font-size:13px;max-width:96px}
+  #proof-data:not(:empty){padding:8px 16px}
+  .row{gap:8px;font-size:15px}.row small{font-size:13px}
+  footer{display:grid;gap:6px;margin-top:28px}
+}

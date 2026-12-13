@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { once } from 'node:events'
 import { test } from 'node:test'
 import { root } from './build.js'
@@ -41,3 +43,13 @@ for (const mode of ['preview', 'preprod']) {
     assert.deepEqual(await exited,[0,null])
   })
 }
+
+test('Card UI labels and historical tools use the current product name',()=>{
+  for(const dir of ['web','platform/web','platform/personal/web','landing/a-sala-oscura','landing/a-sala-oscura/public','landing/a-sala-oscura/src']) {
+    for(const file of readdirSync(join(root,dir)).filter(name=>/\.(html|js|css)$/.test(name))) {
+      // Keep compatibility headers, storage names, SDK exports and deployed identifiers.
+      const source=readFileSync(join(root,dir,file),'utf8').replace(/X-Kado-(Client|Actor)/g,'')
+      assert.doesNotMatch(source,/\b(?:Kado|KADO)\b|\/(?:card\.png|switzer\.woff2|panchang\.woff2)/,dir+'/'+file)
+    }
+  }
+})

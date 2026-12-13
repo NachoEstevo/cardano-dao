@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/symbol.svg">
+  <title>Cardo · Renewal controls</title>
+  <link rel="stylesheet" href="/card-demo.css">
+  <script type="module" src="/card-demo.js"></script>
+</head>
+<body>
+  <header class="shell header">
+    <a class="brand" href="/shared">Cardo</a>
+    <a class="back" href="/shared">Back to direct payments <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="shell">
+    <div class="intro">
+      <p class="context">Test card · Simulated USD</p>
+      <h1>Renewal controls</h1>
+    </div>
+
+    <div class="layout" id="demo" hidden>
+      <section class="balance" aria-labelledby="balance-title">
+        <p id="balance-title">Available balance</p>
+        <strong id="available"></strong>
+        <dl>
+          <div><dt>Pending holds</dt><dd id="held"></dd></div>
+          <div><dt>Posted balance</dt><dd id="book"></dd></div>
+          <div id="exposure-row" hidden><dt>Uncovered amount</dt><dd id="exposure"></dd></div>
+        </dl>
+        <p class="balance-note">Your balance stays available until a charge is approved.</p>
+        <p class="balance-note" id="permission" hidden></p>
+      </section>
+
+      <section class="control" id="control" aria-labelledby="step-title">
+        <h2 id="step-title" tabindex="-1"></h2>
+        <p id="step-hint" class="hint"></p>
+        <p id="decision" role="status" aria-live="polite"></p>
+        <div id="purchase" hidden>
+          <button class="primary" type="button" data-action="purchase">Simulate a $20 first payment</button>
+        </div>
+        <form id="choose" hidden>
+          <fieldset>
+            <legend>How long to allow charges</legend>
+            <label><input type="radio" name="duration" value="1"><span>This month only <small>No renewals</small></span></label>
+            <label><input type="radio" name="duration" value="3" checked><span>3 months total <small>Up to two renewals</small></span></label>
+            <label><input type="radio" name="duration" value="unlimited"><span>No end date <small>Up to $20 per month</small></span></label>
+          </fieldset>
+          <button class="primary" type="submit">Save permission</button>
+        </form>
+        <div id="renewals" hidden>
+          <p class="cycle-label" id="cycle-label"></p>
+          <div class="choices">
+            <button class="primary" type="button" data-action="spend">Simulate a $65 purchase</button>
+            <button type="button" data-action="editor">Try an Editor renewal · $20</button>
+            <button type="button" data-action="music">Try a Music renewal · $10</button>
+            <button type="button" data-action="raise">Try an Editor price increase · $21</button>
+          </div>
+          <div class="choices pending" id="pending" hidden></div>
+          <div class="utility">
+            <button type="button" data-action="topup">Add $50 in test funds</button>
+            <button type="button" data-action="advance">Advance one month</button>
+            <button type="button" data-action="stop">Stop future Editor charges</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="feedback" id="feedback">
+      <p id="notice" role="status" aria-live="polite">Opening your test account…</p>
+      <button id="retry" type="button" hidden>Retry</button>
+    </div>
+    <section class="activity" id="activity" aria-labelledby="activity-title" hidden>
+      <div class="activity-header"><h2 id="activity-title">Activity</h2><button type="button" id="restart">Restart demo</button></div>
+      <ol id="events"></ol>
+    </section>
+  </main>
+</body>
+</html>

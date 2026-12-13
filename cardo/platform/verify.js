@@ -51,6 +51,7 @@ async function main() {
       console.log('Baseline',group[0],passed,'passed')
     }
   }
+  if(full) process.stdout.write(runTool(process.execPath,['cardano/shared/race.mjs','emulator']))
   if(full || id==='K36') process.stdout.write(runTool(process.execPath,['platform/dev/yaci.js','emulator']))
 }
 

@@ -60,9 +60,28 @@ Run the following checks from the repository root.
 aiken check -D cardo/cardano/treasury
 ```
 
-Use Aiken 1.1.24. This test runs locally. The Preprod addresses, app and
-pitch below belong to Cardao Build. No Cardo release policy deployment is
-claimed.
+Use Aiken 1.1.24. With Docker running, use `just -f cardo/justfile proof-cards`
+to execute the compiled policy through Lucid and check the paired card
+and ledger results in the emulator. Cardo has no confirmed public
+deployment of its card funding policy. The earlier experiments and
+Cardao Build have separate Preprod records below.
+
+## Earlier Preprod contracts
+
+The team used these scripts on Preprod before the event for subscription and shared-balance exercises. They are independent of the Cardo funding policy. The links open historical transactions. A spent output can still prove past execution. No test address here is a deposit destination.
+
+Run `just -f cardo/justfile proof` to build the earlier validators, read 22 public transactions through Koios and compare the derived addresses and policy IDs with the [registry](cardo/cardano/preprod-registry.json). This is read-only. A failed network check does not count as a verified result. [Evidence and limitations](cardo/docs/validator-proof.md).
+
+| Contract and receipt | Preprod script address | Minting policy ID |
+| --- | --- | --- |
+| [Reserve V1](https://preprod.cardanoscan.io/transaction/54014231d5a32385efc83514fc7720255d7c08ca3c8359ba4a7d7d00f43e889a) | `addr_test1wz03pcj26e5ta483avxqh5vu7egrlj9suk8nh4lmu3rnzscchtehx` | Spend only |
+| [Committed reserve V2](https://preprod.cardanoscan.io/transaction/fcd64bf2a6cb392a0a1241c827af6de0ec632681cdf413d502037fb0548b7c70) | `addr_test1wrtuxd6qe9wywtvnarnl2m27wgha7emjkz2c8qn9ersf0zcjnmv2g` | Spend only |
+| [Subscription offer](https://preprod.cardanoscan.io/transaction/3542d1329491ed35b057c548c0d7c96bc28e27ea868bb75126ed2933f74a0b18) | `addr_test1wz3dmwpu94m2xv8s4ukz3qqlxem0gfp9xvwrl6954hapq6gumxzrj` | `a2ddb83c2d76a330f0af2c28801f3676f42425331c3fe8b4adfa1069` |
+| [Renewal reserve](https://preprod.cardanoscan.io/transaction/ddbfce24bdfb61a1b79b8c7b1ced2205c2016340e76cb1102fd012c01de3005f) | `addr_test1wzzjfv46hll685fk8n9gu9694c3rgrqav5f84pwjhmkhr6cahznxe` | Spend only |
+| [Shared offer 0](https://preprod.cardanoscan.io/transaction/540bab44cd06eb0be00c8016bf4340f53334845b1f03f3721ec5bef21c88c3fd) | `addr_test1wpctqyhvvwwdteqsdmuknjy7dfydq2p99j6x3mfslnm4t0q572zed` | `70b012ec639cd5e4106ef969c89e6a48d028252cb468ed30fcf755bc` |
+| [Shared offer 1](https://preprod.cardanoscan.io/transaction/c4460b206bfd23cbd28ae2d596daff9ea5c6b5a4b3c605e0e08494524b4072a3) | `addr_test1wrcwqzv7edxl6gvzxd83nk5zdvfqthq0hlmge6vwlq839xcm0p0kg` | `f0e0099ecb4dfd2182334f19da826b1205dc0fbff68ce98ef80f129b` |
+| [Shared pool](https://preprod.cardanoscan.io/transaction/b2ceaf4c75632c4f91cb4a819446514df0edd97f6dde99e028d224b300187915) | `addr_test1wzgtryqzr5n248fmx4rjpxtyac5unq5ela5t2yyyygnmgcgjhm050` | `90b190021d26aa9d3b3547209964ee29c98299ff68b510842227b461` |
+| [Payment hold](https://preprod.cardanoscan.io/transaction/a7dde42b6129bd2dae56980f8ea1cda55b11786ec2ce913cd170a4b2dc0d6b90) | `addr_test1wp83yjduqwtt8hpvx77lw9pacqajum7pl8t2ss7tvr7ftps0eluyd` | Spend only |
 
 # Cardao Build
 

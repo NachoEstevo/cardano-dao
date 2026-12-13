@@ -1,5 +1,5 @@
 import {
-  CML, Emulator, Lucid, coreToTxOutput, credentialToAddress,
+  CML, Emulator, Koios, Lucid, coreToTxOutput, credentialToAddress,
   generateEmulatorAccountFromPrivateKey
 } from '@lucid-evolution/lucid';
 import { connectYaci, indexedOutputs, json } from '../yaci/network.js';
@@ -103,4 +103,58 @@ export async function yaci(opening = 100, { withMerchants = true } = {}) {
       return indexedOutputs(await indexed(hash));
     }
   };
+}
+
+function preprodMerchant(variable) {
+  const privateKey = process.env[variable]?.trim();
+  try {
+    const hash = CML.PrivateKey.from_bech32(privateKey).to_public().hash().to_hex();
+    return { address: credentialToAddress('Preprod', { type: 'Key', hash }), privateKey };
+  } catch {
+    throw new Error(`Set ${variable} to a test account key.`);
+  }
+}
+
+async function preprod() {
+  const accounts = ['KADO_LAB_MERCHANT_KEY', 'KADO_SHARED_SECOND_KEY'].map(preprodMerchant);
+  if (accounts[0].address === accounts[1].address) throw new Error('Merchants must use separate accounts.');
+  const { query, url } = await import('../preprod-index.js');
+  const token = process.env.KOIOS_PREPROD_API_KEY?.trim();
+  const provider = new Koios(url, token);
+  const lucid = await Lucid(provider, 'Preprod');
+  const merchants = await Promise.all(accounts.map(async account => ({
+    ...account, utxos: (await provider.getUtxos(account.address)).filter(lovelaceOnly)
+  })));
+
+  async function indexed(hash) {
+    requireHash(hash);
+    const rows = await query('tx_cbor', { _tx_hashes: [hash] }, token);
+    const row = rows.find(item => item.tx_hash === hash);
+    if (!row) return null;
+    if (!Number.isSafeInteger(row.block_height) || !row.cbor) throw new Error('Invalid block or body from Koios.');
+    return { block: row.block_height, body: verifiedBody(hash, row.cbor) };
+  }
+
+  return {
+    lucid, provider, owner: null, merchants,
+    now: () => frame(Date.now()), refresh: noRefresh, advance: noAdvance,
+    submit: cbor => provider.submitTx(cbor),
+    async confirmed(hash) {
+      const tx = await indexed(hash);
+      return tx ? { block: tx.block } : null;
+    },
+    async outputs(hash) {
+      const tx = await indexed(hash);
+      return tx ? transactionOutputs(hash, tx.body) : [];
+    }
+  };
+}
+
+export async function connect(network) {
+  switch (network) {
+    case 'emulator': return emulator();
+    case 'yaci': return yaci();
+    case 'preprod': return preprod();
+    default: throw new RangeError('Unknown Cardano network.');
+  }
 }

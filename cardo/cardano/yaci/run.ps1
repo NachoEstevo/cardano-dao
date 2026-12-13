@@ -1,12 +1,13 @@
 #Requires -Version 7
-[CmdletBinding(DefaultParameterSetName = 'Cards')]
+[CmdletBinding(DefaultParameterSetName = 'EndToEnd')]
 param(
     [ValidateRange(1024, 65535)][int]$IndexerPort = 18080,
     [ValidateRange(1024, 65535)][int]$AdminPort = 18000,
     [Parameter(ParameterSetName = 'Smoke')][switch]$SmokeOnly,
     [Parameter(ParameterSetName = 'Cards')][switch]$Cards,
     [Parameter(ParameterSetName = 'CardsUI', Mandatory)][switch]$CardsUI,
-    [Parameter(ParameterSetName = 'CardsUI')][switch]$Landing
+    [Parameter(ParameterSetName = 'CardsUI')][switch]$Landing,
+    [Parameter(ParameterSetName = 'Interactive')][switch]$Interactive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,8 +21,11 @@ $admin = "http://127.0.0.1:$AdminPort"
 if ($IndexerPort -eq $AdminPort) { throw 'The indexer and admin API need separate ports.' }
 if (!$SmokeOnly) {
     $null = Get-Command node -CommandType Application
-    if (!$CardsUI -and !(Test-Path -LiteralPath "$PSScriptRoot/../treasury/plutus.json")) {
+    if ($Cards -and !(Test-Path -LiteralPath "$PSScriptRoot/../treasury/plutus.json")) {
         throw 'Run aiken build cardano/treasury before the cards trial.'
+    }
+    if (!$CardsUI -and !$Cards -and !(Test-Path -LiteralPath "$PSScriptRoot/../lab/plutus.json")) {
+        throw 'Run aiken build cardano/lab before the end-to-end test.'
     }
 }
 
@@ -79,9 +83,21 @@ try {
             if ($Landing) { $options += '--landing' }
             node "$PSScriptRoot/../../platform/run.js" @options
             if ($LASTEXITCODE -ne 0) { throw "Cardo exited with code $LASTEXITCODE." }
-        } else {
+        } elseif ($Cards) {
             node "$PSScriptRoot/../../platform/dev/yaci.js"
             if ($LASTEXITCODE -ne 0) { throw "Card funding rehearsal failed ($LASTEXITCODE)." }
+        } elseif ($Interactive) {
+            node --env-file-if-exists="$PSScriptRoot/../../.env.local" "$PSScriptRoot/../../src/server.js" --wallet --product --lab --yaci
+            if ($LASTEXITCODE -ne 0) { throw "Lab server exited with code $LASTEXITCODE." }
+        } else {
+            node "$PSScriptRoot/flow.mjs"
+            if ($LASTEXITCODE -ne 0) { throw "Cardano test exited with code $LASTEXITCODE." }
+            node "$PSScriptRoot/../shared/flow.mjs" yaci
+            if ($LASTEXITCODE -ne 0) { throw "Shared account test exited with code $LASTEXITCODE." }
+            node "$PSScriptRoot/../shared/race.mjs"
+            if ($LASTEXITCODE -ne 0) { throw "Shared account race exited with code $LASTEXITCODE." }
+            node "$PSScriptRoot/account.mjs"
+            if ($LASTEXITCODE -ne 0) { throw "Unified account test failed ($LASTEXITCODE)." }
         }
     }
 } finally {

@@ -14,3 +14,10 @@ const paths = {
   card:'M5 5h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM3 10h18M6 15h3'
 };
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+
+export const wordmark = '<span class="wordmark">Cardo</span>';
+export function mark(id) {
+  const initial = typeof id==='string' && /^[a-z]/i.test(id) ? id[0].toUpperCase() : '•';
+  return '<svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#e7edff"/><text x="20" y="27" text-anchor="middle" font-size="20" font-weight="700" fill="#173e92">' + initial + '</text></svg>';
+}
+export const chatgpt = '<span class="gpt">'+mark('chatgpt')+'</span>';

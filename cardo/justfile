@@ -8,24 +8,87 @@ preprod:
     npm ci --prefix landing/a-sala-oscura --ignore-scripts --no-audit --no-fund
     npm run preprod
 
-build:
-    aiken build cardano/treasury
-    npm --prefix landing/a-sala-oscura run build
-
-test:
-    aiken check -D cardano/treasury
-    node --test platform/dev/preview.test.js
-    npm run test:cards
-
-# Keep user data, issuer journals and the Cardao Build blueprint intact.
-clean:
-    node -e "for (const p of ['cardano/treasury/build','cardano/treasury/plutus.json','landing/a-sala-oscura/dist']) require('node:fs').rmSync(p,{force:true,recursive:true})"
-
 present:
     npm ci --prefix cardano --ignore-scripts --no-audit --no-fund
     npm ci --prefix platform --ignore-scripts --no-audit --no-fund
     npm ci --prefix landing/a-sala-oscura --ignore-scripts --no-audit --no-fund
     npm run present
+
+cards:
+    npm run cards
+
+# The historical applications share these two independent Aiken projects.
+build-labs:
+    aiken build cardano/contract
+    aiken build cardano/lab
+
+build: build-labs
+    aiken build cardano/treasury
+    npm --prefix landing/a-sala-oscura run build
+
+cards-check:
+    npm run verify -- K51
+
+test: cards-check
+    node --test platform/dev/preview.test.js
+
+# These suites need their own devnets. Finish one before starting the other.
+test-all: test yaci yaci-cards
+
+# Keep user data, issuer journals and the Cardao Build blueprint intact.
+clean:
+    node -e "for (const p of ['cardano/contract/build','cardano/contract/plutus.json','cardano/lab/build','cardano/lab/plutus.json','cardano/treasury/build','cardano/treasury/plutus.json','landing/a-sala-oscura/dist']) require('node:fs').rmSync(p,{force:true,recursive:true})"
+
+proof:
+    npm ci --prefix cardano --ignore-scripts --no-audit --no-fund
+    aiken build cardano/contract
+    aiken build cardano/lab
+    npm run proof:preprod
+
+proof-cards:
+    npm ci --prefix cardano --ignore-scripts --no-audit --no-fund
+    npm ci --prefix platform --ignore-scripts --no-audit --no-fund
+    npm run verify -- K36
+
+# Earlier experiments. The default browser modes use the local simulators.
+test-local: build-labs
+    aiken build cardano/treasury
+    aiken check -D cardano/contract
+    aiken check -D cardano/lab
+    aiken check -D cardano/treasury
+    npm test
+    npm --prefix cardano test
+    node --test "cardano/lab/*.test.mjs"
+    node --test "cardano/shared/*.test.mjs"
+    node --test "cardano/treasury/*.test.mjs"
+
+shared: build-labs
+    node src/server.js --shared
+
+shared-addresses:
+    pwsh -NoProfile -File cardano/shared/preprod.ps1 addresses
+
+shared-setup: build-labs
+    pwsh -NoProfile -File cardano/shared/preprod.ps1 setup
+
+shared-preprod: build-labs
+    pwsh -NoProfile -File cardano/shared/preprod.ps1 serve
+
+shared-rehearse: build-labs
+    pwsh -NoProfile -File cardano/shared/preprod.ps1 rehearse
+
+shared-proof: build-labs
+    node --env-file-if-exists=.env.local cardano/shared/verify.js
+
+frontend: build-labs
+    npm run lab
+
+# Explicit opt-in. Only this process gets the Preprod merchant key.
+lace: build-labs
+    pwsh -NoProfile -File cardano/lab/start-merchant.ps1
+
+scaffold-check:
+    cardano-init --name cardo-check --on-chain aiken --off-chain meshjs --devnet yaci --dry-run
 
 yaci-cards:
     aiken build cardano/treasury
@@ -36,3 +99,9 @@ yaci-app:
 
 yaci-present:
     pwsh -NoProfile -File cardano/yaci/run.ps1 -CardsUI -Landing
+
+yaci: build-labs
+    pwsh -NoProfile -File cardano/yaci/run.ps1
+
+yaci-ui: build-labs
+    pwsh -NoProfile -File cardano/yaci/run.ps1 -Interactive

@@ -1,0 +1,50 @@
+[
+  {
+    "name": "Reserve V1",
+    "address": "addr_test1wz03pcj26e5ta483avxqh5vu7egrlj9suk8nh4lmu3rnzscchtehx",
+    "policy": null,
+    "tx": "54014231d5a32385efc83514fc7720255d7c08ca3c8359ba4a7d7d00f43e889a"
+  },
+  {
+    "name": "Committed reserve V2",
+    "address": "addr_test1wrtuxd6qe9wywtvnarnl2m27wgha7emjkz2c8qn9ersf0zcjnmv2g",
+    "policy": null,
+    "tx": "fcd64bf2a6cb392a0a1241c827af6de0ec632681cdf413d502037fb0548b7c70"
+  },
+  {
+    "name": "Subscription offer",
+    "address": "addr_test1wz3dmwpu94m2xv8s4ukz3qqlxem0gfp9xvwrl6954hapq6gumxzrj",
+    "policy": "a2ddb83c2d76a330f0af2c28801f3676f42425331c3fe8b4adfa1069",
+    "tx": "3542d1329491ed35b057c548c0d7c96bc28e27ea868bb75126ed2933f74a0b18"
+  },
+  {
+    "name": "Renewal reserve",
+    "address": "addr_test1wzzjfv46hll685fk8n9gu9694c3rgrqav5f84pwjhmkhr6cahznxe",
+    "policy": null,
+    "tx": "ddbfce24bdfb61a1b79b8c7b1ced2205c2016340e76cb1102fd012c01de3005f"
+  },
+  {
+    "name": "Shared offer 0",
+    "address": "addr_test1wpctqyhvvwwdteqsdmuknjy7dfydq2p99j6x3mfslnm4t0q572zed",
+    "policy": "70b012ec639cd5e4106ef969c89e6a48d028252cb468ed30fcf755bc",
+    "tx": "540bab44cd06eb0be00c8016bf4340f53334845b1f03f3721ec5bef21c88c3fd"
+  },
+  {
+    "name": "Shared offer 1",
+    "address": "addr_test1wrcwqzv7edxl6gvzxd83nk5zdvfqthq0hlmge6vwlq839xcm0p0kg",
+    "policy": "f0e0099ecb4dfd2182334f19da826b1205dc0fbff68ce98ef80f129b",
+    "tx": "c4460b206bfd23cbd28ae2d596daff9ea5c6b5a4b3c605e0e08494524b4072a3"
+  },
+  {
+    "name": "Shared pool",
+    "address": "addr_test1wzgtryqzr5n248fmx4rjpxtyac5unq5ela5t2yyyygnmgcgjhm050",
+    "policy": "90b190021d26aa9d3b3547209964ee29c98299ff68b510842227b461",
+    "tx": "b2ceaf4c75632c4f91cb4a819446514df0edd97f6dde99e028d224b300187915"
+  },
+  {
+    "name": "Payment hold",
+    "address": "addr_test1wp83yjduqwtt8hpvx77lw9pacqajum7pl8t2ss7tvr7ftps0eluyd",
+    "policy": null,
+    "tx": "a7dde42b6129bd2dae56980f8ea1cda55b11786ec2ce913cd170a4b2dc0d6b90"
+  }
+]

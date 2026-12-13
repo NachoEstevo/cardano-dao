@@ -33,3 +33,5 @@ The team created the valley views with ImageGen. See the [landing credits](../ca
 ## Additional Cardo work
 
 The interactive cost calculator, read-only Preprod fee check, recovery from a privately verified top-up ID and tests for these paths were added during the event. The landing and personal view share one browser card. The wallet check cannot sign a transaction. The original subscription example remains separate.
+
+The [evidence reader](../cardo/cardano/evidence.js) adds checks for the original reserve transactions and compares the addresses and policy IDs from the three earlier experiments. It reuses the existing subscription and shared-account verifiers. Their Preprod transactions predate the event.

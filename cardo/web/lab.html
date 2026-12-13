@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/symbol.svg">
+  <title>Cardo · Subscription reserves</title>
+  <link rel="stylesheet" href="/lab.css">
+  <script type="module" src="/lab.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/lab" aria-label="Cardo"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M39 50H13A7 7 0 0 1 6 43V21A7 7 0 0 1 13 14H51A7 7 0 0 1 58 21V43A7 7 0 0 1 51 50H50" stroke="currentColor" stroke-width="5"/><path d="M44 43v14" stroke="currentColor" stroke-width="5"/></svg>Cardo</a>
+    <nav aria-label="Sections"><a href="#ensayo" id="demo-link">Try payments</a><a href="/checkout">Checkout</a><a href="#preprod" id="proof-link">Verify on Preprod</a></nav>
+    <a class="checkout" href="/lace">Lace on Preprod ↗</a>
+  </header>
+  <main>
+    <section id="demo">
+      <div class="intro">
+        <div><span class="network" id="network">Local Cardano</span><h1>Your subscription</h1></div>
+        <button id="reset" class="link" hidden>↺ Reset demo</button>
+      </div>
+      <div id="workspace" hidden>
+        <div class="balance">
+          <div class="art">
+            <div class="service"><span class="logo">S</span> Studio Pro</div>
+            <div><p id="balance-label"></p><strong id="balance"></strong> <span class="unit">ADA</span></div>
+            <small id="funds">Simulated funds · Cardano</small>
+          </div>
+          <div class="cycles" id="cycles"></div>
+        </div>
+        <section class="controls" aria-labelledby="heading">
+          <p id="eyebrow" class="eyebrow"></p>
+          <h2 id="heading"></h2><p id="hint"></p>
+          <dl id="terms"></dl>
+          <div id="actions"></div>
+          <p id="result" role="status"></p>
+        </section>
+      </div>
+      <section id="history" hidden>
+        <h2>Activity</h2>
+        <ol id="events"></ol>
+      </section>
+    </section>
+    <section id="proof" hidden>
+      <div class="intro">
+        <div><span class="network">Cardano Preprod</span><h1>Public proof</h1></div>
+        <button id="verify" class="link">↻ Verify again</button>
+      </div>
+      <p class="explain">On December 6, 2026, two test accounts reserved funds, canceled a renewal, and collected a payment on Cardano. Check the signatures, amounts, and outputs on the network. These transactions came from a separate test run.</p>
+      <div id="proof-data"></div>
+    </section>
+    <p id="notice" role="status"></p><button id="retry" hidden>Refresh status</button>
+  </main>
+  <footer><a href="/plan" class="checkout">Previous card and Lace demo ↗</a><span>Test funds only. No card charges.</span></footer>
+</body>
+</html>

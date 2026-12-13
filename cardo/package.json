@@ -20,6 +20,19 @@
     "quote": "node platform/quote.js",
     "compare": "node platform/compare.js",
     "test:cards": "node --test --test-concurrency=2 \"platform/test/*.test.js\" \"cardano/treasury/*.test.mjs\"",
-    "pretest:cards": "aiken build cardano/treasury"
+    "pretest:cards": "aiken build cardano/treasury",
+    "account": "node src/server.js --account",
+    "start": "node src/server.js",
+    "wallet": "node src/server.js --wallet",
+    "product": "node src/server.js --wallet --product",
+    "lab": "node src/server.js --wallet --product --lab",
+    "test": "node --test \"test/*.test.js\"",
+    "demo": "node src/demo.js",
+    "sandbox": "node --env-file-if-exists=.env.local src/run.js",
+    "sandbox:asa": "node --env-file-if-exists=.env.local src/asa-run.js",
+    "sandbox:shared": "node --env-file-if-exists=.env.local src/asa-run.js --shared",
+    "sandbox:price": "node --env-file-if-exists=.env.local src/run.js price",
+    "sandbox:duration": "node --env-file-if-exists=.env.local src/run.js duration",
+    "proof:preprod": "node --env-file-if-exists=.env.local cardano/evidence.js"
   }
 }
