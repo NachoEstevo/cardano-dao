@@ -19,7 +19,7 @@ async function check(path,status=200,body) {
 }
 
 assert.deepEqual(await check('/health'),{status:'ok',network:'Mainnet',issuing:'private',transfers:'wallet',revision})
-for(const site of process.argv.includes('--brand')?[origin,'https://cardo.cash']:[origin]){
+for(const site of process.argv.includes('--brand')?[origin,'https://cardo.cash','https://www.cardo.cash']:[origin]){
   for(const [file,mime] of [['favicon.svg','image/svg+xml'],['favicon.ico','image/x-icon'],['apple-touch-icon.png','image/png']]){
     const res=await fetch(site+'/'+file,{redirect:'error',signal:AbortSignal.timeout(10000)})
     assert.equal(res.status,200,file)
@@ -30,7 +30,7 @@ for(const site of process.argv.includes('--brand')?[origin,'https://cardo.cash']
 }
 if(process.argv.includes('--brand')){
   const landing='https://cardo.cash',www='https://www.cardo.cash'
-  for(const [url,status,location] of [[landing+'/',200],[www+'/',302,landing+'/'],
+  for(const [url,status,location] of [[landing+'/',200],[www+'/',200],
     [landing+'/app?extra=drop',302,origin+'/app'],[www+'/app',302,origin+'/app'],
     [landing+'/api/me',403],[landing+'/app.js',403]]){
     const res=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(15000)})

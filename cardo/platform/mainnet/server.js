@@ -115,8 +115,8 @@ export function server({db,origin,revision,price=preview,chain=mainnet,cards}) {
         allowed(!post && (path==='/app'||landingPaths.has(path)))
         // A fragment-free Location preserves #card and #teams in browsers.
         // Never pass along a query string or derive a destination from headers.
-        if(path==='/app'||req.headers.host!==brand){
-          res.writeHead(302,{Location:path==='/app'?productionOrigin+'/app':'https://'+brand+path})
+        if(path==='/app'){
+          res.writeHead(302,{Location:productionOrigin+'/app'})
           return res.end()
         }
       }

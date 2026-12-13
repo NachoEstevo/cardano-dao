@@ -90,14 +90,16 @@ test('Branded hosts serve landing resources only and keep the production passkey
     assert.equal(link.headers['set-cookie'],undefined)
     assert.equal((await send('/api/auth/start',{mode:'login'},{...app,origin:alias.origin})).status,403)
   }
-  const redirect=await send('/?next=https://other.test/',null,www)
-  assert.equal(redirect.status,302)
-  assert.equal(redirect.headers.location,apex.origin+'/')
-  assert.equal((await send('/home.css',null,www,'HEAD')).headers.location,apex.origin+'/home.css')
+  const alternate=await send('/?next=https://other.test/',null,www)
+  assert.equal(alternate.status,200)
+  assert.equal(alternate.headers.location,undefined)
+  assert.equal((await send('/home.css',null,www,'HEAD')).status,200)
   assert.equal((await send('/',null,{host:'other.test','X-Forwarded-Host':apex.host})).status,403)
   assert.equal((await send('/',null,apex,'HEAD')).status,200)
   const page=await send('/',null,apex)
   assert.equal(page.status,200)
+  assert.equal(page.body,alternate.body)
+  assert.ok(page.body.includes('rel="canonical" href="https://cardo.cash/"'))
   assert.match(page.body,/href="\/app#card"/)
   assert.match(page.body,/href="\/app#teams"/)
   assert.equal(page.headers['set-cookie'],undefined)
@@ -106,7 +108,7 @@ test('Branded hosts serve landing resources only and keep the production passkey
     assert.equal((await send(path,null,apex)).status,200,path)
   assert.equal((await send('/app',null,app)).status,200)
   for(const [name,type] of [['favicon.svg','image/svg+xml'],['favicon.ico','image/x-icon'],['apple-touch-icon.png','image/png']]){
-    for(const headers of [apex,app]){
+    for(const headers of [apex,www,app]){
       const icon=await send('/'+name,null,headers)
       assert.equal(icon.status,200)
       assert.equal(icon.headers['content-type'],type)

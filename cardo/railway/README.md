@@ -8,7 +8,7 @@ By default only the operator can place real orders. A passkey session and a matc
 
 ## Domains and sign-in
 
-`cardo.cash` serves the landing and walkthrough. `www.cardo.cash` redirects to the apex. Point both to their individual Railway targets on port 8080, using ALIAS at the apex, CNAME for www and the two verification TXT records. Leave mail records unchanged.
+`cardo.cash` and `www.cardo.cash` each serve the landing and walkthrough directly. The apex is canonical. Point both to their individual Railway targets on port 8080, using ALIAS at the apex, CNAME for www and the two verification TXT records. Leave mail records unchanged.
 
 Both domains redirect `/app` to the existing Railway origin. The browser preserves the fragment, including `#card`. Only that origin accepts account and API requests. Keep `CARDO_ORIGIN` pinned to `https://cardo-web-production.up.railway.app` even if Railway changes `RAILWAY_PUBLIC_DOMAIN`. A different passkey domain requires a migration for existing holders.
 
