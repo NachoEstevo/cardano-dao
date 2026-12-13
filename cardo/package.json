@@ -33,6 +33,7 @@
     "sandbox:shared": "node --env-file-if-exists=.env.local src/asa-run.js --shared",
     "sandbox:price": "node --env-file-if-exists=.env.local src/run.js price",
     "sandbox:duration": "node --env-file-if-exists=.env.local src/run.js duration",
+    "proof:issuer": "node platform/personal/receipt-example.js",
     "proof:preprod": "node --env-file-if-exists=.env.local cardano/evidence.js"
   }
 }

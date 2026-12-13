@@ -120,3 +120,26 @@ async function network() {
   })
 }
 network().catch(()=>{ document.querySelector('#mode').textContent = 'Local server unavailable' })
+
+// This read is independent of the quote and the Preprod provider.
+const example = document.querySelector('#example')
+const statement = document.querySelector('#statement')
+example.addEventListener('toggle', async () => {
+  if (!example.open) return
+  statement.textContent = 'Checking the sample records…'
+  try {
+    const response = await fetch('/example', {
+      headers:{'X-Kado-Client':'personal'}, cache:'no-store', redirect:'error', signal:AbortSignal.timeout(5000)
+    })
+    if (!response.ok) throw Error()
+    const r = await response.json()
+    if (r.source !== 'fixture' || !r.historyMatched) throw Error()
+    statement.innerHTML = line('Issuance', cash(r.issueCents)) + line('Gross top-up', cash(r.grossCents)) +
+      line('Total test funds', cash(r.issueCents + r.grossCents)) +
+      line('Card credit', cash(r.creditedCents)) + line('Test purchase', cash(-r.spentCents)) +
+      line('Remaining', cash(r.remainingCents)) +
+      '<p class="notice">The IDs, USD amounts, merchant and balance match. No issuer account was contacted.</p>'
+  } catch {
+    statement.textContent = 'Could not verify the sample statement.'
+  }
+})

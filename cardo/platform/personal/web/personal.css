@@ -63,3 +63,9 @@
 .personal #preprod p,.personal #preprod small{font-size:14px;margin-top:8px}
 .personal #preprod .pill{background:var(--cardo-soft);color:var(--blue);min-height:46px}
 .personal #preprod .pill:hover{background:#dee8ff}
+.personal #example{padding-top:12px;border-top:1px solid var(--edge)}
+.personal #example summary{font-size:15px}
+.personal #example>p{line-height:1.5;color:var(--muted);margin:8px 0}
+.personal #statement .line{min-height:36px;padding:6px 0;font-size:14px}
+.personal #statement .line:nth-child(3){border-top:1px solid var(--edge);font-weight:650}
+.personal #statement .line:nth-child(6){color:var(--blue);font-weight:650}

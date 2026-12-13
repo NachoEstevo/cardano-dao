@@ -10,6 +10,7 @@ Run from the repository root. Use Node 22.13 or later and just. The app and cont
 | --- | --- | --- |
 | Try both types of cards | `just -f cardo/justfile present` | [Landing](http://127.0.0.1:4301/) and [local app](http://localhost:4192/) with PostgreSQL and a Cardano emulator |
 | Read Preprod | `just -f cardo/justfile preprod` | Landing and [personal estimate](http://localhost:4194/). No signing or issuer calls |
+| Inspect a sample statement offline | `npm --prefix cardo run proof:issuer` | Reconcile a dated sandbox example without keys, network or installed packages |
 | Verify the card policy | `just -f cardo/justfile proof-cards` | Aiken tests, signed emulator releases, approval and budget checks |
 | Verify earlier contracts | `just -f cardo/justfile proof` | Read-only checks of historical Preprod transactions through Koios |
 

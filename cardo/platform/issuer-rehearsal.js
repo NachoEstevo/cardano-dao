@@ -69,6 +69,11 @@ export async function rehearse(api,base,run,route='direct',purchase=example.purc
   })
   const history=await api.history(card)
   const after=await api.card(card)
+  return reconcile({route,issue,load,credit,entry,paid,purchase,history,after})
+}
+
+// Only return the amounts and the outcome. A display never needs issuer IDs.
+export function reconcile({route,issue,load,credit,entry,paid,purchase,history,after}) {
   required(history.length===2 && load.id!==paid.id &&
     history.some(t=>t.id===paid.id && t.kind==='purchase' && t.merchant===testMerchant && t.amount===purchase) &&
     history.some(t=>t.id!==paid.id && t.id===entry &&

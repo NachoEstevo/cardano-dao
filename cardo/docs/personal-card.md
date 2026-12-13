@@ -6,10 +6,23 @@ Run these commands from the repository root with Node.js 22.13 or newer.
 
 ```sh
 cd cardo
+npm run proof:issuer
 npm ci --prefix cardano --ignore-scripts
 npm run test:preview
 npm run test:issuer
 ```
+
+The first command works offline before any install. It reads a
+[reconstruction of the December 12 sandbox exercise](../platform/personal/receipt-example.js)
+with fictional IDs. It uses the sandbox history parser and the same statement
+checks as the issuer rehearsal. Look for `source: fixture`, `historyMatched`
+and a remaining balance of 102 USD cents. This checks the supplied records.
+It cannot verify that the issuer processed an order.
+
+For the browser view, choose **Inspect an IZIPAY sandbox example** below
+the estimate in either read-only mode. Change the target amount and compare
+the updated estimate with the unchanged historical example. Each has its own
+fee assumptions. No sample price sets the current issuer tariff.
 
 The price tests check the arithmetic, expiry and signature on a dry quote.
 The issuer tests use generated keys, sandbox responses and temporary SQLite

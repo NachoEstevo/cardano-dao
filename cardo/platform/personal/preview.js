@@ -2,12 +2,14 @@ import { tariff, usd, cardLoad, grossForNet, cents } from '../amounts.js'
 import { Problem, check } from '../errors.js'
 import { preview } from '../near.js'
 import { terms } from './terms.js'
+import { exampleStatement } from './receipt-example.js'
 
 // Reuse the personal fee calculation with the trial's example tariff.
 // A price failure never creates an order or a substitute ADA price.
 export function estimate(price = preview) {
   const sample = terms({issue:tariff.issue, rateBps:tariff.bps, polygon:tariff.networkFee}, {mode:'preview'})
   return {
+    example:exampleStatement,
     async view(amount) {
       const target = amount === null ? sample.target : usd(amount, tariff.minimum)
       const gross = grossForNet(target, sample.polygon, sample.rateBps)

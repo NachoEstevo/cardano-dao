@@ -27,6 +27,19 @@ function cardSummary(data) {
   return {card,tail:data.card.last4,available:usd(String(data.card.balance),0)}
 }
 
+// The offline statement example goes through the same currency, direction,
+// status and merchant checks as an actual sandbox history response.
+export function sandboxHistory(data,card) {
+  sandbox(data.card_id===testCard(card) && Array.isArray(data.transactions))
+  return data.transactions.map(t=>{
+    sandbox(t.currency==='USD' && ['purchase','topup'].includes(t.type) && t.status==='SUCCESS' &&
+      typeof t.amount==='number' && t.is_credit===(t.type==='topup') && (t.amount>0)===t.is_credit)
+    const row={id:safeRef(t.id),kind:t.type,amount:usd(String(Math.abs(t.amount)))}
+    if(t.type==='purchase' && expectedMerchant(t.merchant)) row.merchant=testMerchant
+    return row
+  })
+}
+
 export function sandboxClient({ key, secret }, transport = fetch) {
   sandbox(typeof key==='string' && /^izpk_test_[a-zA-Z0-9_-]{8,200}$/.test(key) &&
     typeof secret==='string' && /^izps_[a-zA-Z0-9_-]{8,200}$/.test(secret))
@@ -90,14 +103,7 @@ export function sandboxClient({ key, secret }, transport = fetch) {
     },
     async history(card) {
       const data=await send('/api/v1/cards/'+testCard(card)+'/transactions',undefined,undefined,card)
-      sandbox(data.card_id===card && Array.isArray(data.transactions))
-      return data.transactions.map(t=>{
-        sandbox(t.currency==='USD' && ['purchase','topup'].includes(t.type) && t.status==='SUCCESS' &&
-          typeof t.amount==='number' && t.is_credit===(t.type==='topup') && (t.amount>0)===t.is_credit)
-        const row={id:safeRef(t.id),kind:t.type,amount:usd(String(Math.abs(t.amount)))}
-        if(t.type==='purchase' && expectedMerchant(t.merchant)) row.merchant=testMerchant
-        return row
-      })
+      return sandboxHistory(data,card)
     },
     async confirm(id,reference) {
       sandbox(typeof id==='string' && /^gwtest_[\w-]{1,128}$/.test(id))

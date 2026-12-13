@@ -63,7 +63,8 @@ export function personalServer(flow,mode,token) {
       if(!post && req.url==='/health') return reply(200,{mode,preprod:!!flow.inspect})
       const [path,query]=req.url.split('?',2)
       const inspect=mode==='preview' && flow.inspect && req.url==='/preprod'
-      check(inspect || path==='/session' && (query===undefined || mode==='preview'),'not_found',undefined,404)
+      const example=mode==='preview' && flow.example && req.url==='/example'
+      check(inspect || example || path==='/session' && (query===undefined || mode==='preview'),'not_found',undefined,404)
       allowed(req.headers['x-kado-client']==='personal' && (!post || req.headers.origin==='http://'+host) &&
         (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site']==='same-origin'))
       if(mode!=='preview') {
@@ -73,6 +74,7 @@ export function personalServer(flow,mode,token) {
       } else allowed(inspect || !post)
       if(Date.now()-since>=60000) { since=Date.now(); count=0 }
       check(++count<=24,'slow_down','Wait a minute before checking again.',429)
+      if(example) return reply(200,flow.example())
       if(inspect) {
         const input=post?await body(req):null
         check(!input || input.op==='review','bad_request',undefined,400)

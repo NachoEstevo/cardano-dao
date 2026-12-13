@@ -49,7 +49,9 @@ submit or create an issuer order. A price is an estimate, never a transfer.
 Public Koios works without a key. Optionally copy [the example](cardo/.env.example)
 to `cardo/.env.local` and supply your own Koios token. Keep it on the server.
 For a reproducible review without IZIPAY or Lace, follow the
-[fixture walkthrough](cardo/docs/personal-card.md).
+[fixture walkthrough](cardo/docs/personal-card.md). Open **Inspect an
+IZIPAY sandbox example** to reconcile a dated test statement with
+fictional IDs. The statement stays separate from the current estimate.
 
 ## Preview a personal card
 
