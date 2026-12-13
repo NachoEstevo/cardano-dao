@@ -6,6 +6,8 @@ Use a personal card or manage an employee budget with a second approver. The tri
 
 Run from the repository root. Use Node 22.13 or later and just. The app and contract tests use Aiken 1.1.24. The full trial needs a running Docker Linux engine. The launchers install dependencies from the component lockfiles using `npm ci --ignore-scripts`.
 
+On Windows with PowerShell 7, `pwsh -NoProfile -File cardo/cardo.ps1 present` starts the full trial and `pwsh -NoProfile -File cardo/cardo.ps1 preprod` starts the read-only preview. Both use the same npm scripts as the recipes below and work without just.
+
 | Goal | Command | Result |
 | --- | --- | --- |
 | Try both types of cards | `just -f cardo/justfile present` | [Landing](http://127.0.0.1:4301/) and [local app](http://localhost:4192/) with PostgreSQL and a Cardano emulator |

@@ -6,6 +6,9 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "setup:preview": "npm ci --prefix cardano --ignore-scripts --no-audit --no-fund && npm ci --prefix landing/a-sala-oscura --ignore-scripts --no-audit --no-fund",
+    "launch:preprod": "npm run setup:preview && npm run preprod",
+    "launch:present": "npm run setup:preview && npm ci --prefix platform --ignore-scripts --no-audit --no-fund && npm run present",
     "personal": "node platform/personal/run.js",
     "test:preview": "node --test platform/test/quote.test.js platform/test/preview.test.js",
     "personal:sandbox": "node platform/personal/run.js --sandbox",

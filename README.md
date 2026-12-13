@@ -24,6 +24,9 @@ engine. Run this command from the repository root.
 
     just -f cardo/justfile present
 
+On Windows with PowerShell 7, you can skip installing just. Run
+`pwsh -NoProfile -File cardo/cardo.ps1 present` from the same directory.
+
 Open [Cardo](http://127.0.0.1:4301/) and choose **Open Cardo → Try Cardo**.
 Use **Get card**, add $20 at the fixed rate and spend $8.99. Reload to
 check the $11.01 balance. Switch to **Orbit Studio → Check amount**.
@@ -39,6 +42,8 @@ Use fictional data. Type **stop** before switching modes.
 From a clean clone with Node.js 22.13 or later, npm and just, run
 
     just -f cardo/justfile preprod
+
+For PowerShell 7 without just, use `pwsh -NoProfile -File cardo/cardo.ps1 preprod`.
 
 Open [the landing](http://127.0.0.1:4301/), select **Preview costs** and
 look for **Cardano Preprod**. The server checks a recent block with Koios.

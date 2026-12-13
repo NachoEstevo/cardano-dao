@@ -5,9 +5,18 @@ $ErrorActionPreference = 'Stop'
 $previousPath = $env:Path
 Push-Location $PSScriptRoot
 try {
-    $tools = Join-Path $env:LOCALAPPDATA 'Kado/tools'
-    $env:Path = "$tools/Aiken-1.1.24;$tools/just-1.59.0;$tools/cardano-init-v0.5.0;$previousPath"
-    just $Task
+    $paths = @($previousPath, (Join-Path $HOME '.aiken/bin'))
+    if ($IsWindows -and $env:LOCALAPPDATA) {
+        $tools = Join-Path $env:LOCALAPPDATA 'Kado/tools'
+        $paths += @("$tools/Aiken-1.1.24", "$tools/just-1.59.0", "$tools/cardano-init-v0.5.0")
+    }
+    $env:Path = $paths -join [IO.Path]::PathSeparator
+    if ($Task -in 'present','preprod') {
+        $npm = if ($IsWindows) { 'npm.cmd' } else { 'npm' }
+        & $npm run "launch:$Task"
+    } else {
+        just $Task
+    }
     if ($LASTEXITCODE -ne 0) { throw "Cardo could not complete $Task." }
 } finally {
     $env:Path = $previousPath
