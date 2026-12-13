@@ -27,9 +27,21 @@ jobs:
       - uses: aiken-lang/setup-aiken@1728a4be43be099752e22d8b841706caaa6fdd88 # v1.0.4
         with:
           version: v1.1.24
-      - run: npm --prefix cardano ci --ignore-scripts --no-audit --no-fund
-      - run: npm --prefix platform ci --ignore-scripts --no-audit --no-fund
-      - run: npm --prefix landing/a-sala-oscura ci --ignore-scripts --no-audit --no-fund
+      - name: Use the same verified just release as Cardao Build
+        env:
+          JUST_VERSION: 1.59.0
+          JUST_SHA256: 409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o just.tar.gz "https://github.com/casey/just/releases/download/$JUST_VERSION/just-$JUST_VERSION-x86_64-unknown-linux-musl.tar.gz"
+          echo "$JUST_SHA256  just.tar.gz" | sha256sum -c -
+          mkdir -p cardo-tools
+          tar -xzf just.tar.gz --no-same-owner -C cardo-tools just
+          echo "$RUNNER_TEMP/cardo-tools" >> "$GITHUB_PATH"
+      - name: Start and stop the documented Preprod and full trial commands
+        env:
+          CARDO_TEST_RECIPES: '1'
+        run: node --test platform/dev/preview.test.js
       - name: Build the standalone landing and check for local app links
         working-directory: cardo/landing/a-sala-oscura
         run: |
@@ -39,4 +51,7 @@ jobs:
             exit 1
           fi
       - run: node --test platform/dev/preview.test.js
+      - name: Check the independent funding proof command
+        working-directory: .
+        run: just -f cardo/justfile proof-cards
       - run: npm run verify -- K51
