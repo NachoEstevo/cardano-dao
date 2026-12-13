@@ -40,3 +40,4 @@ jobs:
           fi
       - run: aiken check -D cardano/treasury
       - run: npm run test:preview
+      - run: npm run test:issuer

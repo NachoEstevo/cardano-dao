@@ -1,0 +1,22 @@
+set windows-shell := ["pwsh", "-NoProfile", "-Command"]
+
+default:
+    @just --list
+
+preprod:
+    npm ci --prefix cardano --ignore-scripts --no-audit --no-fund
+    npm ci --prefix landing/a-sala-oscura --ignore-scripts --no-audit --no-fund
+    npm run preprod
+
+build:
+    aiken build cardano/treasury
+    npm --prefix landing/a-sala-oscura run build
+
+test:
+    aiken check -D cardano/treasury
+    npm run test:preview
+    npm run test:issuer
+
+# Keep user data, issuer journals and the Cardao Build blueprint intact.
+clean:
+    node -e "for (const p of ['cardano/treasury/build','cardano/treasury/plutus.json','landing/a-sala-oscura/dist']) require('node:fs').rmSync(p,{force:true,recursive:true})"

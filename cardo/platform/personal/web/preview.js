@@ -55,3 +55,68 @@ async function update() {
 amount.addEventListener('input', clear)
 form.addEventListener('submit', event => { event.preventDefault(); update() })
 update()
+
+async function inspect(input) {
+  const res = await fetch('/preprod',{
+    method:input?'POST':'GET',
+    headers:{'Content-Type':'application/json','X-Kado-Client':'personal'},
+    body:input?JSON.stringify(input):undefined,
+    redirect:'error', cache:'no-store', signal:AbortSignal.timeout(25000)
+  })
+  const result = await res.json()
+  if (!res.ok) {
+    if (result.code==='chain_unavailable') throw Error('Koios is unavailable. Try again later.')
+    throw Error(result.message)
+  }
+  return result
+}
+
+async function network() {
+  const {preprod} = await (await fetch('/health')).json()
+  if (!preprod) return
+  document.querySelector('#preprod').hidden = false
+  const tip = document.querySelector('#tip')
+  try {
+    const {block,time} = await inspect()
+    tip.textContent = 'Koios · Block ' + block.toLocaleString('en-US') + ' at ' +
+      new Date(time*1000).toISOString().slice(11,19) + ' UTC'
+  } catch (error) {
+    tip.textContent = error.message
+  }
+  const wallet = document.querySelector('#wallet')
+  const fee = document.querySelector('#fee')
+  wallet.addEventListener('click',async () => {
+    wallet.disabled = true
+    fee.textContent = 'Checking Preprod inputs…'
+    try {
+      if (!window.cardano?.lace) {
+        fee.textContent = 'Open this page in a browser with Lace to check test funds.'
+        return
+      }
+      let input
+      try {
+        const api = await window.cardano.lace.enable()
+        const networkId = await api.getNetworkId()
+        if (networkId!==0) {
+          fee.textContent = 'Choose Preprod in Lace, then reconnect.'
+          return
+        }
+        const owner = await api.getChangeAddress()
+        const utxos = await api.getUtxos()
+        if (networkId!==await api.getNetworkId() || owner!==await api.getChangeAddress()) throw Error()
+        input = {op:'review',revision:0,networkId,owner,utxos}
+      } catch {
+        fee.textContent = 'Lace could not confirm the selected account. Reconnect and try again.'
+        return
+      }
+      const result = await inspect(input)
+      fee.textContent = 'Returning 2 tADA to this wallet would cost about ' +
+        (result.fee/1000000).toFixed(6) + ' tADA. Nothing was sent.'
+    } catch (error) {
+      fee.textContent = error.message
+    } finally {
+      wallet.disabled = false
+    }
+  })
+}
+network().catch(()=>{ document.querySelector('#mode').textContent = 'Local server unavailable' })

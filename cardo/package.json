@@ -7,6 +7,11 @@
   },
   "scripts": {
     "personal": "node platform/personal/run.js",
-    "test:preview": "node --test platform/test/quote.test.js platform/test/preview.test.js"
+    "test:preview": "node --test platform/test/quote.test.js platform/test/preview.test.js",
+    "personal:sandbox": "node platform/personal/run.js --sandbox",
+    "check:izipay": "node platform/check-sandbox.js",
+    "test:izipay": "node platform/check-flow.js",
+    "test:issuer": "node --test platform/test/issuer.test.js platform/test/events.test.js platform/test/networks.test.js platform/test/personal-issuer.test.js cardano/treasury/personal.test.mjs",
+    "preprod": "node --env-file-if-exists=.env.local platform/personal/run.js --preprod"
   }
 }

@@ -26,7 +26,10 @@ authorization in its signer check. The separate campaign implementation
 reads ContractsLibrary Settings when a campaign opens. Both pin the Aiken
 library at v0.1.0. Keep their build products independent.
 
-
 ## Visual assets
 
 The team created the valley views with ImageGen. See the [landing credits](../cardo/landing/a-sala-oscura/README.md) for Chivo, Newsreader and the Phosphor butterfly. [Manrope](../cardo/web/OFL.txt) is also distributed under the SIL Open Font License. The Cardo card illustration is a demonstration, without a bank or network endorsement.
+
+## Additional Cardo work
+
+The interactive cost calculator, read-only Preprod fee check, recovery from a privately verified top-up ID and tests for these paths were added during the event. The landing and personal view share one browser card. The wallet check cannot sign a transaction. The original subscription example remains separate.

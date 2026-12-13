@@ -22,6 +22,13 @@
       <section class="hero" aria-label="Sample personal card">
         <cardo-card></cardo-card>
         <p>Explore your first top-up with sample fees. This preview cannot issue a card or move funds.</p>
+        <section id="preprod" hidden aria-labelledby="network-title">
+          <h2 id="network-title">Cardano Preprod</h2>
+          <p id="tip" role="status">Checking the latest block…</p>
+          <button type="button" class="pill wide" id="wallet">Estimate fee with Lace</button>
+          <small>Cardo checks selected inputs with Koios. No signature or payment is required.</small>
+          <p id="fee" role="status"></p>
+        </section>
       </section>
       <section class="tile data">
         <h1>Funding estimate</h1>

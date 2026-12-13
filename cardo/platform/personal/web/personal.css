@@ -58,3 +58,8 @@
   .personal .hero p{font-size:13px}
   .personal #breakdown .line{min-height:38px;padding-block:8px}
 }
+
+.personal #preprod{margin:12px auto 0;border-top:1px solid var(--edge);padding-top:20px;text-align:center}
+.personal #preprod p,.personal #preprod small{font-size:14px;margin-top:8px}
+.personal #preprod .pill{background:var(--cardo-soft);color:var(--blue);min-height:46px}
+.personal #preprod .pill:hover{background:#dee8ff}

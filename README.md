@@ -4,6 +4,23 @@ Cardo is a test environment for personal and company cards. A cardholder
 can inspect funding costs. A team can require approval and cap how much
 employees can load in a period.
 
+## Run Cardo on Preprod
+
+From a clean clone with Node.js 22.13 or later, npm and just, run
+
+    just -f cardo/justfile preprod
+
+Open [the landing](http://127.0.0.1:4301/), select **Preview costs** and
+look for **Cardano Preprod**. The server checks a recent block with Koios.
+With Lace on Preprod, **Estimate fee with Lace** checks selected inputs
+and estimates the fee for a 2 tADA self-payment. The preview cannot sign,
+submit or create an issuer order. A price is an estimate, never a transfer.
+
+Public Koios works without a key. Optionally copy [the example](cardo/.env.example)
+to `cardo/.env.local` and supply your own Koios token. Keep it on the server.
+For a reproducible review without IZIPAY or Lace, follow the
+[fixture walkthrough](cardo/docs/personal-card.md).
+
 ## Preview a personal card
 
 Use Node.js 22.13 or newer. From a clean checkout run

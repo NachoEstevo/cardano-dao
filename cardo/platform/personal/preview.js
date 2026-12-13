@@ -1,7 +1,7 @@
 import { tariff, usd, cardLoad, grossForNet, cents } from '../amounts.js'
 import { Problem, check } from '../errors.js'
 import { preview } from '../near.js'
-import { terms } from './flow.js'
+import { terms } from './terms.js'
 
 // Reuse the personal fee calculation with the trial's example tariff.
 // A price failure never creates an order or a substitute ADA price.
